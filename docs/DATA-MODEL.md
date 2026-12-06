@@ -1,7 +1,7 @@
 # Sync — Data model
 
-Status: draft 0.4. Covers the whole of v1. For review.
-Rules referenced here are specified in `docs/SPEC.md` v0.4 (ids `G`, `C`, `P`, `F`).
+Status: draft 0.4.1. Covers the whole of v1. For review.
+Rules referenced here are specified in `docs/SPEC.md` v0.4.1 (ids `G`, `C`, `P`, `F`).
 
 ---
 
@@ -52,7 +52,7 @@ Four ideas carry everything:
 | `anon` | no | no token | `login`, `refresh`, `logout` |
 | `accountant`, `finance_manager`, `auditor`, `sysadmin` | no | token roles | SPEC §3 |
 | `sync_ops` | yes | jobs service | INSERT on `ops` tables, purge function, `verify_integrity` |
-| `sync_backup` | yes | jobs service | `pg_read_all_data`, CREATEDB (restore test) |
+| `sync_backup` | yes | jobs service | `pg_read_all_data`, `BYPASSRLS`, CREATEDB (restore test) |
 
 Walls around every append-only table (each is enough to stop the app):
 - **Grants:** no runtime role has UPDATE, DELETE or TRUNCATE. Only the owning function role has INSERT.
@@ -68,7 +68,11 @@ Function privileges (PostgreSQL grants EXECUTE to `PUBLIC` on every new function
 
 Transaction locks (advisory, `pg_advisory_xact_lock`), always taken in this order: `seal` → `audit`. `draft_approve` takes the seal lock at step 5 (z_seal) and the audit lock after it; no function takes the seal lock while holding the audit lock. A lint test greps the functions for the order.
 
-Statement timeouts: app roles 15 s, `sync_ops` and `sync_backup` 60 s (P2).
+Statement timeouts: app roles 15 s, `sync_ops` and `sync_backup` 60 s (P2); `pg_dump` sets its own session timeout to 0.
+
+Why `BYPASSRLS`: every app table has `FORCE ROW LEVEL SECURITY` (§5), and `pg_read_all_data` does not bypass it. `pg_dump` turns row security off for its session and fails on any table whose policies would hide rows, unless its role bypasses RLS. The role has no write grant anywhere, so the attribute only widens what it can read, which is already everything.
+
+The dump skips the contents of `core.jwt_key` (`--exclude-table-data=core.jwt_key`): the secret stays in the Docker secret file, and `migrate` writes it back on restore. A backup file therefore never carries a key that signs tokens.
 
 ---
 
@@ -751,6 +755,17 @@ inv.invoice_snapshot                               -- append-only, written with 
   seller      jsonb not null                       -- company fields at numbering time
   customer    jsonb not null                       -- party fields at numbering time
 
+inv.payment                                        -- append-only, written by m_10_inv
+  entry_id        bigint pk → core.entry           -- the payment entry
+  method          text not null check (method in
+                  ('transfer','cheque','card','bill','compensation','cash'))
+  reference       text null                        -- cheque no., transfer ref., bill no.
+  instrument_date date null                        -- cheque or bill date, if different
+  offset_doc_id   uuid → core.document null        -- signed offset agreement (compensation)
+  check (method = 'cash' or reference is not null or method = 'compensation')
+  check (method <> 'compensation' or offset_doc_id is not null)
+  check ((method = 'cash') = (entry journal kind is 'cash'))      -- enforced by the reaction
+
 inv.allocation                                     -- append-only (matching)
   id              bigint generated always as identity pk
   kind            text not null check (kind in ('match','unmatch'))
@@ -772,8 +787,9 @@ Rules in triggers and functions:
 - Sale numbering follows validation order. A sale or credit note whose invoice date is before the last numbered one of its series gets a warning (`inv_date_order`) at submit; it is not refused, because an invoice dated in a closed month must still post (Q4).
 
 Studs:
-- Reaction `m_inv_on_entry` (stud 4): if `meta.inv.invoice_id` and the kind is `sale`/`sale_credit` → next number from `inv.number_counter`, row in `inv.invoice_number` and `inv.invoice_snapshot` (the invoice PDF prints from the snapshot, so a later address change never alters a reissued copy); if `meta.inv.allocate` → `inv.allocation` rows from the entry's collective line to each planned invoice line (source `payment`); if a reversal of a purchase invoice's entry → nothing to store (status is computed).
+- Reaction `m_inv_on_entry` (stud 4): if `meta.inv.invoice_id` and the kind is `sale`/`sale_credit` → next number from `inv.number_counter`, row in `inv.invoice_number` and `inv.invoice_snapshot` (the invoice PDF prints from the snapshot, so a later address change never alters a reissued copy); if `meta.inv.payment` → one `inv.payment` row; if `meta.inv.allocate` → `inv.allocation` rows from the entry's collective line to each planned invoice line (source `payment`); if a reversal of a purchase invoice's entry → nothing to store (status is computed).
 - Draft check `inv_consistency` (block): an invoice draft's lines equal `core.engine_lines` for its items; credit note total ≤ remaining; sale needs `company_ready_for_sales()` and a professional customer's ICE; supplier number free.
+- Draft check `inv_payment_evidence` (block): a payment draft on a bank journal needs a non-cash method and its reference; `compensation` needs the signed agreement attached; `cash` only on a cash journal.
 - Draft check `inv_cash_limit` (warn): cash payments to one supplier over the day/month limits (reads `tva.cash_limit`).
 - Draft check `inv_reverse` (block, mode `reverse`): target entry belongs to a `sale` or `sale_credit`; or any of its lines is in an active match.
 
@@ -782,7 +798,7 @@ Studs:
 | `invoice_create(invoice jsonb)` | accountant | invoice + items + draft (engine) |
 | `invoice_update(id, draft_version, invoice jsonb)` | accountant (maker) | replace items, `core.draft_regenerate` |
 | `credit_note_create(invoice_id, items jsonb)` | accountant | credit note + draft |
-| `payment_draft(party_id, allocate jsonb, method, date, journal)` | accountant | `CUST_PAY`/`SUPP_PAY` (or cash) draft + `meta.inv.allocate` |
+| `payment_draft(party_id, allocate jsonb, method, reference, instrument_date, offset_doc_id, date, journal)` | accountant | `CUST_PAY`/`SUPP_PAY` (or cash) draft + `meta.inv.allocate`, `meta.inv.payment` |
 | `allocate(debit_line_id, credit_line_id, amount)` | accountant | match row |
 | `unmatch(allocation_id, reason)` | accountant | unmatch row |
 | `aged_balance(as_of, side, upto_seal)` | books readers | rows per party and bucket |
@@ -963,6 +979,7 @@ How items are found (`tva.candidates(period_to)`, never stored before validation
 - Advances: 4421 lines with a `tax_code` in bank or cash journals are items at the entry date, in both regimes: `tax = amount − round(amount / (1 + rate), 2)`, `base = amount − tax`. Applying the advance (`ADVANCE_APPLY`, journal `OD`) is not a payment, so its match to the invoice is not an item; later bank payments on the invoice are, pro-rata as usual. Advance tax + payment tax = invoice tax.
 - `allocation` items: active and unmatch rows of `inv.allocation` whose credit side (sales) or debit side (purchases) is a payment line (an entry in a bank or cash journal); pro-rata per code from the invoice entry, net of credit notes matched to it; sign by direction; minus allocations already itemised.
 - Invoices whose tax was declared under one regime are skipped by the other (F6-16).
+- Payment method: an allocation's payment is cash when its `inv.payment.method` is `cash`; only those count toward the 106-II limits. A deductible item whose payment has no `inv.payment` row (a payment posted by hand) is listed as `no_evidence` and not counted until a payment record is added.
 - Cash limit: per supplier and day/month; when exceeded, the payment's deductible tax moves to `refused_tax` whole or only above the limit, per `tva.cash_limit.over_limit`.
 - Deductible items more than 12 months after their payment month: `expired`, returned but not counted.
 
@@ -995,7 +1012,7 @@ Studs:
 | `record_filing(return_id, filed_on, receipt_ref)` | accountant | `tva.filing` row (return validated first) |
 | `nondeductible_prefix_add(...)` | finance_manager | row |
 
-Views: `tva.v_releve_deductions` (art. 112: per deductible item, supplier name, IF, ICE, invoice number and date, HT, TVA, rate, payment method and date; exported with the return), `tva.v_return` (figures by section and code, credit in, due or credit out, status `preparing | submitted | validated | filed | paid`, deadline, late = not filed or not paid by the deadline), `tva.v_item` (drill-down to entry, invoice, allocation), `tva.v_next_deadline`.
+Views: `tva.v_releve_deductions` (art. 112: per deductible item, supplier name, IF, ICE, invoice number and date, HT, TVA, rate, payment method, reference and date; exported with the return), `tva.v_return` (figures by section and code, credit in, due or credit out, status `preparing | submitted | validated | filed | paid`, deadline, late = not filed or not paid by the deadline), `tva.v_item` (drill-down to entry, invoice, allocation), `tva.v_next_deadline`.
 
 ### 8.5 `rep` (F7)
 

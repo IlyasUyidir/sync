@@ -1,9 +1,9 @@
 # Sync — Specification
 
-Status: draft 0.4. Covers the whole of v1: core, platform and every feature. For review.
+Status: draft 0.4.1. Covers the whole of v1: core, platform and every feature. For review.
 Source: CDC "COMP_2026" v1.0 (13 Oct 2026, Gouvernance des SI)
 Design reference: `docs/design/` (mockup link + tokens; to write, §9)
-Data contract: `docs/DATA-MODEL.md` v0.4
+Data contract: `docs/DATA-MODEL.md` v0.4.1
 Decision log: `docs/DECISIONS.md` (D1–D17 are cited where they apply)
 
 ---
@@ -16,7 +16,14 @@ Decision log: `docs/DECISIONS.md` (D1–D17 are cited where they apply)
 - Id families: `G` global rule, `C` core (the database plate), `P` platform (the services around it), `F` feature plugin. CDC rule ids (`RG_ECR_01`, …) are kept as they are.
 - Anything that differs from the CDC or the mockup is listed in §12 and §13. Nothing changes silently.
 
-### 0.1 What changed since v0.3 (second review)
+### 0.1 What changed in v0.4.1
+
+| Area | Change |
+|---|---|
+| Backups | backup role bypasses row security (forced everywhere), dump skips the JWT key (P5) |
+| Payments | method and proof stored per payment; TVA deduction reads them (F4, F6) |
+
+### 0.1b What changed since v0.3 (second review)
 
 | Area | Change |
 |---|---|
@@ -696,7 +703,7 @@ Done when
 What: scheduled backups, kept long enough, and proven restorable.
 
 Rules
-- Daily 01:30: a custom-format dump made with a read-all backup role, plus a manifest: time, size, SHA-256, both chain heads, entry count, trial-balance digest.
+- Daily 01:30: a custom-format dump made with a read-all backup role (it bypasses row security, which is forced on every table; it writes nothing), without the JWT key's row (restored from the secret file), plus a manifest: time, size, SHA-256, both chain heads, entry count, trial-balance digest.
 - Retention: 14 daily, 8 weekly, 24 monthly. After each annual close, a year-end backup kept at least 10 years (G8).
 - Weekly restore test: restore the latest dump into a scratch database, run the integrity check there, compare heads, counts and digest with the manifest. Result recorded as a job run.
 - `make backup`, `make restore FILE=…` (refuses a non-empty database without `FORCE=1`).
@@ -710,6 +717,7 @@ Done when
 - `[P5-1]` backup then restore gives the same trial balance and chain heads.
 - `[P5-2]` the restore test marks a corrupted dump as failed.
 - `[P5-3]` retention pruning never removes a year-end backup.
+- `[P5-4]` the backup succeeds with row security forced on every table, and the dump holds no JWT secret.
 
 ### P6 — Jobs and technical logs · CDC §8f
 
@@ -862,6 +870,7 @@ Rules — invoices
 
 Rules — payments and matching
 - "Record payment" from one or more invoices of one party: template `CUST_PAY`/`SUPP_PAY` (bank) or `CUST_PAY_CASH`/`SUPP_PAY_CASH`; amount defaults to the open amount; method (transfer, cheque, card, cash, bill of exchange); the planned allocation is stored in `meta.inv`. When the payment entry is validated, the matches are created.
+- Payment evidence (CGI art. 106-II): every payment records its method and proof: cheque number, transfer reference, bill number, or for an offset the signed agreement attached. Cash is only possible on a cash journal. The TVA return and the relevé des déductions read the method from this record, never from the journal alone.
 - Manual matching (lettrage): the accountant picks debit and credit lines of the same party on the same collective account and an amount. Partial matching is allowed; no line can be matched beyond its amount.
 - Unmatching adds a row that points at the match; nothing is edited. A reason is required.
 - Matching never changes a balance: it writes no ledger line.
@@ -906,6 +915,7 @@ Done when
 - `[F4-14]` unmatching adds a row and leaves the match row unchanged.
 - `[F4-15]` submitting FAC dated 10/06 after FAC-0006 dated 12/06 → warning, not refusal.
 - `[F4-16]` changing a customer's address after numbering leaves the invoice PDF unchanged.
+- `[F4-18]` a cheque payment without its number → refused at submit; a compensation without the signed agreement → refused.
 - `[F4-17]` an advance applied to an invoice: 3421 shows the invoice settled by the advance plus the balance payment; 4421 is back to 0.
 
 ### F5 — Bank · added (§12 A1)
@@ -1021,6 +1031,7 @@ Done when
 - `[F6-19]` preparing the current month before it ends → refused.
 - `[F6-20]` an unmatched customer payment in the period is listed as a warning when preparing.
 - `[F6-21]` the return export includes the relevé des déductions, one row per deductible item.
+- `[F6-23]` a deductible item paid by an entry with no payment record is listed as `no_evidence` and not counted.
 - `[F6-22]` export, exempt with deduction and suspension sales appear in their own sections.
 
 ### F7 — Reports · CDC §8e, RG_ETAT_01, RG_ETAT_02
