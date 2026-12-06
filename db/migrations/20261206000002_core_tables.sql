@@ -492,6 +492,7 @@ GRANT UPDATE (name, legal_form, address, city, ice, if_number, rc_number, tp_num
 GRANT SELECT ON core.account, core.party TO sync_engine, accountant, finance_manager, auditor;
 GRANT INSERT (number, label) ON core.account TO accountant, finance_manager;
 GRANT UPDATE (label, active) ON core.account TO accountant, finance_manager;
+GRANT UPDATE (parent) ON core.account TO sync_engine;
 GRANT INSERT (kind, name, is_professional, ice, if_number, rc_number, address, city, contact_name,
               email, phone, payment_terms_days, sector_decree_ref)
   ON core.party TO accountant, finance_manager;
@@ -595,6 +596,7 @@ CREATE POLICY sync_engine_select ON core.jwt_key FOR SELECT TO sync_engine USING
 
 -- R.32: Row security on ledger, accounts, parties, journals, fiscal years, periods, rules, company: read by books readers; `sysadmin` none.
 CREATE POLICY sync_engine_select     ON core.account FOR SELECT TO sync_engine USING (true);
+CREATE POLICY sync_engine_update     ON core.account FOR UPDATE TO sync_engine USING (true) WITH CHECK (true);
 CREATE POLICY accountant_select      ON core.account FOR SELECT TO accountant USING (true);
 CREATE POLICY finance_manager_select ON core.account FOR SELECT TO finance_manager USING (true);
 CREATE POLICY auditor_select         ON core.account FOR SELECT TO auditor USING (true);

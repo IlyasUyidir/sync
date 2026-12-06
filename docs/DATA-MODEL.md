@@ -83,8 +83,6 @@ Tables: `db/migrations/*_core_tables.sql`. Notes below cover the triggers and fu
 
 ### 3.3 Chart of accounts
 
-- `core.is_postable(number)` = active and no child account.
-- Insert trigger: numbers longer than 4 digits need an existing parent; a child inherits `needs_party`.
 - Deactivation checks: balance in the open year ≠ 0; used by an active template line, a journal default or an active bank account (C3-5).
 
 ### 3.4 Parties
@@ -93,7 +91,6 @@ Tables: `db/migrations/*_core_tables.sql`. Notes below cover the triggers and fu
 
 ### 3.5 Journals, fiscal years, periods
 
-- Periods: one per calendar month, cut at the year's edges. A year from 15/03 gets a first period 15/03–31/03 and a last one 01/03–14/03 of the next year. Constraint trigger: each period lies inside its year, and the year's periods tile it with no gap.
 - Contiguity: `fiscal_year_open` (first year only) and `close.year_close` create years; a new year must start the day after the latest year ends (C5).
 - Why a counter row and not a sequence: a sequence keeps the number when a transaction fails, leaving a gap. A counter row updated inside the validation transaction rolls back with it.
 
@@ -142,13 +139,8 @@ Engine (C6), `core.engine_lines(template, version, params) returns setof draft l
 
 ### 3.9 Ledger (append-only)
 
-Triggers on the ledger:
-- `BEFORE UPDATE OR DELETE` / `BEFORE TRUNCATE` on all three → `SYNC-ECR-00`.
-- `BEFORE INSERT ON core.entry` → date ≤ today, period open, year open (`SYNC-ECR-06/07/08`); bank/cash journal touch checked at commit (below).
-- `BEFORE INSERT ON core.entry_line` → account postable; party present if `needs_party`.
-- Deferred constraint trigger `a_balance` (`AFTER INSERT ON core.entry … DEFERRABLE INITIALLY DEFERRED`) → at commit: ≥ 2 lines, debit = credit (`SYNC-ECR-01/02`), bank/cash journal touches its account (`SYNC-ECR-13`).
+Ledger walls, `a_balance` and `z_seal`: `db/migrations/*_core_walls.sql`.
 - Plugin reactions (stud 4) are deferred constraint triggers on the same event named `m_<nn>_<plugin>`, so they run after `a_balance` and see every line. The two digits set the order on purpose: `m_10_inv` (makes matches), `m_20_bank`, `m_30_tva` (reads the matches). `core.plugin.reaction_order` holds the number; a catalog test checks each trigger name against it, so the order never depends on a plugin's name.
-- Deferred constraint trigger `z_seal` (same event, runs last by name order) → takes the seal lock, reads the last seal, inserts `core.entry_seal` with `hash = sha256(coalesce(prev_hash, ''::bytea) || core.entry_canonical(entry_id))` (`NULL || x` is `NULL` in SQL, so the first seal needs the coalesce).
 - Deferred triggers on one event run in name order; `draft_approve` runs `SET CONSTRAINTS ALL IMMEDIATE` after inserting the lines, so all of them fire inside its refusal block (§4.1).
 
 `core.entry_canonical(entry_id) returns bytea`: one text built with `format()` from the entry's fields (ref, fiscal year label, date, label, piece ref, document SHA-256, reversed entry ref, draft id, template, `meta::text`, maker, checker, `validated_at` as UTC epoch microseconds) and its lines ordered by `line_no` (account, party, label, tax code, debit and credit with `to_char(…, 'FM999999999990.00')`). It is the only canonical builder; `verify_integrity` uses it too (C12-4).
@@ -158,7 +150,6 @@ Triggers on the ledger:
 ### 3.10 Audit trail (append-only)
 
 - Only `core.audit(category, action, object_type, object_id, before, after, reason)` inserts. It takes the audit lock first, so ids follow chain order, then computes `hash = sha256(coalesce(prev_hash, ''::bytea) || core.audit_canonical(row))`.
-- Generic trigger `core.audit_row()` on referential, rule, user, year, period and draft tables calls it with `to_jsonb(OLD)` / `to_jsonb(NEW)` minus every `*_hash` column.
 - Lock order: seal lock, then audit lock (§2).
 - One action, one row (C11-1): a function that writes its own audit row (`entry_validate`, `draft_reject`, …) sets `sync.audited = on` for the transaction before touching the draft; `core.audit_row()` skips its row while that flag is set.
 
@@ -940,7 +931,7 @@ db/
   migrations/             <timestamp>_<name>.sql, in this order:
     roles_extensions      roles, pgcrypto, btree_gist, pg_trgm
     core_tables · core_walls · core_functions · core_views · ops
-    ref_cgnc · ref_rules · ref_layouts · ref_words · ref_checklist
+    ref_cgnc · ref_rules      (plugin seeds live in each plugin's migration)
     inbox · inv · bank · tva · rep · close · home · cmd
   schema.sql              dumped after migrate, committed, checked in CI
   demo/

@@ -42,7 +42,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - G2.6: The UI shows the parsed amount before saving.
 - G3.1: Dates display as `29/06/2025`; date inputs take `dd/mm/yyyy`.
 - G3.2: Time zone: Africa/Casablanca.
-- G3.3: `core.today()` = `coalesce(core.company.demo_today, (now() at time zone 'Africa/Casablanca')::date)`.
 - G3.4: Timestamps (`validated_at`, audit `at`, sessions, token expiry) always use the real clock, never `core.today()`.
 - G3.5: The demo date is set only by the demo loader, only in demo mode, never through the API.
 - G3.6: While a demo date is set, every screen shows the badge "Demo date dd/mm/yyyy" with that date.
@@ -186,12 +185,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 ## C3 Chart of accounts
 
 - C3.1: The CGNC chart is seeded (P3.5).
-- C3.2: `accountant` and `finance_manager` add sub-accounts, edit labels (audited) and deactivate accounts.
-- C3.3: An account number matches `^[1-8][0-9]{3,7}$` and is unique (`SYNC-REF-01`, `SYNC-REF-02`).
-- C3.5: `parent` is set by trigger: the longest existing account number that is a prefix of the new one.
-- C3.6: A number longer than 4 digits needs an existing parent.
-- C3.7: A sub-account inherits `needs_party` from its parent.
-- C3.8: `core.is_postable(number)` = active and has no sub-account.
 - C3.9: Only postable accounts take lines (`SYNC-ECR-03`).
 - C3.10: Every line on a collective account names a party (`SYNC-ECR-04`).
 - C3.11: Reports roll accounts up by number prefix.
@@ -199,29 +192,19 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 
 ## C4 Parties
 
-- C4.3: ICE with a wrong key → `SYNC-REF-09`.
-- C4.4: A professional party needs an ICE (`SYNC-REF-03`).
-- C4.5: ICE is unique among active parties; a duplicate is refused with a message naming the existing party.
 - C4.6: A party without ICE is non-professional; its purchases give no TVA deduction (C6.39, F6.24); the UI shows a badge.
-- C4.7: Payment terms default 60 days; 0–120 allowed; 121–180 only with `sector_decree_ref` set (`SYNC-REF-06`).
 - C4.8: Deactivation is refused while `core.party_balance(party_id, core.today())` is non-zero on any collective account (`SYNC-REF-05`).
-- C4.9: Every party edit is audited with before and after values.
 - C4.10: For individuals, store only the fields invoicing needs.
 
 ## C5 Company, journals, fiscal years, periods
 
 - C5.3: `finance_manager` edits the company through `core.company_update(fields jsonb)` (audited), except `mode` and `demo_today`.
-- C5.5: `demo_today` is set only when `mode = 'demo'` (`SYNC-REF-08`).
 - C5.6: `core.company_ready_for_sales()` returns the missing company fields among ICE, IF, RC, address.
 - C5.7: Seeded journals: `ACH` Purchases, `VTE` Sales, `BQ` Bank, `CAI` Cash, `OD` General, `AN` Opening (`system_only`).
 - C5.9: `finance_manager` creates journals (code matches `^[A-Z]{2,4}$`, never changes) and edits labels.
-- C5.11: An entry in a bank or cash journal has at least one line on that journal's account or one of its sub-accounts (`SYNC-ECR-13`).
-- C5.12: Only the `system` user writes drafts in journal `AN`.
 - C5.13: `finance_manager` opens only the first fiscal year, with `core.fiscal_year_open(label, starts_on, ends_on)`; refused when any fiscal year exists.
 - C5.14: Every later fiscal year is created by `close.year_close` (F8).
-- C5.16: Fiscal years never overlap; a new year starts the day after the latest year ends (`SYNC-REF-07`).
 - C5.18: Periods are calendar months cut at the fiscal year's edges (a year from 15/03 starts with 15/03–31/03 and ends with 01/03–14/03).
-- C5.19: Periods of a year never overlap, lie inside the year and tile it with no gap (constraint trigger).
 - C5.20: Opening a fiscal year creates all its periods, `open`.
 - C5.21: `core.fiscal_year_open`: caller `finance_manager`; returns the year id.
 - C5.22: `core.journal_create(code, label, kind, account_no)` and `core.journal_update(code, label, active)`: caller `finance_manager`.
@@ -230,13 +213,11 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 ## C6 TVA codes, rates, templates, engine
 
 - C6.1: TVA codes are rows of `core.tva_code`, added by `finance_manager`.
-- C6.3: Only `taxable` codes have a rate above 0.
 - C6.4: Seeded codes: `T20`, `T10` (taxable), `T14`, `T7` (taxable, history for old periods), `EXO_D` (exempt with deduction), `EXO` (exempt without deduction), `EXPORT`, `SUSP` (suspension), `HC` (out of scope).
 - C6.6: Rate for a date = the code's row with the latest `valid_from` on or before that date.
 - C6.7: The document date picks the rate, never the typing date.
 - C6.8: No rate for the code and date → `SYNC-RULE-01` naming the code and the date.
 - C6.9: A rate row is never edited; a change is a new row.
-- C6.10: A new rate's `valid_from` must be after `ends_on` of the latest closed period (`SYNC-RULE-03`); future dates are allowed.
 - C6.11: Every rule change writes one audit row in category `rule`.
 - C6.12: A template has code, version, label, journal and lines; the caller may use another journal of the same kind.
 - C6.14: Publishing creates version n+1 and retires version n; only `core.template.active` ever changes on a template row; one active version per code.
@@ -279,8 +260,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C7.1: Transitions: `draft` →submit→ `submitted`; `submitted` →withdraw→ `draft`; `submitted` →validate→ `posted`; `submitted` →reject (reason)→ `rejected`; `rejected` →edit and submit→ `submitted`; `draft` or `rejected` →discard→ `discarded`. No other transition.
 - C7.2: Draft sources: by hand, from a template, from a plugin (invoice, bank line, TVA return), as a reversal (C9).
 - C7.3: Only the maker edits a draft, only in `draft` or `rejected`.
-- C7.6: A trigger adds 1 to `version` on every edit of the draft or its lines.
-- C7.7: A draft has at most 500 lines (`SYNC-ECR-14`).
 - C7.9: An unbalanced draft can be saved, not submitted (`SYNC-ECR-01`); the UI shows the difference.
 - C7.10: Submit runs checks C8.9–C8.13 and every plugin draft check in mode `submit`, and lists all problems.
 - C7.11: At submit, blockers refuse and warnings are returned and kept.
@@ -325,9 +304,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C8.25: The UI "Validate selected" calls `core.draft_approve` once per draft; own, stale and blocked drafts are skipped and reported.
 - C8.26: `core.draft_approve(id, version)`: caller `finance_manager`; returns the entry id.
 - C8.27: `core.draft_reject(id, version, reason)`: caller `finance_manager`.
-- C8.28: Ledger trigger `BEFORE INSERT ON core.entry`: date ≤ today, period open, fiscal year open (`SYNC-ECR-08`, `SYNC-ECR-06`, `SYNC-ECR-07`).
-- C8.29: Ledger trigger `BEFORE INSERT ON core.entry_line`: account postable; party present when `needs_party`.
-- C8.30: Deferred constraint trigger `a_balance` (`AFTER INSERT ON core.entry DEFERRABLE INITIALLY DEFERRED`): ≥ 2 lines, debit = credit, bank or cash journal touches its account.
 
 ## C9 Reversal
 
@@ -349,7 +325,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C10.3: Close is refused while a live draft is dated in the period (`SYNC-PER-01`, listing the drafts).
 - C10.4: Close is refused while an earlier period of the year is open (`SYNC-PER-02`).
 - C10.5: Close is refused while any close check reports a blocker (`SYNC-PER-05`, listing the blockers).
-- C10.6: A closed period takes no new entry, whatever the caller (`SYNC-ECR-06`).
 - C10.7: Reopen with `core.period_reopen(period_id, reason)`: reason required (`SYNC-PER-04`), only the most recently closed period (`SYNC-PER-03`), never inside a closed fiscal year; audited.
 - C10.8: A reopened period keeps its TVA lock; TVA corrections go into a later return as `late` items.
 - C10.9: Close and validation on the same period take row locks; whichever starts first wins.
@@ -360,7 +335,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C11.1: One `core.audit_log` row per sensitive action: time, user, role, session, IP, action, object, before, after, reason.
 - C11.2: Audited actions: sign-in events (C1.43); user and session changes; account, party, journal, company, rate, template, TVA setting, bank rule, checklist changes; draft create, edit, submit, withdraw, reject, discard; validate; reversal request; fiscal year open and close; period close and reopen; plugin actions (matching, statement import and void, TVA preparation, inbox dismiss); exports; refusals.
 - C11.3: Only `core.audit(category, action, object_type, object_id, before, after, reason)` inserts audit rows.
-- C11.4: The generic trigger `core.audit_row()` on referential, rule, user, fiscal year, period and draft tables calls `core.audit` with `to_jsonb(OLD)` and `to_jsonb(NEW)` minus every `*_hash` column.
 - C11.5: One action writes one row: a function that writes its own audit row sets `sync.audited = on` for the transaction before touching the draft, and `core.audit_row()` skips while it is set.
 - C11.6: Password and token hashes never appear in `before` or `after`.
 - C11.7: `user_id` is null only for a failed sign-in on an unknown email; `user_email` then holds the email typed.
@@ -381,8 +355,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C12.1: Two chains: one `core.entry_seal` row per ledger entry; one link per `core.audit_log` row.
 - C12.2: Link hash = `sha256(coalesce(prev_hash, ''::bytea) || <canonical content>)`. GUARD: keep the coalesce; `NULL || x` is NULL in SQL.
 - C12.3: `prev_hash` is null only for the first seal and the first audit row.
-- C12.4: The seal is written by deferred constraint trigger `z_seal` on `AFTER INSERT ON core.entry`, after all the entry's lines exist and after `a_balance`; it runs last by name order.
-- C12.5: `z_seal` takes the seal lock, reads the last seal and inserts `core.entry_seal` with its hash per C12.2 over `core.entry_canonical(entry_id)`.
 - C12.6: `core.entry_canonical(entry_id) returns bytea`: one text built with `format()` from ref, fiscal year label, date, label, piece ref, document SHA-256, reversed entry ref, draft id, template, `meta::text`, maker, checker, `validated_at` as UTC epoch microseconds, then the lines ordered by `line_no` (account, party, label, tax code, debit and credit as `to_char(…, 'FM999999999990.00')`).
 - C12.7: `core.entry_canonical` and `core.audit_canonical` are the only canonical builders; the writer and `core.verify_integrity` both use them; their output never depends on session settings.
 - C12.8: `core.audit` takes the audit lock first, so audit ids follow chain order, then writes the hash per C12.2 over `core.audit_canonical(row)`.
@@ -505,7 +477,7 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 ## P3 Migrations
 
 - P3.1: dbmate, files `db/migrations/<timestamp>_<name>.sql`, forward only, one transaction each; a fix is a new migration; down sections stay empty.
-- P3.2: Migration order: `roles_extensions` (roles, pgcrypto, btree_gist, pg_trgm), `core_tables`, `core_walls`, `core_functions`, `core_views`, `ops`, `ref_cgnc`, `ref_rules`, `ref_layouts`, `ref_words`, `ref_checklist`, `inbox`, `inv`, `bank`, `tva`, `rep`, `close`, `home`, `cmd`.
+- P3.2: Migration order: `roles_extensions` (roles, pgcrypto, btree_gist, pg_trgm), `core_tables`, `core_walls`, `core_functions`, `core_views`, `ops`, `ref_cgnc`, `ref_rules`, `inbox`, `inv`, `bank`, `tva`, `rep`, `close`, `home`, `cmd`. `ref_rules` seeds core tables only; each plugin migration seeds its own tables (TVA account roles, deadline rule, cash limits and 106-I prefixes in `tva`; layouts in `rep`; checklist items in `close`; command words in `cmd`).
 - P3.3: The first migration runs as superuser and creates roles and extensions; every other object is owned by `sync_owner` or a plugin owner role.
 - P3.4: Reference data are migrations: CGNC accounts, journals, TVA codes and rates, templates, statement layouts, command words, TVA settings, checklist items. Demo data never is.
 - P3.5: Seeded CGNC subset, classes 1–7: every account the templates, layouts, demo and statements need, plus the main 4-digit accounts of each class, with official French labels; includes 1181, 3455, 3456, 34551, 34552, 4421, 4455, 4456, 4481, 6147; `needs_party` on 3421, 4411, 4421, 4481.
@@ -922,11 +894,13 @@ Code · HTTP · message.
 - SYNC-REF-07 · 409 · Fiscal years must follow each other without gap
 - SYNC-REF-08 · 409 · Demo date only in demo mode
 - SYNC-REF-09 · 422 · ICE key is wrong
+- SYNC-REF-10 · 422 · Add the parent account of x first
 - SYNC-RULE-01 · 422 · No TVA rate x on date y
 - SYNC-RULE-02 · 422 · Account x not allowed here (expects y…)
 - SYNC-RULE-03 · 409 · A new rate can't start inside a closed month
 - SYNC-RULE-04 · 422 · Template doesn't balance
 - SYNC-RULE-05 · 422 · Printed TVA x differs from computed y by more than z
+- SYNC-RULE-06 · 422 · Only taxable codes have a rate above 0
 - SYNC-PER-01 · 409 · Drafts still dated in this month: …
 - SYNC-PER-02 · 409 · Close earlier months first
 - SYNC-PER-03 · 409 · Only the latest closed month can reopen
