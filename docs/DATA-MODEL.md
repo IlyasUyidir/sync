@@ -77,9 +77,7 @@ Tables: `db/migrations/*_core_tables.sql`. Notes below cover the triggers and fu
 
 - `system` is one non-login user that writes opening entries drafts and nothing else.
 - Other roles read user names through `core.user_directory (id, full_name, role, active)`.
-- "Active session" = `revoked_at is null and expires_at > now() and last_refresh_at > now() - 30 min`.
-- `core.login_guard` is written only by `login()` (`sync_engine`). It replaces counting `audit_log` rows: a lookup by primary key, and no audit-lock contention to decide a lock.
-- `superseded`: `login()` reads the `__Host-sync_rt` cookie it receives; if it matches an active session, that session is revoked (`superseded`) before the new one is created and its cookie set (C1-14, F1-8). A cookie that matches nothing is ignored.
+- Sign-in, sessions, tokens and users: `db/migrations/*_core_functions.sql`.
 
 ### 3.3 Chart of accounts
 
@@ -143,13 +141,11 @@ Ledger walls, `a_balance` and `z_seal`: `db/migrations/*_core_walls.sql`.
 - Plugin reactions (stud 4) are deferred constraint triggers on the same event named `m_<nn>_<plugin>`, so they run after `a_balance` and see every line. The two digits set the order on purpose: `m_10_inv` (makes matches), `m_20_bank`, `m_30_tva` (reads the matches). `core.plugin.reaction_order` holds the number; a catalog test checks each trigger name against it, so the order never depends on a plugin's name.
 - Deferred triggers on one event run in name order; `draft_approve` runs `SET CONSTRAINTS ALL IMMEDIATE` after inserting the lines, so all of them fire inside its refusal block (§4.1).
 
-`core.entry_canonical(entry_id) returns bytea`: one text built with `format()` from the entry's fields (ref, fiscal year label, date, label, piece ref, document SHA-256, reversed entry ref, draft id, template, `meta::text`, maker, checker, `validated_at` as UTC epoch microseconds) and its lines ordered by `line_no` (account, party, label, tax code, debit and credit with `to_char(…, 'FM999999999990.00')`). It is the only canonical builder; `verify_integrity` uses it too (C12-4).
-
 "Reversed" is never stored: `exists (select 1 from core.entry r where r.reverses_entry_id = e.id)`.
 
 ### 3.10 Audit trail (append-only)
 
-- Only `core.audit(category, action, object_type, object_id, before, after, reason)` inserts. It takes the audit lock first, so ids follow chain order, then computes `hash = sha256(coalesce(prev_hash, ''::bytea) || core.audit_canonical(row))`.
+- `core.audit`, `core.audit_canonical`, `core.entry_canonical`, `core.verify_integrity`, `core.chain_head`: `db/migrations/*_core_functions.sql`.
 - Lock order: seal lock, then audit lock (§2).
 - One action, one row (C11-1): a function that writes its own audit row (`entry_validate`, `draft_reject`, …) sets `sync.audited = on` for the transaction before touching the draft; `core.audit_row()` skips its row while that flag is set.
 
@@ -164,19 +160,10 @@ The role matrix lives in `core.export_role (kind, role)` (seeded, read-only), ch
 ## 4. Core functions
 
 Exposed by PostgREST as `POST /rpc/<name>` unless marked *plugin only*. All write functions are `SECURITY DEFINER` (§2).
+Built: sign-in, sessions, users, audit and integrity functions, in `db/migrations/*_core_functions.sql`.
 
 | Function | Caller | Returns |
 |---|---|---|
-| `login(email, password)` | anon | `{access_token, expires_in, user}` or 401 |
-| `refresh()` | anon (cookie) | `{access_token, expires_in}` or 401 |
-| `logout()` | anon (cookie) or signed-in | void |
-| `change_password(old, new)` | signed-in | void |
-| `whoami()` | signed-in | user, role, today, demo flag |
-| `user_create(email, full_name, role, temp_password)` | sysadmin | uuid |
-| `user_set_role(id, role, reason)` | sysadmin | void |
-| `user_set_active(id, active, reason)` | sysadmin | void |
-| `user_reset_password(id, temp_password)` | sysadmin | void |
-| `session_list(user_id)` / `session_revoke(id)` | sysadmin | rows / void |
 | `company_update(fields jsonb)` | finance_manager | void |
 | `journal_create(code, label, kind, account_no)` / `journal_update(code, label, active)` | finance_manager | void |
 | `fiscal_year_open(label, starts_on, ends_on)` | finance_manager | int (first year only) |
@@ -196,11 +183,8 @@ Exposed by PostgREST as `POST /rpc/<name>` unless marked *plugin only*. All writ
 | `trial_balance(date_from, date_to, with_drafts, upto_seal)` | books readers | setof rows |
 | `account_balance(account_no, date_from, date_to, upto_seal)` | books readers | row |
 | `party_balance(party_id, as_of, upto_seal)` | books readers | rows per collective account |
-| `verify_integrity()` | auditor, sync_ops | `(chain, ok, first_bad_id, head_id, head_hash)` |
-| `chain_head()` | auditor, export callers | `(seal_id, hash)` |
 | `export_log(kind, params jsonb)` | per `core.export_role` | stamp |
 | `document_upload()` (raw body) / `document_file(id)` | accountant / books readers | uuid / bytes |
-| `check_request()` | PostgREST pre-request | — |
 | `draft_create_lines(journal, date, label, piece_ref, document_id, lines jsonb, meta jsonb)` | *plugin only* | uuid |
 | `draft_set_meta(draft_id, value jsonb)` | *plugin only* (own key) | void |
 | `draft_create_system(year_id)` | *plugin only* (`sync_close`) | uuid, submitted, maker = `system`; journal `AN` only, lines computed from the closed year (no lines argument), at most one live AN draft per year |
@@ -240,18 +224,7 @@ The function returns normally, so PostgREST commits and the refusal row stays. E
 
 ### 4.2 Sessions and tokens (C1)
 
-- Access token: HS256 JWT signed in SQL (pgcrypto `hmac`), claims `{role, sub, sid, exp}`, 10 minutes. The secret lives in `core.jwt_key (id smallint pk check (id = 1), secret bytea not null)`, readable only by `sync_engine` (no grant to any other role, RLS forced). It is never a database setting: any role can read a setting with `current_setting()` and would then sign itself a token for any role. `migrate` writes the row from the Docker secret file; PostgREST reads the same file. Test `[C1-12]`: every app role reading `core.jwt_key` or any setting holding the secret → nothing.
-- Refresh cookie: set with `set_config('response.headers', '[{"Set-Cookie": "__Host-sync_rt=…; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=…"}]', true)`; read with `current_setting('request.cookies', true)::json ->> '__Host-sync_rt'`.
-- `refresh()` requires header `Sync-Client: web` (`request.headers`). Grace: a token equal to `prev_refresh_hash` within 10 s of `rotated_at` gets a new access token with no rotation and no cookie; after that → revoke (`refresh_reuse`) and 401.
-- Access token: built by `core.jwt_sign(claims)`; pgTAP test vectors from RFC 7515 (HS256) check it byte for byte, and an end-to-end test checks PostgREST accepts it (C1-11).
-- Login lock (`core.login_guard`): two counters per failure, one for (email, IP) and one for the email alone. Lock if (email, IP) reaches 5 failures in 15 minutes, or the email alone reaches 20 (so a stranger cannot lock a user out with 5 tries from elsewhere). A lock lasts 15 minutes; attempts during it are refused without counting. On success: delete the email's rows. Every failure writes its audit row; on failure set `response.status = 401` and return `null` without raising.
-- `refresh()` loads the session `FOR UPDATE`, so two concurrent refreshes run one after the other and the second takes the grace path.
-
-`check_request()` (before every request):
-1. no token → allow only `login`, `refresh`, `logout` (path from `request.path`);
-2. read `request.jwt.claims`; load the session by `sid`: active (§3.2), user active, user role = claim role; else `SYNC-AUTH-03`;
-3. session `must_change_password` → allow only `change_password`, `logout` (`SYNC-AUTH-05`);
-4. set `application_name` to `u:<user id>` for this transaction, so Postgres log lines carry the user (P6).
+`db/migrations/*_core_functions.sql`.
 
 ---
 

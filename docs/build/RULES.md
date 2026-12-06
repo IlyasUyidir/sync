@@ -101,7 +101,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - R.23: Database role `anon`: no login; may call only `core.login`, `core.refresh`, `core.logout`.
 - R.24: Database role `sync_ops`: login; used by the jobs service; INSERT on `ops` tables, EXECUTE `ops.purge()` and `core.verify_integrity()` (P6).
 - R.26: Every write function is `SECURITY DEFINER`, owned by `sync_engine` (core) or the plugin's owner role, with `SET search_path = <schema>, pg_temp`, and starts with `core.me()`.
-- R.27: `core.me()` returns the user id and role from the token, checked against the database.
 - R.29: After each schema's migration: `REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA <s> FROM PUBLIC`.
 - R.30: Each function is granted EXECUTE to exactly the roles in its caller list in this file.
 - R.31: A plugin-only function is granted to the named plugin roles only, never to a user role.
@@ -115,72 +114,17 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 
 ## C1 Sign-in and sessions
 
-- C1.1: Passwords are stored as `crypt(password, gen_salt('bf', 12))` (pgcrypto bcrypt, cost 12).
-- C1.2: A password is 12 to 72 bytes of UTF-8; over 72 is refused, never truncated (`SYNC-AUTH-06`).
-- C1.3: A password must differ from the email (`SYNC-AUTH-06`).
-- C1.4: Unknown email and wrong password return the same code and message: `SYNC-AUTH-01`.
-- C1.5: Failure counters live in `core.login_guard`: one row per (lower(email), IP) and one per email with IP `0.0.0.0`; each failure counts in both.
-- C1.6: Lock when the (email, IP) row reaches 5 failures within 15 minutes, or the email row reaches 20 failures within 15 minutes.
-- C1.7: A lock locks the email for 15 minutes from the last counted failure; refusal `SYNC-AUTH-02`, whose message gives the end time.
-- C1.8: Attempts during a lock are refused and change no counter.
-- C1.9: Locks are decided from `core.login_guard` only, never by counting `core.audit_log` rows.
 - C1.10: Only `core.login` writes `core.login_guard`.
-- C1.11: A successful sign-in deletes that email's `core.login_guard` rows.
-- C1.12: `core.login` never raises on failure: it writes the audit row, sets `response.status` to 401 and returns null normally. GUARD: a raised error rolls back the function's own audit row.
-- C1.13: On success, if the request's `__Host-sync_rt` cookie matches an active session, that session is revoked with reason `superseded` before the new session is created; a cookie that matches nothing is ignored.
-- C1.14: On success `core.login` creates a `core.session` row, returns the access token in the body and sets the refresh cookie.
-- C1.15: Access token: HS256 JWT, claims `role`, `sub` (user id), `sid` (session id), `exp`; valid 10 minutes.
-- C1.16: The access token is signed in SQL by `core.jwt_sign(claims)` with pgcrypto `hmac`.
-- C1.17: Refresh token: 32 random bytes in cookie `__Host-sync_rt`, `HttpOnly; Secure; SameSite=Strict; Path=/`; only its SHA-256 is stored, in `core.session.refresh_hash`.
-- C1.18: The cookie is set with `set_config('response.headers', '[{"Set-Cookie": "__Host-sync_rt=…; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=…"}]', true)` and read with `current_setting('request.cookies', true)::json ->> '__Host-sync_rt'`.
 - C1.19: The JWT secret is the single row of `core.jwt_key (id = 1, secret)`, readable only by `sync_engine`, row security forced, written by `migrate` from the Docker secret file; PostgREST reads the same file. GUARD: never a database setting, because any role can read a setting with `current_setting()` and sign itself a token.
-- C1.20: Active session = `revoked_at is null and expires_at > now() and last_refresh_at > now() - interval '30 minutes'`.
-- C1.21: `core.session.expires_at` = `created_at` + 10 hours.
-- C1.22: `core.refresh` requires request header `Sync-Client: web` (read from `request.headers`); without it → refused (`SYNC-AUTH-04`).
-- C1.23: `core.refresh` reads the cookie and succeeds only while the session is active.
-- C1.24: `core.refresh` loads the session row `FOR UPDATE`.
-- C1.25: On success `core.refresh` rotates the refresh token: the old hash moves to `prev_refresh_hash`, `rotated_at` = now, new hash in `refresh_hash`, new cookie set, `last_refresh_at` = now, new access token returned.
-- C1.26: Grace: a token equal to `prev_refresh_hash` within 10 seconds of `rotated_at` gets a new access token for the same session, with no rotation and no cookie.
-- C1.27: A token equal to `prev_refresh_hash` after the grace revokes the whole session (`refresh_reuse`) and returns 401 (`SYNC-AUTH-04`).
-- C1.28: Any other refresh refusal (expired, idle, unknown) returns 401 (`SYNC-AUTH-04`).
 - C1.29: `core.check_request()` runs before every request (PostgREST pre-request).
-- C1.30: `core.check_request` step 1: no token → allow only `login`, `refresh`, `logout` (path from `request.path`).
-- C1.31: `core.check_request` step 2: read `request.jwt.claims`; load the session by `sid`; require session active, user active, user role = claim role; else `SYNC-AUTH-03`.
-- C1.32: `core.check_request` step 3: session `must_change_password` → allow only `change_password` and `logout`; else `SYNC-AUTH-05`.
-- C1.33: `core.check_request` step 4: set `application_name` to `u:<user id>` for the transaction.
-- C1.34: Revocation reason `logout`: `core.logout` revokes the current session.
-- C1.35: Revocation reason `password_change`: a password change revokes the user's other sessions.
-- C1.36: Revocation reason `password_reset`: a reset by the sysadmin revokes all the user's sessions.
-- C1.37: Revocation reason `role_change`: a role change revokes all the user's sessions.
-- C1.38: Revocation reason `deactivated`: a deactivation revokes all the user's sessions.
-- C1.39: Revocation reason `admin`: the sysadmin revokes one session.
-- C1.40: Revocation reasons `refresh_reuse` (C1.27) and `superseded` (C1.13).
-- C1.41: A new user, or a user whose password the sysadmin reset, has `must_change_password = true`; the session copies the flag.
-- C1.42: `core.change_password(old, new)` requires the old password; the new one must differ from the old one.
-- C1.43: Audited in category `security`: sign-in success, sign-in failure, lock, logout, password change, session revoked, refresh reuse.
-- C1.44: Routine refreshes are not audited; `core.session.last_refresh_at` records them.
-- C1.45: `core.login(email, password)`: caller `anon`; returns `{access_token, expires_in, user}` or 401.
-- C1.46: `core.refresh()`: caller `anon` (cookie); returns `{access_token, expires_in}` or 401.
-- C1.47: `core.logout()`: caller `anon` (cookie) or any signed-in user; returns nothing.
-- C1.48: `core.change_password(old, new)`: caller any signed-in user; returns nothing.
-- C1.49: `core.whoami()`: caller any signed-in user; returns user, role, today, demo flag.
 
 ## C2 Users and roles
 
 - C2.2: The sysadmin creates users with a temporary password, sets one role, deactivates and reactivates, resets passwords, lists and revokes sessions, reads the security log.
-- C2.3: A role change and a deactivation need a reason (audited) and revoke all the user's sessions.
-- C2.4: The sysadmin cannot change their own role or deactivate themselves (`SYNC-USR-01`).
-- C2.5: At least one active sysadmin always exists (`SYNC-USR-02`).
 - C2.6: The `system` user cannot sign in (`password_hash = '!'`), cannot be edited (`SYNC-USR-03`), and writes only AN drafts (F8).
-- C2.7: Two accounts held by one person are allowed; each user change is audited.
 - C2.8: Security log = audit rows in categories `security` and `admin` plus permission denials from `ops.tech_log`, exposed as `core.v_security_log` with a suspicious flag.
 - C2.9: Suspicious = 3 or more sign-in failures within 15 minutes for one email or one IP; any refresh reuse; any permission denial.
 - C2.10: The drafts of a deactivated maker stay; another accountant may discard them (audited); while the maker is active, nobody else may.
-- C2.11: `core.user_create(email, full_name, role, temp_password)`: caller `sysadmin`; returns uuid.
-- C2.12: `core.user_set_role(id, role, reason)`: caller `sysadmin`.
-- C2.13: `core.user_set_active(id, active, reason)`: caller `sysadmin`.
-- C2.14: `core.user_reset_password(id, temp_password)`: caller `sysadmin`.
-- C2.15: `core.session_list(user_id)` and `core.session_revoke(id)`: caller `sysadmin`.
 
 ## C3 Chart of accounts
 
@@ -336,11 +280,8 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C11.2: Audited actions: sign-in events (C1.43); user and session changes; account, party, journal, company, rate, template, TVA setting, bank rule, checklist changes; draft create, edit, submit, withdraw, reject, discard; validate; reversal request; fiscal year open and close; period close and reopen; plugin actions (matching, statement import and void, TVA preparation, inbox dismiss); exports; refusals.
 - C11.3: Only `core.audit(category, action, object_type, object_id, before, after, reason)` inserts audit rows.
 - C11.5: One action writes one row: a function that writes its own audit row sets `sync.audited = on` for the transaction before touching the draft, and `core.audit_row()` skips while it is set.
-- C11.6: Password and token hashes never appear in `before` or `after`.
 - C11.7: `user_id` is null only for a failed sign-in on an unknown email; `user_email` then holds the email typed.
-- C11.8: `ip` = the first `X-Forwarded-For` address, set by Caddy (P1.6).
 - C11.9: `reason` holds the user's reason, or the error code and message for a refusal.
-- C11.10: `core.audit_log` is append-only and chained (C12).
 - C11.11: Read access: R.15, R.36. The auditor filters by user, date, category, action, object.
 - C11.12: Sensitive functions: validate, reject, reverse, period close, period reopen, year close, rule changes, user and session admin, exports, TVA preparation.
 - C11.13: A sensitive function refused by a business rule writes one `refusal` row (function, object, code and message), undoes its own work, returns the error body `{code, message, hint}` with the code's HTTP status, and returns normally so the row commits.
@@ -352,21 +293,10 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 
 ## C12 Integrity check (hash chains)
 
-- C12.1: Two chains: one `core.entry_seal` row per ledger entry; one link per `core.audit_log` row.
-- C12.2: Link hash = `sha256(coalesce(prev_hash, ''::bytea) || <canonical content>)`. GUARD: keep the coalesce; `NULL || x` is NULL in SQL.
-- C12.3: `prev_hash` is null only for the first seal and the first audit row.
-- C12.6: `core.entry_canonical(entry_id) returns bytea`: one text built with `format()` from ref, fiscal year label, date, label, piece ref, document SHA-256, reversed entry ref, draft id, template, `meta::text`, maker, checker, `validated_at` as UTC epoch microseconds, then the lines ordered by `line_no` (account, party, label, tax code, debit and credit as `to_char(…, 'FM999999999990.00')`).
-- C12.7: `core.entry_canonical` and `core.audit_canonical` are the only canonical builders; the writer and `core.verify_integrity` both use them; their output never depends on session settings.
-- C12.8: `core.audit` takes the audit lock first, so audit ids follow chain order, then writes the hash per C12.2 over `core.audit_canonical(row)`.
-- C12.9: Chain writes are serialised by transaction-level advisory locks (`pg_advisory_xact_lock`).
 - C12.10: Lock order: seal, then audit; no function takes the seal lock while holding the audit lock; a lint test greps the functions for the order. GUARD: validation seals then audits; one fixed order means no deadlock.
-- C12.11: Gaps are found by broken `prev_hash` links, never by id order (a rolled-back validation skips an id).
-- C12.12: Chain head = last seal id and its hash; `core.chain_head()` returns `(seal_id, hash)`.
 - C12.13: The chain head is printed on every export stamp (C15) and in every backup manifest (P5).
-- C12.14: `core.verify_integrity()` returns `(chain, ok, first_bad_id, head_id, head_hash)` per chain.
 - C12.15: The auditor runs the check on demand; the sysadmin sees only ok/broken and the time, through `core.v_chain_status`.
 - C12.16: The nightly integrity job stores both chain heads in `ops.job_run.detail`; the next run checks each previous head's id still holds the same hash, and fails if not.
-- C12.17: `core.verify_integrity()`: caller `auditor`, `sync_ops`. `core.chain_head()`: caller `auditor` and every export caller.
 
 ## C13 Read models
 
