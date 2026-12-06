@@ -1,0 +1,15 @@
+# dependencies and builds
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+
+# secrets and local data
+.env
+secrets/
+backups/
+*.local
+
+# macOS
+.DS_Store
