@@ -1,7 +1,7 @@
 # Sync — Data model
 
-Status: draft 0.4.1. Covers the whole of v1. For review.
-Rules referenced here are specified in `docs/SPEC.md` v0.4.1 (ids `G`, `C`, `P`, `F`).
+Status: draft 0.4.2. Covers the whole of v1. For review.
+Rules referenced here are specified in `docs/SPEC.md` v0.4.2 (ids `G`, `C`, `P`, `F`).
 
 ---
 
@@ -147,7 +147,7 @@ core.login_guard                               -- one row per (email, IP) that f
 - Nobody but `sync_engine` reads `password_hash` or `*_hash` columns. Other roles read names through `core.user_directory (id, full_name, role, active)`.
 - "Active session" = `revoked_at is null and expires_at > now() and last_refresh_at > now() - 30 min`.
 - `core.login_guard` is written only by `login()` (`sync_engine`). It replaces counting `audit_log` rows: a lookup by primary key, and no audit-lock contention to decide a lock.
-- `superseded`: signing in again in the same browser replaces the cookie; the old session is revoked (F1 edge case).
+- `superseded`: `login()` reads the `__Host-sync_rt` cookie it receives; if it matches an active session, that session is revoked (`superseded`) before the new one is created and its cookie set (F1 edge case). A cookie that matches nothing is ignored.
 
 ### 3.3 Chart of accounts
 
@@ -729,9 +729,9 @@ inv.invoice_item
                 (round(quantity * unit_price * (1 - discount_pct / 100), 2)) stored
   pk (invoice_id, line_no)
 
-inv.tax_override                                   -- purchases only
+inv.tax_override                                   -- purchases only (trigger: invoice kind purchase or purchase_credit)
   invoice_id  uuid → inv.invoice on delete cascade
-  tva_code    text
+  tva_code    text → core.tva_code
   amount      numeric(14,2) not null check (amount >= 0)
   pk (invoice_id, tva_code)
 
@@ -799,6 +799,7 @@ Studs:
 | `invoice_update(id, draft_version, invoice jsonb)` | accountant (maker) | replace items, `core.draft_regenerate` |
 | `credit_note_create(invoice_id, items jsonb)` | accountant | credit note + draft |
 | `payment_draft(party_id, allocate jsonb, method, reference, instrument_date, offset_doc_id, date, journal)` | accountant | `CUST_PAY`/`SUPP_PAY` (or cash) draft + `meta.inv.allocate`, `meta.inv.payment` |
+| `payment_evidence_add(entry_id, method, reference, instrument_date, offset_doc_id)` | accountant | `inv.payment` row for a hand-posted payment |
 | `allocate(debit_line_id, credit_line_id, amount)` | accountant | match row |
 | `unmatch(allocation_id, reason)` | accountant | unmatch row |
 | `aged_balance(as_of, side, upto_seal)` | books readers | rows per party and bucket |
@@ -823,6 +824,7 @@ bank.account
   journal_code  text → core.journal not null unique
   bank_name     text not null
   rib           char(24) not null check (rib ~ '^[0-9]{24}$' and bank.rib_key_ok(rib))
+  check (account_no like '5141%')                  -- + trigger: core.is_postable(account_no)
   active        bool not null default true
 
 bank.import_profile
@@ -896,7 +898,7 @@ bank.rule
 
 | Function | Caller | Does |
 |---|---|---|
-| `statement_import(account_no, profile_id, filename, sha256, opening, closing, lines jsonb)` | accountant | statement + lines |
+| `statement_import(account_no, profile_id, filename, sha256, opening, closing, lines jsonb)` | accountant | statement + lines; at most 1 000 lines per call (fits the 256 KB body); a longer statement is imported as consecutive statements by date range |
 | `statement_void(id, reason)` | accountant | sets the void columns (refused if any line matched) |
 | `match(...)` / `unmatch(group_id, reason)` | accountant | group rows / unmatch row |
 | `suggest(statement_line_id)` | accountant | candidate ledger lines and rule |
@@ -979,6 +981,7 @@ How items are found (`tva.candidates(period_to)`, never stored before validation
 - Advances: 4421 lines with a `tax_code` in bank or cash journals are items at the entry date, in both regimes: `tax = amount − round(amount / (1 + rate), 2)`, `base = amount − tax`. Applying the advance (`ADVANCE_APPLY`, journal `OD`) is not a payment, so its match to the invoice is not an item; later bank payments on the invoice are, pro-rata as usual. Advance tax + payment tax = invoice tax.
 - `allocation` items: active and unmatch rows of `inv.allocation` whose credit side (sales) or debit side (purchases) is a payment line (an entry in a bank or cash journal); pro-rata per code from the invoice entry, net of credit notes matched to it; sign by direction; minus allocations already itemised.
 - Invoices whose tax was declared under one regime are skipped by the other (F6-16).
+- `payment_evidence_add(entry_id, method, reference, instrument_date, offset_doc_id)` (accountant): adds the `inv.payment` row for a validated payment entry that has none (posted by hand); same checks as the draft check, audited (category `plugin`), refused if a row exists (append-only: a wrong record is not edited).
 - Payment method: an allocation's payment is cash when its `inv.payment.method` is `cash`; only those count toward the 106-II limits. A deductible item whose payment has no `inv.payment` row (a payment posted by hand) is listed as `no_evidence` and not counted until a payment record is added.
 - Cash limit: per supplier and day/month; when exceeded, the payment's deductible tax moves to `refused_tax` whole or only above the limit, per `tva.cash_limit.over_limit`.
 - Deductible items more than 12 months after their payment month: `expired`, returned but not counted.
@@ -1012,7 +1015,7 @@ Studs:
 | `record_filing(return_id, filed_on, receipt_ref)` | accountant | `tva.filing` row (return validated first) |
 | `nondeductible_prefix_add(...)` | finance_manager | row |
 
-Views: `tva.v_releve_deductions` (art. 112: per deductible item, supplier name, IF, ICE, invoice number and date, HT, TVA, rate, payment method, reference and date; exported with the return), `tva.v_return` (figures by section and code, credit in, due or credit out, status `preparing | submitted | validated | filed | paid`, deadline, late = not filed or not paid by the deadline), `tva.v_item` (drill-down to entry, invoice, allocation), `tva.v_next_deadline`.
+Views: `tva.v_releve_deductions` (art. 112: per deductible item, supplier name, IF, ICE, invoice number and date, description of the goods, works or services (from the invoice items, or the entry label), HT, TVA, rate, payment method, reference and date; exported with the return), `tva.v_return` (figures by section and code, credit in, due or credit out, status `preparing | submitted | validated | filed | paid`, deadline, late = not filed or not paid by the deadline), `tva.v_item` (drill-down to entry, invoice, allocation), `tva.v_next_deadline`.
 
 ### 8.5 `rep` (F7)
 
@@ -1137,7 +1140,7 @@ ops.job_run
   detail       jsonb not null default '{}'          -- sizes, counts, chain heads; never book data
 ```
 
-- `sync_ops`: INSERT on `tech_log`, `job_run`; UPDATE on `log_cursor` and `job_run.finished_at, status, detail`; EXECUTE `ops.purge()` (deletes `tech_log` rows older than 90 days and revoked or expired sessions older than 90 days; nothing else).
+- `sync_ops`: INSERT on `tech_log`, `job_run`; UPDATE on `log_cursor` and `job_run.finished_at, status, detail`; EXECUTE `ops.purge()` (deletes `tech_log` rows older than 90 days and revoked or expired sessions older than 90 days, and `core.login_guard` rows whose window and lock both ended more than 1 day ago; nothing else).
 - `sysadmin`: SELECT on `ops.v_tech_log`, `ops.v_job_last`.
 - Integrity job: stores both chain heads in `job_run.detail`; the next run also checks that each previous head's id still holds the same hash, and fails if not.
 
@@ -1194,6 +1197,7 @@ Core
 | SYNC-PER-03 | 409 | Only the latest closed month can reopen |
 | SYNC-PER-04 | 422 | A reason is required |
 | SYNC-PER-05 | 409 | Blocked by: … (plugin close checks) |
+| SYNC-PER-06 | 409 | This month has not ended yet |
 | SYNC-USR-01 | 409 | You can't change your own role or deactivate yourself |
 | SYNC-USR-02 | 409 | At least one active sysadmin is required |
 | SYNC-USR-03 | 409 | The system user can't be changed |
@@ -1265,6 +1269,12 @@ Scenario `june` (default) — matches the mockup
 - One locked-out sign-in attempt on Kenza's email for demo step 1.
 - Everything made by Salma and validated by Kenza through the real functions.
 
+Demo loader (how it acts as a user)
+- `load.sh` connects as `authenticator`, the same login PostgREST uses, never as an owner.
+- For each step it calls `login(email, password)` for the demo user, then, in the same transaction as the step, sets `request.jwt.claims` from the returned token's claims and `SET LOCAL ROLE` to the token's role, then calls `core.check_request()`. Every function then sees the user through `core.me()` exactly as it would through the API.
+- The only extra power is `core.demo_set_today(date)`, owned by `sync_owner`, callable by the loader's separate `migrate`-time connection, and refused unless the company is in demo mode (C5).
+- Test `[C14-3]`: the demo data has no row whose maker or checker is not a demo user, and no session-less write appears in the audit trail.
+
 Scenario `yearend` — demo step 9
 - Same company; January–November closed; December with its last entries posted, its TVA return validated, no drafts, year checklist ready except one item; `demo_today = 2026-01-05` (the AN entry dated 01/01/2026 is then not in the future).
 
@@ -1290,7 +1300,7 @@ db/
     inbox · inv · bank · tva · rep · close · home · cmd
   schema.sql              dumped after migrate, committed, checked in CI
   demo/
-    load.sh               runs <scenario>.sql as the demo users
+    load.sh               runs <scenario>.sql as the demo users (see §11, Demo loader)
     june.sql, yearend.sql, documents/
   tests/                  pgTAP, one file per feature: c01_auth.sql … c16_studs.sql,
                           f02_inbox.sql … f11_exports.sql, p03_migrations.sql …

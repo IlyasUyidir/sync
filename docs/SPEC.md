@@ -1,9 +1,9 @@
 # Sync — Specification
 
-Status: draft 0.4.1. Covers the whole of v1: core, platform and every feature. For review.
+Status: draft 0.4.2. Covers the whole of v1: core, platform and every feature. For review.
 Source: CDC "COMP_2026" v1.0 (13 Oct 2026, Gouvernance des SI)
 Design reference: `docs/design/` (mockup link + tokens; to write, §9)
-Data contract: `docs/DATA-MODEL.md` v0.4.1
+Data contract: `docs/DATA-MODEL.md` v0.4.2
 Decision log: `docs/DECISIONS.md` (D1–D17 are cited where they apply)
 
 ---
@@ -15,6 +15,17 @@ Decision log: `docs/DECISIONS.md` (D1–D17 are cited where they apply)
 - Each "Done when" line has an id like `[C8-2]`. Each id becomes exactly one test whose name starts with that id. CI fails if an id has no test or a test names an unknown id (P4).
 - Id families: `G` global rule, `C` core (the database plate), `P` platform (the services around it), `F` feature plugin. CDC rule ids (`RG_ECR_01`, …) are kept as they are.
 - Anything that differs from the CDC or the mockup is listed in §12 and §13. Nothing changes silently.
+
+### 0.0 What changed in v0.4.2
+
+| Area | Change |
+|---|---|
+| Periods | a month closes only after it ends, so "today" is always in an open period (C10) |
+| Sessions | a new sign-in revokes the browser's previous session by its cookie (C1) |
+| Payments | audited path to add evidence to a hand-posted payment (F4) |
+| Demo | the loader acts through real sessions of the demo users (C14) |
+| Small | relevé carries the goods/services description; tax override purchases only; bank account under 5141 and postable; lockout rows purged; 1 000 lines per statement import |
+| Open questions | Q7–Q10 (106-I per transaction, 106-II exceptions, art. 108 quarterly cases, loi 69-21 scope) |
 
 ### 0.1 What changed in v0.4.1
 
@@ -228,6 +239,7 @@ Done when
 - `[C1-10]` after logout, the session's access token fails on the next request.
 - `[C1-11]` the signed token matches the RFC 7515 HS256 test vectors and PostgREST accepts it.
 - `[C1-12]` no app role can read the JWT secret, from a table or from a database setting.
+- `[C1-14]` signing in again in the same browser revokes the previous session; its access token fails on the next request.
 - `[C1-13]` 5 failures from another IP do not lock the user's own IP; 20 from anywhere do.
 
 ### C2 — Users and roles · CDC §2, §7 (Administrateur)
@@ -483,7 +495,7 @@ Done when
 What: the core part of closing. The Close screen (F8) shows the checklist on top.
 
 Rules
-- The Finance manager closes a month. Refused if: a draft (draft, submitted or rejected) is dated in it; an earlier month of the year is still open; any plugin close check reports a blocker.
+- The Finance manager closes a month. Refused if: the month has not ended (`ends_on < core.today()` is required, so today always falls in an open period and a reversal dated today can always post); a draft (draft, submitted or rejected) is dated in it; an earlier month of the year is still open; any plugin close check reports a blocker.
 - A closed month takes no new entry. The database refuses it, whatever the caller.
 - Reopen (RG_ETAT_04): Finance manager only, reason required, only the most recently closed month, never inside a closed year. Audited. A reopened month keeps its TVA lock: TVA corrections go into a later return as `late` items.
 
@@ -496,6 +508,7 @@ Done when
 - `[C10-2]` close with a pending draft → refused; the message lists the drafts.
 - `[C10-3]` reopen without a reason → refused; reopen of a non-latest month → refused.
 - `[C10-4]` close blocked by a plugin check → refused; the message lists the plugin's blockers.
+- `[C10-5]` closing the current month before its last day → refused.
 
 ### C11 — Audit trail · RG_AUD_01, RG_AUD_03, CDC §8f
 
@@ -580,6 +593,7 @@ Rules
 Done when
 - `[C14-1]` reset from an empty machine ends with all tests green.
 - `[C14-2]` in the demo data, no entry has maker = checker and every entry has a seal.
+- `[C14-3]` the loader writes only through demo users' sessions: every audit row it causes has a session id.
 
 ### C15 — Export log and stamp · CDC §8a, §8e, §8f · D11
 
@@ -924,6 +938,7 @@ What: bank statement lines come in and are matched to ledger lines on the bank a
 
 Rules — accounts and import
 - Bank account (Finance manager): an account under 514 (5141 or a sub-account of it), its journal, bank name, RIB (24 digits, key checked modulo 97).
+- At most 1 000 lines per import; the screen splits a longer file into consecutive statements by date.
 - Import a CSV statement with a saved profile per bank: delimiter, encoding, date format, decimal separator, header rows, columns (date, label, reference, and either one signed amount or both a debit and a credit column). The file is parsed in the browser and every row is checked again in the database.
 - The accountant types the statement's opening and closing balances from the bank's document. Import is refused if opening + lines ≠ closing, if the dates overlap another statement of that account, or if the opening differs from the previous statement's closing.
 - Statement lines never change. A wrong import is voided whole (reason); voided lines are kept and ignored. Voiding is refused while any of its lines is matched.
@@ -992,7 +1007,7 @@ Rules — returns
 - Validation = the Finance manager validates the settlement draft (maker-checker). In the same transaction the TVA plugin stores the item list of the return, checks that its totals equal the settlement lines, and locks the period.
 - **Lock:** after validation, any new ledger line on a TVA account, or carrying a TVA code, dated inside the period → refused (`SYNC-TVA-01`). The same check runs at submit, so the maker learns it before the manager does.
 - Drill-down: each figure → its items → entry, invoice or match.
-- Return document (F11), with the relevé des déductions (CGI art. 112: one row per deductible item with the supplier's IF and ICE, invoice, HT, TVA, payment method and date): the official form's sections: sales by rate (base, tax), exempt sales, deductions on goods and services, deductions on assets, credit carried, TVA due or credit.
+- Return document (F11), with the relevé des déductions (CGI art. 112: one row per deductible item with the supplier's IF and ICE, invoice, description of the goods or services, HT, TVA, payment method and date): the official form's sections: sales by rate (base, tax), exempt sales, deductions on goods and services, deductions on assets, credit carried, TVA due or credit.
 - **Filing:** validating is not filing. After filing on SIMPL, the accountant records the filing date and the receipt number. Until then the return is `validated`, not `filed`.
 - Payment: "Record payment" creates a `TVA_PAY` draft (D 4456 / C bank) linked to the return.
 - Status (computed): `preparing`, `submitted`, `validated`, `filed`, `paid`; `late` if not filed by the deadline or not paid by it.
@@ -1031,7 +1046,7 @@ Done when
 - `[F6-19]` preparing the current month before it ends → refused.
 - `[F6-20]` an unmatched customer payment in the period is listed as a warning when preparing.
 - `[F6-21]` the return export includes the relevé des déductions, one row per deductible item.
-- `[F6-23]` a deductible item paid by an entry with no payment record is listed as `no_evidence` and not counted.
+- `[F6-23]` a deductible item paid by an entry with no payment record is listed as `no_evidence` and not counted; after `payment_evidence_add` it counts in the next return.
 - `[F6-22]` export, exempt with deduction and suspension sales appear in their own sections.
 
 ### F7 — Reports · CDC §8e, RG_ETAT_01, RG_ETAT_02
@@ -1335,7 +1350,7 @@ CDC §5 deliverables: §9.
 
 ## 14. Not in v1 (known v1.1 list)
 
-Second factor at sign-in · signed PDFs · structured e-invoicing (CGI art. 145-IX) · OCR · automatic bank feeds · multi-currency · fixed-asset register and depreciation schedules · TVA prorata for mixed activity · corrective TVA returns for a filed period · TVA transition items on a regime change · customs imports · TVA withholding (RAS, art. 117) · late-payment penalties and the loi 69-21 declaration · ESG, financing table and ETIC statements · several companies · two open years · year reopen · off-site encrypted backups · Trusted Types in the CSP · cash count reconciliation · merging duplicate parties · corporate tax computation.
+Second factor at sign-in · signed PDFs · structured e-invoicing (CGI art. 145-IX) · OCR · automatic bank feeds · multi-currency · fixed-asset register and depreciation schedules · TVA prorata for mixed activity · corrective TVA returns for a filed period · TVA transition items on a regime change · customs imports · migration lint for destructive column changes on append-only tables · JWT key rotation without downtime · TVA withholding (RAS, art. 117) · late-payment penalties and the loi 69-21 declaration · ESG, financing table and ETIC statements · several companies · two open years · year reopen · off-site encrypted backups · Trusted Types in the CSP · cash count reconciliation · merging duplicate parties · corporate tax computation.
 
 ---
 
@@ -1347,4 +1362,8 @@ Second factor at sign-in · signed PDFs · structured e-invoicing (CGI art. 145-
 | Q3 | Under `débits`, is TVA on an advance due when received? | yes, both regimes | S10 |
 | Q4 | Must sale invoice numbers follow invoice dates (CGI art. 145)? | warning only (F4) | S8 |
 | Q6 | Which operations of a small company fall under TVA withholding (RAS TVA, CGI art. 117, since LF 2024)? | none handled in v1 | S10 |
+| Q7 | Should 106-I eligibility be judged per transaction (nature of the purchase, use) rather than per account prefix? | prefix list + per-invoice "not deductible" flag | S10 |
+| Q8 | Which 106-II exceptions apply (purchases of agricultural products from farmers, others)? | none: limits apply to every supplier | S10 |
+| Q9 | Which art. 108 cases allow quarterly returns below 1 M MAD (new, seasonal, occasional taxpayers)? | quarterly allowed below 1 M MAD; first year follows the setting | S10 |
+| Q10 | Loi 69-21: does the company fall in scope (sales threshold), and must deadlines run from delivery for some sales? | in scope; 60/120 days from the invoice date | S2 |
 | Q5 | Which accounts belong in the 106-I exclusion list? | missions and receptions only | S10 |
