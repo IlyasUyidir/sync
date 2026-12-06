@@ -1,7 +1,7 @@
 # Sync — Data model
 
 Status: draft 0.4.2. Covers the whole of v1. For review.
-Rules referenced here are specified in `docs/SPEC.md` v0.4.2 (ids `G`, `C`, `P`, `F`).
+Rules referenced here are specified in `docs/SPEC.md` v0.5.0 (ids `G`, `C`, `P`, `F`).
 
 ---
 
@@ -147,7 +147,7 @@ core.login_guard                               -- one row per (email, IP) that f
 - Nobody but `sync_engine` reads `password_hash` or `*_hash` columns. Other roles read names through `core.user_directory (id, full_name, role, active)`.
 - "Active session" = `revoked_at is null and expires_at > now() and last_refresh_at > now() - 30 min`.
 - `core.login_guard` is written only by `login()` (`sync_engine`). It replaces counting `audit_log` rows: a lookup by primary key, and no audit-lock contention to decide a lock.
-- `superseded`: `login()` reads the `__Host-sync_rt` cookie it receives; if it matches an active session, that session is revoked (`superseded`) before the new one is created and its cookie set (F1 edge case). A cookie that matches nothing is ignored.
+- `superseded`: `login()` reads the `__Host-sync_rt` cookie it receives; if it matches an active session, that session is revoked (`superseded`) before the new one is created and its cookie set (C1-14, F1-8). A cookie that matches nothing is ignored.
 
 ### 3.3 Chart of accounts
 
