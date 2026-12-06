@@ -96,7 +96,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - R.17: Users, sessions: `sysadmin`.
 - R.18: Technical logs, job status: `sysadmin`.
 - R.19: Database role `sync_owner`: no login; runs migrations; owns core and ops objects.
-- R.20: Database role `sync_engine`: no login; owns core write functions; INSERT and SELECT on ledger tables, `core.audit_log`, `core.export_log`, `core.document`; UPDATE on drafts, periods, fiscal years, counters, users, sessions.
 - R.21: Database roles `sync_inbox`, `sync_inv`, `sync_bank`, `sync_tva`, `sync_rep`, `sync_close`, `sync_home`, `sync_cmd`: no login; each owns its plugin schema; studs only (C16).
 - R.23: Database role `anon`: no login; may call only `core.login`, `core.refresh`, `core.logout`.
 - R.24: Database role `sync_ops`: login; used by the jobs service; INSERT on `ops` tables, EXECUTE `ops.purge()` and `core.verify_integrity()` (P6).
@@ -124,7 +123,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C2.6: The `system` user cannot sign in (`password_hash = '!'`), cannot be edited (`SYNC-USR-03`), and writes only AN drafts (F8).
 - C2.8: Security log = audit rows in categories `security` and `admin` plus permission denials from `ops.tech_log`, exposed as `core.v_security_log` with a suspicious flag.
 - C2.9: Suspicious = 3 or more sign-in failures within 15 minutes for one email or one IP; any refresh reuse; any permission denial.
-- C2.10: The drafts of a deactivated maker stay; another accountant may discard them (audited); while the maker is active, nobody else may.
 
 ## C3 Chart of accounts
 
@@ -137,37 +135,19 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 ## C4 Parties
 
 - C4.6: A party without ICE is non-professional; its purchases give no TVA deduction (C6.39, F6.24); the UI shows a badge.
-- C4.8: Deactivation is refused while `core.party_balance(party_id, core.today())` is non-zero on any collective account (`SYNC-REF-05`).
 - C4.10: For individuals, store only the fields invoicing needs.
 
 ## C5 Company, journals, fiscal years, periods
 
-- C5.3: `finance_manager` edits the company through `core.company_update(fields jsonb)` (audited), except `mode` and `demo_today`.
-- C5.6: `core.company_ready_for_sales()` returns the missing company fields among ICE, IF, RC, address.
 - C5.7: Seeded journals: `ACH` Purchases, `VTE` Sales, `BQ` Bank, `CAI` Cash, `OD` General, `AN` Opening (`system_only`).
-- C5.9: `finance_manager` creates journals (code matches `^[A-Z]{2,4}$`, never changes) and edits labels.
-- C5.13: `finance_manager` opens only the first fiscal year, with `core.fiscal_year_open(label, starts_on, ends_on)`; refused when any fiscal year exists.
 - C5.14: Every later fiscal year is created by `close.year_close` (F8).
-- C5.18: Periods are calendar months cut at the fiscal year's edges (a year from 15/03 starts with 15/03–31/03 and ends with 01/03–14/03).
-- C5.20: Opening a fiscal year creates all its periods, `open`.
-- C5.21: `core.fiscal_year_open`: caller `finance_manager`; returns the year id.
-- C5.22: `core.journal_create(code, label, kind, account_no)` and `core.journal_update(code, label, active)`: caller `finance_manager`.
-- C5.23: `core.company_update(fields jsonb)`: caller `finance_manager`.
 
 ## C6 TVA codes, rates, templates, engine
 
 - C6.1: TVA codes are rows of `core.tva_code`, added by `finance_manager`.
 - C6.4: Seeded codes: `T20`, `T10` (taxable), `T14`, `T7` (taxable, history for old periods), `EXO_D` (exempt with deduction), `EXO` (exempt without deduction), `EXPORT`, `SUSP` (suspension), `HC` (out of scope).
-- C6.6: Rate for a date = the code's row with the latest `valid_from` on or before that date.
-- C6.7: The document date picks the rate, never the typing date.
-- C6.8: No rate for the code and date → `SYNC-RULE-01` naming the code and the date.
 - C6.9: A rate row is never edited; a change is a new row.
 - C6.11: Every rule change writes one audit row in category `rule`.
-- C6.12: A template has code, version, label, journal and lines; the caller may use another journal of the same kind.
-- C6.14: Publishing creates version n+1 and retires version n; only `core.template.active` ever changes on a template row; one active version per code.
-- C6.15: Drafts keep the template version they used and still validate after it is retired.
-- C6.16: At publish the template balances by construction: debit kinds match credit kinds under `ttc = ht + tva`, and `amount` appears on both sides (`SYNC-RULE-04`).
-- C6.17: At publish every fixed account is postable and every allowed prefix exists.
 - C6.18: Seeded templates, notation `{x:p}` = account chosen under prefix p, `{journal}` = the journal's account:
 - C6.19: `PUR_EXP` ACH: D {expense:6} ht · D 34552 tva · C 4411 ttc party.
 - C6.20: `PUR_ASSET` ACH: D {asset:2} ht · D 34551 tva · C 4481 ttc party.
@@ -182,97 +162,28 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C6.29: `TVA_NONDED` OD: D {expense:6} amount · C 34552 amount.
 - C6.30: `CUST_ADVANCE` BQ: D {journal} amount · C 4421 amount party, the 4421 line carrying the TVA code.
 - C6.31: `ADVANCE_APPLY` OD: D 4421 amount party · C 3421 amount party.
-- C6.32: Engine = `core.engine_lines(template, version, params) returns setof draft line`.
-- C6.33: Engine input: template, date, party, label, piece ref, document, and either `items` (HT, TVA code, chosen accounts) or one `amount`.
-- C6.34: Engine step 1: load the template version; every chosen account is postable and under its prefix (`SYNC-RULE-02`).
-- C6.35: Engine step 2: per item, HT ≥ 0,01; rate for (code, date) or `SYNC-RULE-01`.
-- C6.36: Engine step 3: `ht` lines: one line per (resolved account, TVA code), HT summed over items, carrying the code.
-- C6.37: Engine step 4: `tva` lines: one per code with rate > 0: `round(sum_ht × rate, 2)` once per code, carrying the code.
-- C6.38: Purchases may replace a code's computed tax with the supplier's printed amount if within ±0,01 × number of items of that code; else `SYNC-RULE-05`.
 - C6.39: Engine step 5, not deductible (supplier without ICE, or `params.deductible = false`, or an item account starting with a prefix in `tva.nondeductible_prefix`; purchase templates only): the code's tax goes into its base lines and no `tva` line is made for it.
-- C6.40: Split of non-deductible tax over several base lines: `round(tax × line_ht / code_ht, 2)`; the remaining cent goes to the largest line, the first by line order on a tie.
-- C6.41: Engine step 6: `ttc` = Σ `ht` lines + Σ `tva` lines, never rounded on its own; `amount` = `params.amount`.
-- C6.42: Engine step 7: drop zero lines (a 0 % code makes no tax line; its base line stays); number lines in template order.
-- C6.43: The engine never writes to the ledger.
-- C6.44: `core.template_preview` writes nothing.
-- C6.45: `core.tva_rate_add(code, rate, valid_from, label)`: caller `finance_manager`; returns id.
-- C6.46: `core.template_publish(code, label, journal, lines jsonb)` returns the version; `core.template_retire(code)`: caller `finance_manager`.
-- C6.47: `core.template_preview(code, params jsonb)`: caller `accountant`; returns lines.
 
 ## C7 Drafts
 
-- C7.1: Transitions: `draft` →submit→ `submitted`; `submitted` →withdraw→ `draft`; `submitted` →validate→ `posted`; `submitted` →reject (reason)→ `rejected`; `rejected` →edit and submit→ `submitted`; `draft` or `rejected` →discard→ `discarded`. No other transition.
 - C7.2: Draft sources: by hand, from a template, from a plugin (invoice, bank line, TVA return), as a reversal (C9).
 - C7.3: Only the maker edits a draft, only in `draft` or `rejected`.
-- C7.9: An unbalanced draft can be saved, not submitted (`SYNC-ECR-01`); the UI shows the difference.
-- C7.10: Submit runs checks C8.9–C8.13 and every plugin draft check in mode `submit`, and lists all problems.
-- C7.11: At submit, blockers refuse and warnings are returned and kept.
-- C7.12: Piece ref is required to submit (`SYNC-ECR-05`).
 - C7.13: A draft may carry one document (C17).
-- C7.14: Same party and same piece ref already posted or in another live draft → warning "possible duplicate".
 - C7.15: Drafts never count in official reports.
-- C7.16: `core.draft_problems(id)` returns core problems plus every plugin draft check (mode `submit`) for one draft; called when a draft opens, never per row of a list.
-- C7.17: `core.draft_from_template(code, params jsonb)`: caller `accountant`; returns uuid.
-- C7.18: `core.draft_regenerate(id, version, params jsonb)`: caller `accountant` (maker); returns the new version.
-- C7.19: `core.draft_submit(id)`: caller `accountant` (maker); returns warnings.
-- C7.20: `core.draft_withdraw(id)`: caller `accountant` (maker).
-- C7.21: `core.draft_discard(id, reason)`: caller `accountant` (maker; any accountant when the maker is inactive).
-- C7.22: `core.draft_create_lines(journal, date, label, piece_ref, document_id, lines jsonb, meta jsonb)`: plugin only; returns uuid.
-- C7.23: `core.draft_set_meta(draft_id, value jsonb)`: plugin only; writes only the caller plugin's meta key.
 
 ## C8 Validation and posting
 
-- C8.1: `finance_manager` validates, or rejects with a reason of at least 10 characters.
-- C8.2: The validation request carries the draft version the manager saw.
-- C8.3: Validation copies the draft into the ledger in one transaction.
-- C8.4: Validation checks, in this order, refusing on the first failure. GUARD: stop at the first failed check; validation records one refusal code.
-- C8.5: Check 1: caller is `finance_manager` (`SYNC-PERM-01`).
-- C8.6: Check 2: draft is `submitted` (`SYNC-ECR-10`).
-- C8.7: Check 3: version matches (`SYNC-ECR-09`).
-- C8.8: Check 4: caller ≠ maker, compared by user id (`SYNC-PERM-02`).
-- C8.9: Check 5: at least 2 lines (`SYNC-ECR-02`); total debit = total credit (`SYNC-ECR-01`).
-- C8.10: Check 6: every account postable and active (`SYNC-ECR-03`); party on collective accounts (`SYNC-ECR-04`); bank and cash journals touch their account (`SYNC-ECR-13`).
-- C8.11: Check 7: piece ref present (`SYNC-ECR-05`).
-- C8.12: Check 8: date ≤ today (`SYNC-ECR-08`), inside an open period (`SYNC-ECR-06`, naming the first open period) of the open fiscal year (`SYNC-ECR-07`).
-- C8.13: Check 9, reversals: target not already reversed (`SYNC-ECR-11`), not a reversal and not an opening entry (`SYNC-ECR-12`).
-- C8.14: Check 10: every plugin draft check in mode `approve`, stopping on the first `block` (`SYNC-ECR-15`); then plugin walls at insert (C16).
-- C8.15: `core.draft_approve` step 1: lock the draft row `FOR UPDATE` and its period row `FOR SHARE`.
-- C8.16: Step 2: run checks C8.5–C8.14.
-- C8.17: Step 3: `UPDATE core.journal_counter SET last_number = last_number + 1 … RETURNING last_number` for (fiscal year, journal).
-- C8.18: Step 4: insert `core.entry` with `validated_at = clock_timestamp()`, then its lines copied from the draft in line order.
-- C8.19: Step 5: `SET CONSTRAINTS ALL IMMEDIATE`, so `a_balance`, plugin reactions `m_*` and `z_seal` run before the function returns.
-- C8.20: Step 6: set `sync.audited`, set the draft to `posted` with `posted_entry_id`.
-- C8.21: Step 7: `core.audit('ledger', 'entry_validate', …)` with the entry and its lines as `after`.
-- C8.22: Entry numbers run per journal and fiscal year, from 1, with no gap, given at validation; shown as `ref` = `ACH-0004` (`journal_code || '-' || lpad(number, 4, '0')`).
-- C8.23: Numbering uses a counter row in `core.journal_counter`. GUARD: counter row, not a sequence; a sequence keeps numbers of rolled-back transactions.
 - C8.25: The UI "Validate selected" calls `core.draft_approve` once per draft; own, stale and blocked drafts are skipped and reported.
-- C8.26: `core.draft_approve(id, version)`: caller `finance_manager`; returns the entry id.
-- C8.27: `core.draft_reject(id, version, reason)`: caller `finance_manager`.
 
 ## C9 Reversal
 
-- C9.1: `accountant` requests the reversal of a validated entry with `core.entry_reverse(entry_id)`; Sync creates a reversal draft that goes through C7 and C8.
-- C9.2: The reversal draft: same journal, same lines with debit and credit swapped, same TVA codes, label "Reversal of <ref>", `reverses_entry_id` = the original.
-- C9.3: The reversal draft is dated today.
-- C9.4: `core.entry_reverse` runs every plugin draft check in mode `reverse`; if one returns `block`, no draft is created.
 - C9.5: The original entry never changes.
-- C9.8: Refused: target already reversed or with a reversal in a live draft (`SYNC-ECR-11`).
-- C9.9: Refused: target is a reversal or an opening entry (`SYNC-ECR-12`).
 - C9.10: Refused: a line of the target is in an active invoice match or bank match group (`SYNC-INV-10`, naming the match).
 - C9.11: Refused: target is a `sale` or `sale_credit` invoice entry (`SYNC-INV-04`).
-- C9.12: `core.entry_reverse(entry_id)`: caller `accountant`; returns the reversal draft uuid.
 
 ## C10 Period lock and reopen
 
-- C10.1: `finance_manager` closes a month with `core.period_close(period_id)`.
-- C10.2: Close is refused unless the period has ended: `ends_on < core.today()` (`SYNC-PER-06`). GUARD: today then always falls in an open period, so a reversal dated today can always post.
-- C10.3: Close is refused while a live draft is dated in the period (`SYNC-PER-01`, listing the drafts).
-- C10.4: Close is refused while an earlier period of the year is open (`SYNC-PER-02`).
-- C10.5: Close is refused while any close check reports a blocker (`SYNC-PER-05`, listing the blockers).
-- C10.7: Reopen with `core.period_reopen(period_id, reason)`: reason required (`SYNC-PER-04`), only the most recently closed period (`SYNC-PER-03`), never inside a closed fiscal year; audited.
 - C10.8: A reopened period keeps its TVA lock; TVA corrections go into a later return as `late` items.
-- C10.9: Close and validation on the same period take row locks; whichever starts first wins.
-- C10.10: `core.period_close(period_id)` and `core.period_reopen(period_id, reason)`: caller `finance_manager`.
 
 ## C11 Audit trail
 
@@ -305,14 +216,8 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C13.3: `core.v_draft`: drafts with totals, difference, maker name, `problems[]` (core checks only).
 - C13.4: `core.v_account_tree`: accounts with parent, `is_postable`, `has_lines`.
 - C13.5: `core.v_period_status`: periods with live drafts count and close-check blockers.
-- C13.6: Balances by account and by (account, party) for a date range; opening balance from the start of the fiscal year.
-- C13.7: Trial balance for a date range: per account opening, debit, credit, closing; totals.
-- C13.8: Every report function takes an optional `upto_seal`: only entries whose seal id ≤ it count. GUARD: pin by seal id, not entry id; seal order = commit order, entry ids are not.
 - C13.9: Official figures use validated entries only; "Preview with drafts" exists, is always labelled and is never exported.
 - C13.10: Trial balance for a fiscal year of 50 000 lines returns in under 1 second on the M1 laptop.
-- C13.11: `core.trial_balance(date_from, date_to, with_drafts, upto_seal)`: caller books readers.
-- C13.12: `core.account_balance(account_no, date_from, date_to, upto_seal)`: caller books readers.
-- C13.13: `core.party_balance(party_id, as_of, upto_seal)`: caller books readers; one row per collective account.
 
 ## C14 Rebuild and demo data
 
@@ -338,15 +243,9 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 ## C15 Export log and stamp
 
 - C15.1: Before any file leaves, the browser calls `core.export_log(kind, params jsonb)`.
-- C15.2: `core.export_log` checks the role against `core.export_role (kind, role)` (`SYNC-EXP-01`).
 - C15.3: `core.export_log` checks the parameters: period inside a known fiscal year, layout exists, no drafts (`SYNC-EXP-02`).
-- C15.4: `core.export_log` writes one `export` audit row and one `core.export_log` row, and returns the stamp.
-- C15.5: Stamp: export id, generated at (real time), user name and role, kind, period, `upto_seal` (last seal id now) and its hash, chain head.
 - C15.6: The file is built only from data read with the stamp's `upto_seal` (C13.8).
-- C15.7: The audit row stays even if no file is saved.
-- C15.8: `core.export_log.copy_no`: 1 for the first export of an invoice, 2+ after; 2+ prints "Copy".
 - C15.10: `core.export_role` is seeded and read-only.
-- C15.11: `core.export_log(kind, params jsonb)`: caller per `core.export_role`; returns the stamp.
 
 ## C16 Plugin contract (studs)
 
@@ -365,13 +264,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C16.13: A plugin's records are append-only like core records (G7.4).
 - C16.14: Core migrations alone build a working database.
 
-## C17 Documents
-
-- C17.1: `core.document` holds files: PDF, JPEG or PNG, 1 byte to 5 242 880 bytes (`SYNC-DOC-01`, `SYNC-DOC-02`).
-- C17.2: `mime` is set from the first bytes (`%PDF-` → `application/pdf`, `FF D8 FF` → `image/jpeg`, `89 50 4E 47 0D 0A 1A 0A` → `image/png`), never from the name or the client.
-- C17.3: `sha256` is unique: the same file twice returns the existing document id.
-- C17.4: `core.document_upload()` takes the raw body (`Content-Type: application/octet-stream`) and the file name from header `Sync-Filename` (URL-encoded); caller `accountant`; returns uuid.
-- C17.5: `core.document_file(id)` returns the bytes with `Content-Type` from `mime`, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, set through `response.headers`; caller books readers.
 
 ## P1 Edge: Caddy
 
@@ -727,8 +619,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - F8.9: Step 2: the next year (12 months from the next day) is created and opened with its periods.
 - F8.10: Step 3: `core.draft_create_system(year_id)` builds and submits the AN draft as `system`: journal `AN`, dated the new year's first day.
 - F8.11: AN lines: one per balance-sheet account (classes 1–5) with a non-zero closing balance, from `rep.trial_balance`; collective accounts get one line per party with a non-zero balance instead, never an account-level line.
-- F8.12: AN result line: classes 6–7 result on 1181 "Résultats nets en instance d'affectation" (debit side for a loss).
-- F8.13: `core.draft_create_system` takes no lines from any caller, builds only from the closed year, journal `AN` only, at most one live AN draft per year; caller `sync_close` only.
 - F8.14: `finance_manager` validates the AN draft (maker = `system`).
 - F8.15: A rejected AN draft is rebuilt by `close.an_rebuild(year_id)` (`finance_manager`): discard and build again.
 - F8.16: Before the year closes, drafts dated in the next year can be saved; they are submitted once that year is open.

@@ -70,8 +70,7 @@ Tables: `db/migrations/*_core_tables.sql`. Notes below cover the triggers and fu
 ### 3.1 Company and clock
 
 - `core.today()` = `coalesce(demo_today, (now() at time zone 'Africa/Casablanca')::date)`.
-- The Finance manager updates the company through `company_update`.
-- `core.company_ready_for_sales()` returns the missing fields (F4-13).
+- Company functions: `db/migrations/*_core_functions_books.sql`.
 
 ### 3.2 Users and sessions
 
@@ -81,16 +80,15 @@ Tables: `db/migrations/*_core_tables.sql`. Notes below cover the triggers and fu
 
 ### 3.3 Chart of accounts
 
-- Deactivation checks: balance in the open year ≠ 0; used by an active template line, a journal default or an active bank account (C3-5).
+- Deactivation checks: `db/migrations/*_core_functions_books.sql`; the `bank` migration adds the active bank account check (C3.12).
 
 ### 3.4 Parties
 
-- Deactivation refused while `core.party_balance(party_id, today)` ≠ 0 on any collective account (C4-4).
+- Deactivation check: `db/migrations/*_core_functions_books.sql`.
 
 ### 3.5 Journals, fiscal years, periods
 
-- Contiguity: `fiscal_year_open` (first year only) and `close.year_close` create years; a new year must start the day after the latest year ends (C5).
-- Why a counter row and not a sequence: a sequence keeps the number when a transaction fails, leaving a gap. A counter row updated inside the validation transaction rolls back with it.
+- `fiscal_year_open` (first year only) and the numbering counter: `db/migrations/*_core_functions_books.sql`. `close.year_close` creates every later year.
 
 ### 3.6 Rules
 
@@ -116,30 +114,20 @@ ADVANCE_APPLY  OD   D 4421 amount party        · C 3421 amount party
 
 `CUST_ADVANCE` (acompte reçu): the full amount goes to 4421 "Clients - avances et acomptes reçus" (seeded with `needs_party`); its line carries the TVA code, and the TVA return reads its tax from it (DATA-MODEL §8.4). `ADVANCE_APPLY` moves the advance onto 3421 when the invoice exists, so it can be matched like any payment (matching stays within one account).
 
-Engine (C6), `core.engine_lines(template, version, params) returns setof draft line`:
-1. load the template version; check every chosen account: postable and under its prefix;
-2. per item: HT ≥ 0,01; rate for (code, date) or `SYNC-RULE-01`;
-3. `ht` lines: group items by (resolved account, TVA code), sum HT; `tax_code` = the code;
-4. `tva` lines: per code with rate > 0, `round(sum_ht × rate, 2)` (PostgreSQL `round` on numeric is half away from zero = half-up for positives), or the override within ±0,01 × item count; `tax_code` = the code;
-5. not deductible (`params.deductible = false`, or an item whose account starts with a prefix in `tva.nondeductible_prefix`; purchase templates only): that tax goes into the base lines of its code, split by HT share (`round(tax × line_ht / code_ht, 2)`, half-up; the last cent goes to the largest line, first by line order on a tie), and no `tva` line is made for it;
-6. `ttc` = Σ ht lines + Σ tva lines; `amount` = `params.amount`;
-7. drop zero lines; number lines in template order.
+Templates, rates and the engine (`core.engine_lines`): `db/migrations/*_core_functions_books.sql`.
 
 ### 3.7 Documents (pieces)
 
-- `mime` is set from the first bytes (`%PDF-`, `FF D8 FF`, `89 50 4E 47 0D 0A 1A 0A`), never from the client.
-- Upload: `core.document_upload()` takes the raw body (`Content-Type: application/octet-stream`) and the file name from header `Sync-Filename` (URL-encoded).
-- Download: `core.document_file(id)` returns the bytes with `Content-Type` from `mime`, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` (set through `response.headers`).
+- Upload and download: `db/migrations/*_core_functions_books.sql`.
 
 ### 3.8 Drafts (editable)
 
-- A trigger bumps `version` on every edit of the draft or its lines.
+- Version trigger: `db/migrations/*_core_walls.sql`. Draft functions: `db/migrations/*_core_functions_books.sql`.
 
 ### 3.9 Ledger (append-only)
 
 Ledger walls, `a_balance` and `z_seal`: `db/migrations/*_core_walls.sql`.
 - Plugin reactions (stud 4) are deferred constraint triggers on the same event named `m_<nn>_<plugin>`, so they run after `a_balance` and see every line. The two digits set the order on purpose: `m_10_inv` (makes matches), `m_20_bank`, `m_30_tva` (reads the matches). `core.plugin.reaction_order` holds the number; a catalog test checks each trigger name against it, so the order never depends on a plugin's name.
-- Deferred triggers on one event run in name order; `draft_approve` runs `SET CONSTRAINTS ALL IMMEDIATE` after inserting the lines, so all of them fire inside its refusal block (§4.1).
 
 "Reversed" is never stored: `exists (select 1 from core.entry r where r.reverses_entry_id = e.id)`.
 
@@ -151,7 +139,7 @@ Ledger walls, `a_balance` and `z_seal`: `db/migrations/*_core_walls.sql`.
 
 ### 3.11 Exports (append-only)
 
-The role matrix lives in `core.export_role (kind, role)` (seeded, read-only), checked by `export_log`.
+The role matrix lives in `core.export_role (kind, role)` (seeded, read-only). `export_log`: `db/migrations/*_core_functions_books.sql`.
 
 ### 3.12 Plugin registry
 
@@ -160,46 +148,7 @@ The role matrix lives in `core.export_role (kind, role)` (seeded, read-only), ch
 ## 4. Core functions
 
 Exposed by PostgREST as `POST /rpc/<name>` unless marked *plugin only*. All write functions are `SECURITY DEFINER` (§2).
-Built: sign-in, sessions, users, audit and integrity functions, in `db/migrations/*_core_functions.sql`.
-
-| Function | Caller | Returns |
-|---|---|---|
-| `company_update(fields jsonb)` | finance_manager | void |
-| `journal_create(code, label, kind, account_no)` / `journal_update(code, label, active)` | finance_manager | void |
-| `fiscal_year_open(label, starts_on, ends_on)` | finance_manager | int (first year only) |
-| `tva_rate_add(code, rate, valid_from, label)` | finance_manager | int |
-| `template_publish(code, label, journal, lines jsonb)` / `template_retire(code)` | finance_manager | version / void |
-| `template_preview(code, params jsonb)` | accountant | lines (writes nothing) |
-| `draft_from_template(code, params jsonb)` | accountant | uuid |
-| `draft_regenerate(id, version, params jsonb)` | accountant (maker) | new version |
-| `draft_submit(id)` | accountant (maker) | warnings |
-| `draft_withdraw(id)` | accountant (maker) | void |
-| `draft_discard(id, reason)` | accountant (maker; any if maker inactive) | void |
-| `draft_approve(id, version)` | finance_manager | entry id |
-| `draft_reject(id, version, reason)` | finance_manager | void |
-| `entry_reverse(entry_id)` | accountant | reversal draft uuid |
-| `period_close(period_id)` | finance_manager | void |
-| `period_reopen(period_id, reason)` | finance_manager | void |
-| `trial_balance(date_from, date_to, with_drafts, upto_seal)` | books readers | setof rows |
-| `account_balance(account_no, date_from, date_to, upto_seal)` | books readers | row |
-| `party_balance(party_id, as_of, upto_seal)` | books readers | rows per collective account |
-| `export_log(kind, params jsonb)` | per `core.export_role` | stamp |
-| `document_upload()` (raw body) / `document_file(id)` | accountant / books readers | uuid / bytes |
-| `draft_create_lines(journal, date, label, piece_ref, document_id, lines jsonb, meta jsonb)` | *plugin only* | uuid |
-| `draft_set_meta(draft_id, value jsonb)` | *plugin only* (own key) | void |
-| `draft_create_system(year_id)` | *plugin only* (`sync_close`) | uuid, submitted, maker = `system`; journal `AN` only, lines computed from the closed year (no lines argument), at most one live AN draft per year |
-
-`draft_approve` in one transaction:
-1. lock the draft row (`FOR UPDATE`) and its period row (`FOR SHARE`);
-2. run the 10 checks of SPEC C8, in order; check 10 calls every `core.draft_check` with mode `approve` and stops on the first `block`;
-3. `UPDATE core.journal_counter … SET last_number = last_number + 1 RETURNING last_number`;
-4. (no invoice-date gate: the date order of sale invoices is a warning from `inv_consistency`, see Q4);
-5. insert `core.entry` (with `validated_at = clock_timestamp()`), then its lines copied from the draft in order (plugin BEFORE INSERT walls fire here);
-6. `SET CONSTRAINTS ALL IMMEDIATE`: `a_balance`, plugin reactions `m_*`, then `z_seal` run now (seal lock);
-7. set `sync.audited`, set the draft to `posted`, `posted_entry_id`;
-8. `core.audit('ledger','entry_validate', …)` with entry and lines as `after` (audit lock).
-
-Why approve stops at the first problem while submit lists them all: submit is the maker's to-do list; approve is a gate, and its refusal row (C11) records one code.
+Built: `db/migrations/*_core_functions.sql` (sign-in, sessions, users, audit, integrity) and `*_core_functions_books.sql` (referentials, rules, engine, drafts, validation, reversal, periods, reports, exports, documents).
 
 ### 4.1 Refusal recording (C11)
 
@@ -235,8 +184,6 @@ core.v_ledger_line     validated lines + entry ref, date, journal, label, party 
                        maker, checker, is_reversed, is_reversal, entry_id, seal_id (for upto_seal)
 core.v_entry           entries + totals + status ('validated' | 'reversed') + reversed_by_ref + sealed
 core.v_draft           drafts + totals + difference + maker name + problems[] (core checks only)
-core.draft_problems(id) one draft: core problems + every plugin draft check (mode 'submit');
-                       called when a draft is opened, never per row of a list
 core.v_account_tree    accounts + parent + is_postable + has_lines
 core.v_security_log    audit rows in security/admin + ops permission denials + suspicious flag
 core.v_period_status   periods + open drafts count + blockers from close_check
@@ -259,7 +206,12 @@ A plugin is: one owner role, one schema, its migrations, its screen. At migratio
 | 6 Check a draft | a row in `core.draft_check` |
 | 7 Block a close | a row in `core.close_check` |
 
-Drafts created through studs 2–3 are made by the calling user (`core.me()`), so the plugin cannot bypass maker-checker. `entry_reverse` builds the reversal draft, runs every draft check with mode `reverse`, and rolls the draft back if any returns `block`.
+Drafts created through studs 2–3 are made by the calling user (`core.me()`), so the plugin cannot bypass maker-checker. Stud 3 and `draft_create_lines` find the calling plugin from its proof: the row of `core.plugin_secret` that only its role can read.
+
+Each plugin migration also grants:
+- EXECUTE on its `core.draft_check` and `core.close_check` functions to `sync_engine`, which calls them;
+- EXECUTE on the stud 2 functions it calls (`draft_from_template`, `draft_regenerate`, `template_preview`) to its own role;
+- `tva` only: SELECT on `tva.nondeductible_prefix` to `sync_engine` (engine step 5, C6.39).
 
 Allowed reads and calls between plugins (all others refused):
 
