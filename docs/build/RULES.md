@@ -5,19 +5,18 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 ## G0 Contract
 
 - G0.1: Build only what this file lists.
-- G0.2: Table and column definitions: docs/DATA-MODEL.md §3, §8, §9, until the SQL migrations replace them. Where DATA-MODEL.md and this file differ, this file wins.
+- G0.2: Table and column definitions: `db/migrations/` for core; docs/DATA-MODEL.md §8, §9 until their migrations exist. Where DATA-MODEL.md and this file or a migration differ, this file or the migration wins.
 - G0.3: The mockup is a visual reference only. Where it differs from this file (account numbers, who may reverse, validate or reopen, draft numbers, labels), this file wins.
 - G0.4: A `GUARD` tag marks a rule that must stay exactly as written, even if a simpler form looks equivalent.
 - G0.5: Versions, images and packages: STACK.md.
+- G0.6: A rule enforced in SQL leaves this file and lives as the comment `-- <id>: <rule>` on the statement that enforces it; its id is never reused.
 
 ## N Names
 
-- N.1: Database roles of users: `accountant`, `finance_manager`, `auditor`, `sysadmin`, and `system` (a non-login user).
 - N.2: Books readers = `accountant`, `finance_manager`, `auditor`.
 - N.3: Books = ledger, drafts, invoices, bank, TVA, reports.
 - N.4: Ledger tables = `core.entry`, `core.entry_line`, `core.entry_seal`.
 - N.5: Validate = call `core.draft_approve` on a `submitted` draft; a validated entry is a row of `core.entry`.
-- N.6: Draft statuses (`core.draft_status`): `draft`, `submitted`, `rejected`, `posted`, `discarded`.
 - N.7: Live draft = a draft whose status is `draft`, `submitted` or `rejected`.
 - N.8: Collective accounts = 3421, 4411, 4481, 4421 and their sub-accounts.
 - N.9: Today = `core.today()`.
@@ -25,7 +24,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - N.11: TVA accounts = accounts with role `collected`, `deductible_goods` or `deductible_assets` in `tva.account_role`.
 - N.12: TVA regimes: `encaissements`, `debits`.
 - N.13: Invoice statuses: `draft`, `submitted`, `rejected`, `discarded`, `open`, `partly_paid`, `paid`, `overdue`, `credited`, `cancelled`.
-- N.14: Audit categories: `security`, `admin`, `referential`, `rule`, `draft`, `ledger`, `period`, `plugin`, `export`, `refusal`.
 - N.15: Plugins (code, schema, owner role, meta key): `inbox`, `inv`, `bank`, `tva`, `rep`, `close`, `home`, `cmd`; owner role `sync_<code>`; meta key = the code.
 - N.16: Period = one row of `core.period`: a calendar month cut at the fiscal year's edges.
 
@@ -81,7 +79,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 
 ## R Roles and access
 
-- R.1: Each user has exactly one role.
 - R.2: A role is refused by the database for every capability not listed for it in R.3–R.18.
 - R.3: Read books: `accountant`, `finance_manager`, `auditor`.
 - R.4: Write drafts, invoices, inbox items, TVA returns: `accountant`, own only.
@@ -102,29 +99,20 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - R.19: Database role `sync_owner`: no login; runs migrations; owns core and ops objects.
 - R.20: Database role `sync_engine`: no login; owns core write functions; INSERT and SELECT on ledger tables, `core.audit_log`, `core.export_log`, `core.document`; UPDATE on drafts, periods, fiscal years, counters, users, sessions.
 - R.21: Database roles `sync_inbox`, `sync_inv`, `sync_bank`, `sync_tva`, `sync_rep`, `sync_close`, `sync_home`, `sync_cmd`: no login; each owns its plugin schema; studs only (C16).
-- R.22: Database role `authenticator`: login; used by PostgREST; can switch to `anon`, `accountant`, `finance_manager`, `auditor`, `sysadmin`.
 - R.23: Database role `anon`: no login; may call only `core.login`, `core.refresh`, `core.logout`.
 - R.24: Database role `sync_ops`: login; used by the jobs service; INSERT on `ops` tables, EXECUTE `ops.purge()` and `core.verify_integrity()` (P6).
-- R.25: Database role `sync_backup`: login; used by the jobs service; `pg_read_all_data`, `BYPASSRLS`, `CREATEDB`; no write grant (P5).
 - R.26: Every write function is `SECURITY DEFINER`, owned by `sync_engine` (core) or the plugin's owner role, with `SET search_path = <schema>, pg_temp`, and starts with `core.me()`.
 - R.27: `core.me()` returns the user id and role from the token, checked against the database.
-- R.28: The first migration runs `ALTER DEFAULT PRIVILEGES FOR ROLE <r> REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` for `sync_owner`, `sync_engine` and every plugin owner role.
 - R.29: After each schema's migration: `REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA <s> FROM PUBLIC`.
 - R.30: Each function is granted EXECUTE to exactly the roles in its caller list in this file.
 - R.31: A plugin-only function is granted to the named plugin roles only, never to a user role.
-- R.32: Row security on ledger, accounts, parties, journals, fiscal years, periods, rules, company: read by books readers; `sysadmin` none.
-- R.33: Row security on `core.draft_entry` and `core.draft_line`: `accountant` reads all and writes own drafts in `draft` or `rejected`; `finance_manager` and `auditor` read all; `sysadmin` none.
 - R.34: Row security on `core.document`: books readers read; `accountant` uploads; `sysadmin` none.
 - R.35: Row security on plugin tables of books: `auditor` reads; `accountant` and `finance_manager` per their plugin's rules; `sysadmin` none.
-- R.36: Row security on `core.audit_log`: `auditor` reads all; `sysadmin` reads categories `security` and `admin`; others none.
-- R.37: Row security on `core.export_log`: `auditor` reads all; other roles read their own rows.
 - R.38: `core.app_user` is read through `core.user_directory (id, full_name, role, active)` by every user role; `sysadmin` also through its functions.
 - R.39: `core.session` is read only by `sysadmin`, through `core.session_list`.
-- R.40: `core.party` and sub-accounts of `core.account`: INSERT and UPDATE by `accountant` and `finance_manager`.
 - R.41: `ops` views: read by `sysadmin` only.
 - R.42: Each row-security grant is one named policy per role and command, written in that table's migration.
 - R.43: Views that must respect row security are created `with (security_invoker = true)`.
-- R.44: Only `sync_engine` reads `password_hash`, `refresh_hash`, `prev_refresh_hash` and every other `*_hash` column of `core.app_user` and `core.session`.
 
 ## C1 Sign-in and sessions
 
@@ -180,7 +168,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 
 ## C2 Users and roles
 
-- C2.1: No user is ever deleted.
 - C2.2: The sysadmin creates users with a temporary password, sets one role, deactivates and reactivates, resets passwords, lists and revokes sessions, reads the security log.
 - C2.3: A role change and a deactivation need a reason (audited) and revoke all the user's sessions.
 - C2.4: The sysadmin cannot change their own role or deactivate themselves (`SYNC-USR-01`).
@@ -195,14 +182,12 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C2.13: `core.user_set_active(id, active, reason)`: caller `sysadmin`.
 - C2.14: `core.user_reset_password(id, temp_password)`: caller `sysadmin`.
 - C2.15: `core.session_list(user_id)` and `core.session_revoke(id)`: caller `sysadmin`.
-- C2.16: `core.app_user.email` is unique on `lower(email)`.
 
 ## C3 Chart of accounts
 
 - C3.1: The CGNC chart is seeded (P3.5).
 - C3.2: `accountant` and `finance_manager` add sub-accounts, edit labels (audited) and deactivate accounts.
 - C3.3: An account number matches `^[1-8][0-9]{3,7}$` and is unique (`SYNC-REF-01`, `SYNC-REF-02`).
-- C3.4: An account number never changes.
 - C3.5: `parent` is set by trigger: the longest existing account number that is a prefix of the new one.
 - C3.6: A number longer than 4 digits needs an existing parent.
 - C3.7: A sub-account inherits `needs_party` from its parent.
@@ -214,8 +199,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 
 ## C4 Parties
 
-- C4.1: Party fields: kind (`customer`, `supplier`, `both`), name, professional yes/no, ICE, IF, RC, address, city, contact name, email, phone, payment terms in days, sector decree ref, active.
-- C4.2: `core.ice_ok(ice)` = null, or 15 digits with `ice::numeric % 97 = 0`; used by `core.company` and `core.party`.
 - C4.3: ICE with a wrong key → `SYNC-REF-09`.
 - C4.4: A professional party needs an ICE (`SYNC-REF-03`).
 - C4.5: ICE is unique among active parties; a duplicate is refused with a message naming the existing party.
@@ -227,23 +210,16 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 
 ## C5 Company, journals, fiscal years, periods
 
-- C5.1: `core.company` has exactly one row (`id = 1`).
-- C5.2: Company fields: name, legal form, address, city, ICE, IF, RC, TP, CNSS, capital, phone, email, `mode` (`live` or `demo`), `demo_today`.
 - C5.3: `finance_manager` edits the company through `core.company_update(fields jsonb)` (audited), except `mode` and `demo_today`.
-- C5.4: Only `sync_owner` writes `mode` and `demo_today` (column grants).
 - C5.5: `demo_today` is set only when `mode = 'demo'` (`SYNC-REF-08`).
 - C5.6: `core.company_ready_for_sales()` returns the missing company fields among ICE, IF, RC, address.
 - C5.7: Seeded journals: `ACH` Purchases, `VTE` Sales, `BQ` Bank, `CAI` Cash, `OD` General, `AN` Opening (`system_only`).
-- C5.8: Journal kinds: `purchases`, `sales`, `bank`, `cash`, `general`, `opening`.
 - C5.9: `finance_manager` creates journals (code matches `^[A-Z]{2,4}$`, never changes) and edits labels.
-- C5.10: A journal of kind `bank` or `cash` has a default account; other kinds have none.
 - C5.11: An entry in a bank or cash journal has at least one line on that journal's account or one of its sub-accounts (`SYNC-ECR-13`).
 - C5.12: Only the `system` user writes drafts in journal `AN`.
 - C5.13: `finance_manager` opens only the first fiscal year, with `core.fiscal_year_open(label, starts_on, ends_on)`; refused when any fiscal year exists.
 - C5.14: Every later fiscal year is created by `close.year_close` (F8).
-- C5.15: A fiscal year lasts 1 to 24 months.
 - C5.16: Fiscal years never overlap; a new year starts the day after the latest year ends (`SYNC-REF-07`).
-- C5.17: At most one fiscal year is `open`.
 - C5.18: Periods are calendar months cut at the fiscal year's edges (a year from 15/03 starts with 15/03–31/03 and ends with 01/03–14/03).
 - C5.19: Periods of a year never overlap, lie inside the year and tile it with no gap (constraint trigger).
 - C5.20: Opening a fiscal year creates all its periods, `open`.
@@ -254,10 +230,8 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 ## C6 TVA codes, rates, templates, engine
 
 - C6.1: TVA codes are rows of `core.tva_code`, added by `finance_manager`.
-- C6.2: Treatments: `taxable`, `exempt_with_deduction`, `exempt_without_deduction`, `export`, `suspension`, `out_of_scope`.
 - C6.3: Only `taxable` codes have a rate above 0.
 - C6.4: Seeded codes: `T20`, `T10` (taxable), `T14`, `T7` (taxable, history for old periods), `EXO_D` (exempt with deduction), `EXO` (exempt without deduction), `EXPORT`, `SUSP` (suspension), `HC` (out of scope).
-- C6.5: Rates are rows of `core.tva_rate (code, rate, valid_from, label)`, unique per (code, valid_from).
 - C6.6: Rate for a date = the code's row with the latest `valid_from` on or before that date.
 - C6.7: The document date picks the rate, never the typing date.
 - C6.8: No rate for the code and date → `SYNC-RULE-01` naming the code and the date.
@@ -265,7 +239,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C6.10: A new rate's `valid_from` must be after `ends_on` of the latest closed period (`SYNC-RULE-03`); future dates are allowed.
 - C6.11: Every rule change writes one audit row in category `rule`.
 - C6.12: A template has code, version, label, journal and lines; the caller may use another journal of the same kind.
-- C6.13: Template line: side `D` or `C`; account source `fixed` (an account), `journal` (the journal's account) or `param` (chosen by the user under `allowed_prefix`); amount kind `ht`, `tva`, `ttc` or `amount`; `with_party` yes/no.
 - C6.14: Publishing creates version n+1 and retires version n; only `core.template.active` ever changes on a template row; one active version per code.
 - C6.15: Drafts keep the template version they used and still validate after it is retired.
 - C6.16: At publish the template balances by construction: debit kinds match credit kinds under `ttc = ht + tva`, and `amount` appears on both sides (`SYNC-RULE-04`).
@@ -306,11 +279,8 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C7.1: Transitions: `draft` →submit→ `submitted`; `submitted` →withdraw→ `draft`; `submitted` →validate→ `posted`; `submitted` →reject (reason)→ `rejected`; `rejected` →edit and submit→ `submitted`; `draft` or `rejected` →discard→ `discarded`. No other transition.
 - C7.2: Draft sources: by hand, from a template, from a plugin (invoice, bank line, TVA return), as a reversal (C9).
 - C7.3: Only the maker edits a draft, only in `draft` or `rejected`.
-- C7.4: `accountant` writes directly only `core.draft_entry` columns `journal_code`, `entry_date`, `label`, `piece_ref`, `document_id`, and `core.draft_line` rows, of own drafts in `draft` or `rejected`.
-- C7.5: `status`, `version`, `meta`, `posted_entry_id`, `reject_*`, `discarded_*` are written by functions only.
 - C7.6: A trigger adds 1 to `version` on every edit of the draft or its lines.
 - C7.7: A draft has at most 500 lines (`SYNC-ECR-14`).
-- C7.8: Draft lines: one of debit or credit is above 0, the other is 0.
 - C7.9: An unbalanced draft can be saved, not submitted (`SYNC-ECR-01`); the UI shows the difference.
 - C7.10: Submit runs checks C8.9–C8.13 and every plugin draft check in mode `submit`, and lists all problems.
 - C7.11: At submit, blockers refuse and warnings are returned and kept.
@@ -352,7 +322,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C8.21: Step 7: `core.audit('ledger', 'entry_validate', …)` with the entry and its lines as `after`.
 - C8.22: Entry numbers run per journal and fiscal year, from 1, with no gap, given at validation; shown as `ref` = `ACH-0004` (`journal_code || '-' || lpad(number, 4, '0')`).
 - C8.23: Numbering uses a counter row in `core.journal_counter`. GUARD: counter row, not a sequence; a sequence keeps numbers of rolled-back transactions.
-- C8.24: `core.entry.created_by` (maker) ≠ `core.entry.validated_by` (checker) by check constraint.
 - C8.25: The UI "Validate selected" calls `core.draft_approve` once per draft; own, stale and blocked drafts are skipped and reported.
 - C8.26: `core.draft_approve(id, version)`: caller `finance_manager`; returns the entry id.
 - C8.27: `core.draft_reject(id, version, reason)`: caller `finance_manager`.
@@ -367,8 +336,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C9.3: The reversal draft is dated today.
 - C9.4: `core.entry_reverse` runs every plugin draft check in mode `reverse`; if one returns `block`, no draft is created.
 - C9.5: The original entry never changes.
-- C9.6: "Reversed" is never stored: an entry is reversed when a `core.entry` row has `reverses_entry_id` = its id.
-- C9.7: `core.entry.reverses_entry_id` is unique: at most one reversal per entry.
 - C9.8: Refused: target already reversed or with a reversal in a live draft (`SYNC-ECR-11`).
 - C9.9: Refused: target is a reversal or an opening entry (`SYNC-ECR-12`).
 - C9.10: Refused: a line of the target is in an active invoice match or bank match group (`SYNC-INV-10`, naming the match).
@@ -444,7 +411,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C13.11: `core.trial_balance(date_from, date_to, with_drafts, upto_seal)`: caller books readers.
 - C13.12: `core.account_balance(account_no, date_from, date_to, upto_seal)`: caller books readers.
 - C13.13: `core.party_balance(party_id, as_of, upto_seal)`: caller books readers; one row per collective account.
-- C13.14: Indexes: `core.entry_line (account_no)`, `(party_id)`, `(entry_id)`; `core.entry (entry_date)`, `(journal_code)`, `(fiscal_year_id, entry_date)`.
 
 ## C14 Rebuild and demo data
 
@@ -477,7 +443,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - C15.6: The file is built only from data read with the stamp's `upto_seal` (C13.8).
 - C15.7: The audit row stays even if no file is saved.
 - C15.8: `core.export_log.copy_no`: 1 for the first export of an invoice, 2+ after; 2+ prints "Copy".
-- C15.9: Export kinds: `trial_balance`, `general_ledger`, `journal`, `cpc`, `bilan`, `tva_return`, `aged_balance`, `bank_reconciliation`, `invoice`, `ledger_csv`, `inventory_book`, `party_data`, `audit_extract`, `security_log`.
 - C15.10: `core.export_role` is seeded and read-only.
 - C15.11: `core.export_log(kind, params jsonb)`: caller per `core.export_role`; returns the stamp.
 
@@ -571,7 +536,6 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 
 - P5.1: Daily at 01:30: custom-format dump by `sync_backup`, with `--exclude-table-data=core.jwt_key`, plus a manifest: time, size, SHA-256, both chain heads, entry count, trial-balance digest.
 - P5.2: On restore, `migrate` writes `core.jwt_key` back from the secret file.
-- P5.3: `sync_backup` has `pg_read_all_data` and `BYPASSRLS`, and no write grant. GUARD: row security is forced on every table and `pg_read_all_data` does not bypass it; `pg_dump` fails on tables whose policies hide rows.
 - P5.4: Retention: 14 daily, 8 weekly, 24 monthly.
 - P5.5: After each annual close, a year-end backup is kept at least 10 years; pruning never removes it.
 - P5.6: Weekly restore test: restore the latest dump into a scratch database, run `core.verify_integrity()` there, compare chain heads, counts and digest with the manifest; the result is one `ops.job_run` row.

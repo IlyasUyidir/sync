@@ -1,7 +1,7 @@
 # Sync — Data model
 
-Status: draft 0.4.2. Covers the whole of v1. For review.
-Rules referenced here are specified in `docs/SPEC.md` v0.5.0 (ids `G`, `C`, `P`, `F`).
+Core tables, grants and row security: `db/migrations/` (they win where this file differs).
+This file keeps what has no migration yet: triggers, functions, views, plugin schemas, ops. Rule ids: `docs/build/RULES.md`.
 
 ---
 
@@ -43,16 +43,7 @@ Four ideas carry everything:
 
 ## 2. Database roles
 
-| Role | Login | Used by | Can |
-|---|---|---|---|
-| `sync_owner` | no | migrations | owns core and ops objects |
-| `sync_engine` | no | owner of core write functions | INSERT+SELECT on ledger, seals, audit, exports, documents; UPDATE on drafts, periods, years, counters, users, sessions |
-| `sync_inbox`, `sync_inv`, `sync_bank`, `sync_tva`, `sync_rep`, `sync_close`, `sync_home`, `sync_cmd` | no | plugin owners | own their schema; studs only (§7) |
-| `authenticator` | yes | PostgREST | switch to the four token roles and `anon` |
-| `anon` | no | no token | `login`, `refresh`, `logout` |
-| `accountant`, `finance_manager`, `auditor`, `sysadmin` | no | token roles | SPEC §3 |
-| `sync_ops` | yes | jobs service | INSERT on `ops` tables, purge function, `verify_integrity` |
-| `sync_backup` | yes | jobs service | `pg_read_all_data`, `BYPASSRLS`, CREATEDB (restore test) |
+Roles, their attributes and table grants: `db/migrations/*_roles_extensions.sql`, `*_core_tables.sql`.
 
 Walls around every append-only table (each is enough to stop the app):
 - **Grants:** no runtime role has UPDATE, DELETE or TRUNCATE. Only the owning function role has INSERT.
@@ -68,215 +59,45 @@ Function privileges (PostgreSQL grants EXECUTE to `PUBLIC` on every new function
 
 Transaction locks (advisory, `pg_advisory_xact_lock`), always taken in this order: `seal` → `audit`. `draft_approve` takes the seal lock at step 5 (z_seal) and the audit lock after it; no function takes the seal lock while holding the audit lock. A lint test greps the functions for the order.
 
-Statement timeouts: app roles 15 s, `sync_ops` and `sync_backup` 60 s (P2); `pg_dump` sets its own session timeout to 0.
-
-Why `BYPASSRLS`: every app table has `FORCE ROW LEVEL SECURITY` (§5), and `pg_read_all_data` does not bypass it. `pg_dump` turns row security off for its session and fails on any table whose policies would hide rows, unless its role bypasses RLS. The role has no write grant anywhere, so the attribute only widens what it can read, which is already everything.
-
 The dump skips the contents of `core.jwt_key` (`--exclude-table-data=core.jwt_key`): the secret stays in the Docker secret file, and `migrate` writes it back on restore. A backup file therefore never carries a key that signs tokens.
 
 ---
 
 ## 3. Core tables
 
-Notation: SQL-like. `→` = foreign key. Tables a user writes have `created_at timestamptz default now()` and `created_by uuid → core.app_user` (omitted below).
+Tables: `db/migrations/*_core_tables.sql`. Notes below cover the triggers and functions still to build.
 
 ### 3.1 Company and clock
 
-```sql
-core.company                                   -- exactly one row
-  id            smallint pk check (id = 1)
-  name          text not null
-  legal_form    text null                      -- 'SARL', 'SA', 'SARL AU', …
-  address, city, phone, email   text null
-  ice           char(15) null check (core.ice_ok(ice))
-  if_number, rc_number, tp_number, cnss_number   text null
-  capital       numeric(14,2) null
-  mode          text not null default 'live' check (mode in ('live','demo'))
-  demo_today    date null
-  check (mode = 'demo' or demo_today is null)  -- C5-5
-
-core.today() returns date   -- coalesce(demo_today, (now() at time zone 'Africa/Casablanca')::date)
-```
-
-- Column grants: only `sync_owner` (demo loader) can write `mode` and `demo_today`. The Finance manager updates the other columns through `company_update`.
+- `core.today()` = `coalesce(demo_today, (now() at time zone 'Africa/Casablanca')::date)`.
+- The Finance manager updates the company through `company_update`.
 - `core.company_ready_for_sales()` returns the missing fields (F4-13).
 
 ### 3.2 Users and sessions
 
-```sql
-type core.app_role as enum ('accountant','finance_manager','auditor','sysadmin','system')
-
-core.app_user
-  id                    uuid pk default gen_random_uuid()
-  email                 text not null           -- unique index on lower(email)
-  full_name             text not null
-  role                  core.app_role not null
-  password_hash         text not null           -- crypt(pw, gen_salt('bf', 12)); '!' for system
-  must_change_password  bool not null default true
-  password_changed_at   timestamptz null
-  active                bool not null default true
-
-core.session
-  id                 uuid pk default gen_random_uuid()
-  user_id            uuid → core.app_user not null
-  refresh_hash       bytea not null unique       -- sha256 of the current refresh token
-  prev_refresh_hash  bytea null                  -- previous one, accepted until rotated_at + 10 s
-  rotated_at         timestamptz null
-  created_at         timestamptz not null default clock_timestamp()
-  last_refresh_at    timestamptz not null default clock_timestamp()
-  expires_at         timestamptz not null        -- created_at + 10 h
-  must_change_password bool not null
-  revoked_at         timestamptz null
-  revoked_reason     text null check (revoked_reason in
-                     ('logout','password_change','password_reset','role_change',
-                      'deactivated','admin','refresh_reuse','superseded'))
-  ip                 inet null
-  user_agent         text null check (length(user_agent) <= 200)
-index on session (user_id) where revoked_at is null
-
-core.login_guard                               -- one row per (email, IP) that failed recently
-  email_lower     text
-  ip              inet                        -- 0.0.0.0 = the per-email row
-  pk (email_lower, ip)
-  failures        smallint not null           -- failures in the current window
-  window_start    timestamptz not null
-  locked_until    timestamptz null
-```
-
 - `system` is one non-login user that writes opening entries drafts and nothing else.
-- Nobody but `sync_engine` reads `password_hash` or `*_hash` columns. Other roles read names through `core.user_directory (id, full_name, role, active)`.
+- Other roles read user names through `core.user_directory (id, full_name, role, active)`.
 - "Active session" = `revoked_at is null and expires_at > now() and last_refresh_at > now() - 30 min`.
 - `core.login_guard` is written only by `login()` (`sync_engine`). It replaces counting `audit_log` rows: a lookup by primary key, and no audit-lock contention to decide a lock.
 - `superseded`: `login()` reads the `__Host-sync_rt` cookie it receives; if it matches an active session, that session is revoked (`superseded`) before the new one is created and its cookie set (C1-14, F1-8). A cookie that matches nothing is ignored.
 
 ### 3.3 Chart of accounts
 
-```sql
-core.account
-  number       text pk check (number ~ '^[1-8][0-9]{3,7}$')   -- RG_REF_01
-  label        text not null
-  class        smallint generated always as (left(number,1)::smallint) stored
-  parent       text → core.account null    -- set by trigger: longest existing prefix
-  needs_party  bool not null default false -- 3421…, 4411…, 4481… and children
-  active       bool not null default true
-```
-
 - `core.is_postable(number)` = active and no child account.
 - Insert trigger: numbers longer than 4 digits need an existing parent; a child inherits `needs_party`.
-- No DELETE grant (RG_REF_02). Deactivation checks: balance in the open year ≠ 0; used by an active template line, a journal default or an active bank account (C3-5).
+- Deactivation checks: balance in the open year ≠ 0; used by an active template line, a journal default or an active bank account (C3-5).
 
 ### 3.4 Parties
 
-```sql
-core.party
-  id                  uuid pk default gen_random_uuid()
-  kind                text not null check (kind in ('customer','supplier','both'))
-  name                text not null
-  is_professional     bool not null default true
-  ice                 char(15) null check (core.ice_ok(ice))
-  if_number, rc_number          text null
-  address, city, contact_name, email, phone   text null
-  payment_terms_days  int  not null default 60 check (payment_terms_days between 0 and 180)
-  sector_decree_ref   text null                  -- the decree that allows > 120 days (loi 69-21)
-  active              bool not null default true
-  check (not is_professional or ice is not null)                 -- RG_REF_03
-  check (payment_terms_days <= 120 or sector_decree_ref is not null)
-unique index on (ice) where active and ice is not null
-```
-
 - Deactivation refused while `core.party_balance(party_id, today)` ≠ 0 on any collective account (C4-4).
-- `core.ice_ok(ice)`: null, or 15 digits with `ice::numeric % 97 = 0` (the 2 last digits are a mod-97 key over the first 13). Used by `core.company` and `core.party`.
 
 ### 3.5 Journals, fiscal years, periods
-
-```sql
-core.journal
-  code         text pk check (code ~ '^[A-Z]{2,4}$')
-  label        text not null
-  kind         text not null check (kind in ('purchases','sales','bank','cash','general','opening'))
-  account_no   text → core.account null
-  system_only  bool not null default false      -- true for AN
-  active       bool not null default true
-  check ((kind in ('bank','cash')) = (account_no is not null))
-
-core.fiscal_year
-  id         serial pk
-  label      text unique not null              -- '2025'
-  starts_on  date not null
-  ends_on    date not null
-  status     text not null default 'open' check (status in ('open','closed'))
-  closed_at timestamptz, closed_by uuid
-  check (ends_on > starts_on and ends_on < starts_on + interval '24 months')
-  exclude using gist (daterange(starts_on, ends_on, '[]') with &&)
-unique index on (status) where status = 'open'                     -- RG_REF_04
-
-core.period
-  id              serial pk
-  fiscal_year_id  int → core.fiscal_year not null
-  starts_on, ends_on  date not null
-  status          text not null default 'open' check (status in ('open','closed'))
-  closed_at timestamptz, closed_by uuid
-  check (ends_on >= starts_on)
-  unique (fiscal_year_id, starts_on)
-  exclude using gist (daterange(starts_on, ends_on, '[]') with &&)
-
-core.journal_counter                           -- gapless numbering, RG_ECR_03
-  fiscal_year_id  int → core.fiscal_year
-  journal_code    text → core.journal
-  last_number     int not null default 0
-  pk (fiscal_year_id, journal_code)
-```
 
 - Periods: one per calendar month, cut at the year's edges. A year from 15/03 gets a first period 15/03–31/03 and a last one 01/03–14/03 of the next year. Constraint trigger: each period lies inside its year, and the year's periods tile it with no gap.
 - Contiguity: `fiscal_year_open` (first year only) and `close.year_close` create years; a new year must start the day after the latest year ends (C5).
 - Why a counter row and not a sequence: a sequence keeps the number when a transaction fails, leaving a gap. A counter row updated inside the validation transaction rolls back with it.
 
 ### 3.6 Rules
-
-```sql
-core.tva_code                                  -- rows, added by the Finance manager
-  code        text pk check (code ~ '^[A-Z0-9_]{2,12}$')
-  label       text not null
-  treatment   text not null check (treatment in
-              ('taxable','exempt_with_deduction','exempt_without_deduction',
-               'export','suspension','out_of_scope'))
-  active      bool not null default true
-
-core.tva_rate                                  -- append-only
-  id          serial pk
-  code        text not null → core.tva_code
-  rate        numeric(5,4) not null check (rate >= 0 and rate < 1)
-  valid_from  date not null
-  label       text not null
-  unique (code, valid_from)
--- insert check: valid_from > ends_on of the latest closed period (C6-8)
--- check: rate = 0 unless the code's treatment is 'taxable'
-
-Codes are data, not a fixed list: the 2024–2026 reform used in-between rates (16 %, 18 %, 12 %, 13 %…) for some goods, so a code names a kind of operation and its rate history lives in `core.tva_rate`. Seeded codes: `T20`, `T10` (taxable), `T14`, `T7` (taxable, history kept for old periods), `EXO_D` (exempt with deduction), `EXO` (exempt without deduction), `EXPORT`, `SUSP` (suspension), `HC` (out of scope).
-
-core.template
-  code          text not null
-  version       int  not null
-  label         text not null
-  journal_code  text → core.journal not null   -- default; caller may pick another journal of the same kind
-  active        bool not null default true      -- only this column ever changes
-  pk (code, version)
-unique index on (code) where active
-
-core.template_line
-  template_code, template_version, line_no smallint
-  side            char(1) not null check (side in ('D','C'))
-  account_source  text not null check (account_source in ('fixed','param','journal'))
-  account_no      text → core.account null     -- when fixed
-  account_param   text null                    -- when param: 'expense', 'revenue', 'asset'
-  allowed_prefix  text null                    -- when param: '6', '71', '2'
-  amount_kind     text not null check (amount_kind in ('ht','tva','ttc','amount'))
-  with_party      bool not null default false
-  pk (template_code, template_version, line_no)
-  fk (template_code, template_version) → core.template
-  check ((account_source = 'fixed') = (account_no is not null))
-  check ((account_source = 'param') = (account_param is not null and allowed_prefix is not null))
-```
 
 Seeded templates (CGNC accounts). `{x:p}` = account chosen by the user under prefix p; `{journal}` = the journal's account.
 
@@ -311,111 +132,15 @@ Engine (C6), `core.engine_lines(template, version, params) returns setof draft l
 
 ### 3.7 Documents (pieces)
 
-```sql
-core.document                                  -- append-only
-  id          uuid pk default gen_random_uuid()
-  filename    text not null check (length(filename) <= 200)
-  mime        text not null check (mime in ('application/pdf','image/jpeg','image/png'))
-  size_bytes  int  not null check (size_bytes between 1 and 5242880)
-  sha256      bytea not null unique             -- same file twice → existing id returned
-  content     bytea not null
-```
-
 - `mime` is set from the first bytes (`%PDF-`, `FF D8 FF`, `89 50 4E 47 0D 0A 1A 0A`), never from the client.
 - Upload: `core.document_upload()` takes the raw body (`Content-Type: application/octet-stream`) and the file name from header `Sync-Filename` (URL-encoded).
 - Download: `core.document_file(id)` returns the bytes with `Content-Type` from `mime`, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` (set through `response.headers`).
 
 ### 3.8 Drafts (editable)
 
-```sql
-type core.draft_status as enum ('draft','submitted','rejected','posted','discarded')
-
-core.draft_entry
-  id                 uuid pk default gen_random_uuid()
-  journal_code       text → core.journal not null
-  entry_date         date not null
-  label              text not null
-  piece_ref          text null                  -- required at submit
-  document_id        uuid → core.document null
-  status             core.draft_status not null default 'draft'
-  version            int  not null default 1    -- +1 on every edit of the draft or its lines
-  reverses_entry_id  bigint → core.entry null
-  template_code      text null
-  template_version   int  null
-  meta               jsonb not null default '{}' -- plugin data, one key per plugin (§7)
-  updated_at, submitted_at  timestamptz null
-  rejected_by uuid, rejected_at timestamptz, reject_reason text
-  discarded_by uuid, discarded_at timestamptz
-  posted_entry_id    bigint → core.entry null
-  check (jsonb_typeof(meta) = 'object')
-
-core.draft_line
-  id          uuid pk default gen_random_uuid()
-  draft_id    uuid → core.draft_entry not null on delete cascade
-  line_no     smallint not null check (line_no between 1 and 500)   -- C7-7
-  account_no  text → core.account not null
-  party_id    uuid → core.party null
-  label       text null
-  tax_code    text null → core.tva_code
-  debit       numeric(14,2) not null default 0
-  credit      numeric(14,2) not null default 0
-  check (debit >= 0 and credit >= 0 and ((debit = 0) <> (credit = 0)))
-  unique (draft_id, line_no)
-```
-
-Who writes what directly (PostgREST tables, row security):
-- `accountant`: INSERT/UPDATE `draft_entry` columns `journal_code, entry_date, label, piece_ref, document_id`; INSERT/UPDATE/DELETE `draft_line` — own drafts in `draft` or `rejected` only. A trigger bumps `version`.
-- `status`, `version`, `meta`, `posted_entry_id`, `reject_*`, `discarded_*`: functions only.
+- A trigger bumps `version` on every edit of the draft or its lines.
 
 ### 3.9 Ledger (append-only)
-
-```sql
-core.entry
-  id                 bigint generated always as identity pk
-  fiscal_year_id     int  → core.fiscal_year not null
-  journal_code       text → core.journal not null
-  number             int  not null
-  ref                text generated always as (journal_code || '-' || lpad(number::text, 4, '0')) stored
-  entry_date         date not null
-  label              text not null
-  piece_ref          text not null                          -- RG_ECR_05
-  document_id        uuid → core.document null
-  reverses_entry_id  bigint → core.entry null unique        -- at most one reversal
-  draft_id           uuid → core.draft_entry not null unique
-  template_code      text null
-  template_version   int  null
-  meta               jsonb not null default '{}'
-  created_by         uuid → core.app_user not null          -- maker
-  validated_by       uuid → core.app_user not null          -- checker
-  validated_at       timestamptz not null                   -- clock_timestamp(), set by the function
-  unique (fiscal_year_id, journal_code, number)
-  check (created_by <> validated_by)                        -- last wall for maker-checker
-
-core.entry_line
-  id          bigint generated always as identity pk
-  entry_id    bigint → core.entry not null
-  line_no     smallint not null
-  account_no  text → core.account not null
-  party_id    uuid → core.party null
-  label       text null
-  tax_code    text null → core.tva_code
-  debit       numeric(14,2) not null default 0
-  credit      numeric(14,2) not null default 0
-  check (debit >= 0 and credit >= 0 and ((debit = 0) <> (credit = 0)))
-  unique (entry_id, line_no)
-
-core.entry_seal                                             -- append-only, C12
-  id          bigint generated always as identity pk        -- chain order
-  entry_id    bigint → core.entry not null unique
-  prev_hash   bytea null                                    -- null only for the first seal
-                                                            -- ids can skip (a rolled-back validation uses one up):
-                                                            -- gaps are found by prev_hash links, never by id order
-  hash        bytea not null
-  sealed_at   timestamptz not null default clock_timestamp()
-
-indexes: entry_line (account_no), (party_id), (entry_id); entry (entry_date), (journal_code),
-         (fiscal_year_id, entry_date)
-```
 
 Triggers on the ledger:
 - `BEFORE UPDATE OR DELETE` / `BEFORE TRUNCATE` on all three → `SYNC-ECR-00`.
@@ -432,29 +157,6 @@ Triggers on the ledger:
 
 ### 3.10 Audit trail (append-only)
 
-```sql
-core.audit_log
-  id           bigint generated always as identity pk
-  at           timestamptz not null default clock_timestamp()
-  user_id      uuid null                  -- null for a failed login on an unknown email
-  user_email   text null
-  role         text null
-  session_id   uuid null
-  ip           inet null                  -- first X-Forwarded-For address (set by Caddy)
-  category     text not null check (category in
-               ('security','admin','referential','rule','draft','ledger','period',
-                'plugin','export','refusal'))
-  action       text not null              -- 'login_failed', 'draft_submit', 'entry_validate', …
-  object_type  text null
-  object_id    text null
-  before       jsonb null
-  after        jsonb null
-  reason       text null                  -- user's reason, or the error code + message for refusals
-  prev_hash    bytea null
-  hash         bytea not null
-index on audit_log (at), (user_id), (action), (category), (object_type, object_id)
-```
-
 - Only `core.audit(category, action, object_type, object_id, before, after, reason)` inserts. It takes the audit lock first, so ids follow chain order, then computes `hash = sha256(coalesce(prev_hash, ''::bytea) || core.audit_canonical(row))`.
 - Generic trigger `core.audit_row()` on referential, rule, user, year, period and draft tables calls it with `to_jsonb(OLD)` / `to_jsonb(NEW)` minus every `*_hash` column.
 - Lock order: seal lock, then audit lock (§2).
@@ -462,46 +164,9 @@ index on audit_log (at), (user_id), (action), (category), (object_type, object_i
 
 ### 3.11 Exports (append-only)
 
-```sql
-core.export_log
-  id               bigint generated always as identity pk
-  at               timestamptz not null default clock_timestamp()
-  user_id          uuid → core.app_user not null
-  role             core.app_role not null
-  kind             text not null check (kind in
-                   ('trial_balance','general_ledger','journal','cpc','bilan','tva_return',
-                    'aged_balance','bank_reconciliation','invoice','ledger_csv',
-                    'party_data','audit_extract','security_log'))
-  params           jsonb not null
-  period_from, period_to   date null
-  upto_seal_id     bigint null            -- last core.entry_seal id at stamp time (seal order = commit order)
-  head_hash        bytea null             -- hash of the seal upto_seal_id
-  copy_no          int not null default 1 -- invoices: 2+ prints "Copy"
-```
-
 The role matrix lives in `core.export_role (kind, role)` (seeded, read-only), checked by `export_log`.
 
 ### 3.12 Plugin registry
-
-```sql
-core.plugin
-  code      text pk                      -- 'inbox','inv','bank','tva','rep','close','home','cmd'
-  db_role   name not null unique         -- the plugin's owner role
-  meta_key  text not null unique         -- the only meta key it may write
-  reaction_order smallint null unique    -- position of its m_ trigger (§3.9)
-
-core.draft_check                         -- stud 6
-  code   text pk
-  plugin text → core.plugin not null
-  fn     regprocedure not null           -- fn(draft_id uuid, mode text) returns table(severity text, message text)
-                                         -- mode: 'submit' | 'approve' | 'reverse'; severity: 'block' | 'warn'
-
-core.close_check                         -- stud 7
-  code   text pk                         -- 'bank_matched', 'tva_filed', 'checklist'
-  plugin text → core.plugin not null
-  fn     regprocedure not null           -- fn(period_id int) returns setof text (blocker messages)
-  label  text not null
-```
 
 ---
 
@@ -599,27 +264,6 @@ The function returns normally, so PostgREST commits and the refusal row stays. E
 
 ---
 
-## 5. Row security (RLS)
-
-| Table or view | accountant | finance_manager | auditor | sysadmin |
-|---|---|---|---|---|
-| ledger, accounts, parties, journals, years, periods, rules, company | read | read | read | – |
-| `draft_entry` / `draft_line` | read all; write own if draft/rejected | read all | read all | – |
-| `document` | read; upload | read | read | – |
-| plugin tables (books) | per §8 | per §8 | read | – |
-| `audit_log` | – | – | read all | read `security`, `admin` |
-| `export_log` | own | own | read all | own |
-| `app_user` (via `user_directory`) | read | read | read | read + functions |
-| `session` | – | – | – | via `session_list` |
-| `party`, sub-`account` | insert, update | insert, update | – | – |
-| `ops.*` | – | – | – | read (views) |
-
-Views that must respect row security are created `with (security_invoker = true)`.
-
-Each row of this matrix becomes `ENABLE` and `FORCE ROW LEVEL SECURITY` on the table plus one named policy per role and command, written in that table's migration. `FORCE` matters: `SECURITY DEFINER` functions run as the table owner, which otherwise bypasses every policy, so those functions check the caller with `core.me()` themselves. A catalog test checks every table in an app schema has RLS enabled and forced.
-
----
-
 ## 6. Core views
 
 ```
@@ -646,7 +290,7 @@ A plugin is: one owner role, one schema, its migrations, its screen. At migratio
 | 1 Read core | SELECT on core views and on the core tables listed in its migration |
 | 2 Create drafts | EXECUTE `draft_from_template`, `draft_regenerate`, `draft_create_lines`, `template_preview` |
 | 3 Attach data | EXECUTE `draft_set_meta` (writes `meta -> <its meta_key>` only, C16-2) |
-| 4 React | TRIGGER on `core.entry`: deferred constraint trigger AFTER INSERT named `m_<plugin>_…`; its function is SECURITY DEFINER owned by the plugin |
+| 4 React | TRIGGER on `core.entry`: deferred constraint trigger AFTER INSERT named `m_<nn>_<plugin>` (`m_10_inv`, `m_20_bank`, `m_30_tva`); its function is SECURITY DEFINER owned by the plugin |
 | 5 Refuse | TRIGGER on `core.entry_line` / `core.entry` (BEFORE INSERT) |
 | 6 Check a draft | a row in `core.draft_check` |
 | 7 Block a close | a row in `core.close_check` |
@@ -787,7 +431,7 @@ Rules in triggers and functions:
 - Sale numbering follows validation order. A sale or credit note whose invoice date is before the last numbered one of its series gets a warning (`inv_date_order`) at submit; it is not refused, because an invoice dated in a closed month must still post (Q4).
 
 Studs:
-- Reaction `m_inv_on_entry` (stud 4): if `meta.inv.invoice_id` and the kind is `sale`/`sale_credit` → next number from `inv.number_counter`, row in `inv.invoice_number` and `inv.invoice_snapshot` (the invoice PDF prints from the snapshot, so a later address change never alters a reissued copy); if `meta.inv.payment` → one `inv.payment` row; if `meta.inv.allocate` → `inv.allocation` rows from the entry's collective line to each planned invoice line (source `payment`); if a reversal of a purchase invoice's entry → nothing to store (status is computed).
+- Reaction `m_10_inv` (stud 4): if `meta.inv.invoice_id` and the kind is `sale`/`sale_credit` → next number from `inv.number_counter`, row in `inv.invoice_number` and `inv.invoice_snapshot` (the invoice PDF prints from the snapshot, so a later address change never alters a reissued copy); if `meta.inv.payment` → one `inv.payment` row; if `meta.inv.allocate` → `inv.allocation` rows from the entry's collective line to each planned invoice line (source `payment`); if a reversal of a purchase invoice's entry → nothing to store (status is computed).
 - Draft check `inv_consistency` (block): an invoice draft's lines equal `core.engine_lines` for its items; credit note total ≤ remaining; sale needs `company_ready_for_sales()` and a professional customer's ICE; supplier number free.
 - Draft check `inv_payment_evidence` (block): a payment draft on a bank journal needs a non-cash method and its reference; `compensation` needs the signed agreement attached; `cash` only on a cash journal.
 - Draft check `inv_cash_limit` (warn): cash payments to one supplier over the day/month limits (reads `tva.cash_limit`).
@@ -892,7 +536,7 @@ bank.rule
 - `bank.rib_key_ok(rib)`: key = 97 − ((first 22 digits × 100) mod 97), as the last 2 digits.
 - `statement_import` checks: opening + Σ lines = closing; opening = previous statement's closing (unless first); dates inside `date_from..date_to`; profile belongs to the account.
 - `match(statement_line_ids[], entry_line_ids[], note)` under an advisory lock on the account: lines belong to this account (statement lines not voided; entry lines on `account_no`); none in an active group; Σ statement amounts = Σ (debit − credit) of entry lines. A group with no statement line must be an entry and its reversal, summing 0.
-- Reaction `m_bank_on_entry` (stud 4): `meta.bank.statement_line_id` → group with that line and the entry's line on the bank account.
+- Reaction `m_20_bank` (stud 4): `meta.bank.statement_line_id` → group with that line and the entry's line on the bank account.
 - Draft check `bank_reverse` (block, mode `reverse`): a line of the target entry is in an active group.
 - Close check `bank_matched` (F5-8).
 
@@ -996,7 +640,7 @@ C 4456   due                 — or —   D 3456 new credit
 ```
 
 Studs:
-- Reaction `m_tva_on_entry` (stud 4): `meta.tva.return_id` on a settlement → recompute candidates, insert `tva.return_item` rows, compare totals with the entry's lines (`SYNC-TVA-03` if different), insert `tva.lock`.
+- Reaction `m_30_tva` (stud 4): `meta.tva.return_id` on a settlement → recompute candidates, insert `tva.return_item` rows, compare totals with the entry's lines (`SYNC-TVA-03` if different), insert `tva.lock`.
 - BEFORE INSERT on `core.entry_line` (`tva_lock_wall`): line on a `collected` or `deductible_*` account, or with a `tax_code`, and the entry date inside a `tva.lock` range → `SYNC-TVA-01`. The settlement's own lines are inserted before its reaction writes the lock, so they pass. Accounts 4456 and 3456 are not walled.
 - Race: the wall takes the advisory lock `tva` in shared mode, the reaction in exclusive mode. An entry validated at the same moment either commits first (then the reaction sees it and refuses with `SYNC-TVA-03`) or waits and meets the lock (`SYNC-TVA-01`).
 - Draft check `tva_codes` (block): a line on a `collected`/`deductible_*` account without `tax_code` (settlement drafts excepted).

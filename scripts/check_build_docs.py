@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
-"""Checks docs/build/RULES.md and docs/build/TESTS.md.
+"""Checks docs/build/RULES.md, docs/build/TESTS.md and the rule ids in db/migrations/.
 
-Usage: python3 scripts/check_build_docs.py [SPEC_REV]
+Usage: python3 scripts/check_build_docs.py
 
-SPEC_REV is the commit holding docs/SPEC.md v0.5.0 (default 136c149).
+A rule lives either in RULES.md (`- C8.23: ...`) or, once enforced in SQL, as a
+comment on the statement that enforces it (`-- C8.23: ...`). Ids are never reused.
 Exit 1 on any failure.
 """
 import re
-import subprocess
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RULES = ROOT / "docs/build/RULES.md"
 TESTS = ROOT / "docs/build/TESTS.md"
-SPEC_REV = sys.argv[1] if len(sys.argv) > 1 else "136c149"
+MIGRATIONS = ROOT / "db/migrations"
+
+# TESTS.md is the baseline: change this number only when a test id is added on purpose.
+TEST_COUNT = 281
 
 GUARDED = {"G5.3", "C1.12", "C1.19", "C8.4", "C8.23", "C10.2",
            "C12.2", "C12.10", "C13.8", "C16.6", "P5.3"}
@@ -30,69 +34,114 @@ def fail(msg):
     errors.append(msg)
 
 
-def spec_tests():
-    text = subprocess.run(["git", "-C", str(ROOT), "show", f"{SPEC_REV}:docs/SPEC.md"],
-                          capture_output=True, text=True, check=True).stdout
-    return dict(re.findall(r"^- `\[(" + TEST_ID + r")\]` (.*)$", text, re.M))
+def line_of(text, pos):
+    return text.count("\n", 0, pos) + 1
+
+
+def sql_comments(text):
+    """(line number, comment text) for every `--` comment, outside string literals."""
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        in_str = False
+        for i, ch in enumerate(line):
+            if ch == "'":
+                in_str = not in_str
+            elif not in_str and line.startswith("--", i):
+                out.append((n, line[i + 2:].strip()))
+                break
+    return out
 
 
 def main():
     rules = RULES.read_text()
     tests = TESTS.read_text()
+    migrations = {p.name: p.read_text() for p in sorted(MIGRATIONS.glob("*.sql"))} if MIGRATIONS.is_dir() else {}
 
-    # 1. Test ids: same set as SPEC v0.5.0, no duplicates.
-    old = spec_tests()
-    new_list = re.findall(r"^- \[(" + TEST_ID + r")\] (.*)$", tests, re.M)
-    new = dict(new_list)
-    if len(new_list) != len(new):
+    # 1. Test ids: unique, numbered 1..n per section, TEST_COUNT in all.
+    test_list = re.findall(r"^- \[(" + TEST_ID + r")\] ", tests, re.M)
+    if len(test_list) != len(set(test_list)):
         fail("TESTS.md: duplicate test ids")
-    for i in sorted(set(old) - set(new)):
-        fail(f"TESTS.md: missing {i}")
-    for i in sorted(set(new) - set(old)):
-        fail(f"TESTS.md: unknown {i}")
-    reworded = [i for i in old if i in new and old[i] != new[i]]
-    print(f"test ids: SPEC {len(old)}, TESTS {len(new)}, reworded {len(reworded)}")
-    for i in reworded:
-        print(f"  [{i}]\n    was: {old[i]}\n    now: {new[i]}")
-    if len(old) != 281:
-        fail(f"SPEC at {SPEC_REV} has {len(old)} ids, expected 281")
+    per_sec = defaultdict(list)
+    for tid in test_list:
+        sec, num = tid.rsplit("-", 1)
+        per_sec[sec].append(int(num))
+    for sec, nums in per_sec.items():
+        if nums != list(range(1, len(nums) + 1)):
+            fail(f"TESTS.md: {sec} ids are not numbered 1..{len(nums)} in order")
+    if len(test_list) != TEST_COUNT:
+        fail(f"TESTS.md has {len(test_list)} test ids, expected {TEST_COUNT}")
+    print(f"test ids: {len(test_list)} in {len(per_sec)} sections")
 
-    # 2. Rule ids: unique, numbered 1..n per section, every reference resolves.
-    defined = re.findall(r"^- (" + RULE_ID + r"):", rules, re.M)
-    if len(defined) != len(set(defined)):
-        fail("RULES.md: duplicate rule ids")
-    seen = {}
-    for rid in defined:
+    # 2. Rule ids: defined once, in RULES.md or in a migration; 1..n per section across both.
+    defs = {}  # id -> (place, text)
+    order = []
+    for m in re.finditer(r"^- (" + RULE_ID + r"): (.*)$", rules, re.M):
+        rid = m.group(1)
+        if rid in defs:
+            fail(f"RULES.md:{line_of(rules, m.start())}: duplicate rule id {rid}")
+        defs[rid] = (f"RULES.md:{line_of(rules, m.start())}", m.group(2))
+        order.append(rid)
+    in_sql = 0
+    for name, text in migrations.items():
+        for n, c in sql_comments(text):
+            m = re.match(r"(" + RULE_ID + r"): (.*)$", c)
+            if not m:
+                continue
+            rid = m.group(1)
+            if rid in defs:
+                fail(f"{name}:{n}: rule {rid} already defined at {defs[rid][0]}")
+            defs[rid] = (f"{name}:{n}", m.group(2))
+            in_sql += 1
+    by_sec = defaultdict(list)
+    for rid in defs:
         sec, num = rid.rsplit(".", 1)
-        seen[sec] = seen.get(sec, 0) + 1
-        if int(num) != seen[sec]:
-            fail(f"RULES.md: {rid} out of sequence")
-    known = set(defined)
-    for doc, text in (("RULES.md", rules), ("TESTS.md", tests)):
-        for ref in sorted(set(re.findall(r"\b" + RULE_ID + r"\b", text))):
-            if ref not in known:
-                fail(f"{doc}: reference to undefined rule {ref}")
-    print(f"rule ids: {len(defined)} in {len(seen)} sections")
+        by_sec[sec].append(int(num))
+    for sec, nums in by_sec.items():
+        missing = sorted(set(range(1, max(nums) + 1)) - set(nums))
+        if missing:
+            fail(f"rule ids: {sec} has no rule " + ", ".join(f"{sec}.{i}" for i in missing))
+    for i, rid in enumerate(order):
+        sec, num = rid.rsplit(".", 1)
+        prev = next((p for p in reversed(order[:i]) if p.rsplit(".", 1)[0] == sec), None)
+        if prev and int(prev.rsplit(".", 1)[1]) >= int(num):
+            fail(f"RULES.md: {rid} out of order (after {prev})")
+    print(f"rule ids: {len(defs)} in {len(by_sec)} sections ({len(defs) - in_sql} in RULES.md, {in_sql} in SQL)")
 
-    # 3. GUARD tags: exactly the listed rules.
-    guarded = set(re.findall(r"^- (" + RULE_ID + r"):.*GUARD:", rules, re.M))
+    # 3. Every rule reference resolves.
+    docs = {"RULES.md": rules, "TESTS.md": tests}
+    for doc, text in docs.items():
+        for m in re.finditer(r"\b" + RULE_ID + r"\b", text):
+            if m.group(0) not in defs:
+                fail(f"{doc}:{line_of(text, m.start())}: reference to undefined rule {m.group(0)}")
+    for name, text in migrations.items():
+        for n, c in sql_comments(text):
+            for ref in re.findall(r"\b" + RULE_ID + r"\b", c):
+                if ref not in defs:
+                    fail(f"{name}:{n}: reference to undefined rule {ref}")
+
+    # 4. GUARD tags: exactly the listed rules, wherever they live.
+    guarded = {rid for rid, (_, text) in defs.items() if "GUARD:" in text}
     if guarded != GUARDED:
-        fail(f"RULES.md: GUARD on {sorted(guarded - GUARDED)}, missing on {sorted(GUARDED - guarded)}")
+        fail(f"GUARD on {sorted(guarded - GUARDED)}, missing on {sorted(GUARDED - guarded)}")
 
-    # 4. Error codes: every code used is defined once in section E.
+    # 5. Error codes: every code used is defined once in section E.
     codes = re.findall(r"^- (SYNC-[A-Z]+-\d+) ·", rules, re.M)
     if len(codes) != len(set(codes)):
         fail("RULES.md: duplicate error code")
-    for doc, text in (("RULES.md", rules), ("TESTS.md", tests)):
+    for doc, text in list(docs.items()) + list(migrations.items()):
         for code in sorted(set(re.findall(r"SYNC-[A-Z]+-\d+", text)) - set(codes)):
             fail(f"{doc}: undefined error code {code}")
 
-    # 5. No history, reasons or human-only references in builder docs.
-    for doc, text in (("RULES.md", rules), ("TESTS.md", tests)):
+    # 6. No history, reasons or human-only references in builder docs and migration comments.
+    for doc, text in docs.items():
         for pat in BANNED:
             for m in re.finditer(pat, text):
-                line = text.count("\n", 0, m.start()) + 1
-                fail(f"{doc}:{line}: banned text '{m.group(0)}'")
+                fail(f"{doc}:{line_of(text, m.start())}: banned text '{m.group(0)}'")
+    for name, text in migrations.items():
+        for n, c in sql_comments(text):
+            for pat in BANNED:
+                for m in re.finditer(pat, c):
+                    fail(f"{name}:{n}: banned text '{m.group(0)}'")
 
     for e in errors:
         print("FAIL", e)
