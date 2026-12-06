@@ -1,12 +1,12 @@
 # Sync — Decision log
 
-Each decision is cited in `docs/SPEC.md` by its id. A decision changes only with a new entry that names the one it replaces.
+"Where" names sections of `docs/build/RULES.md` (G, R, C, P, F) and changes listed in `docs/CDC.md` (X). A decision changes only with a new entry that names the one it replaces.
 
 | Id | Decision | Why | Where |
 |---|---|---|---|
-| D1 | The Finance manager edits accounting rules (TVA rates, templates, TVA settings, bank rules, checklist). | Rules decide the money; the person who approves entries owns them. | §3, C6, X2 |
-| D2 | The Sysadmin edits no rules and reads no books. | Whoever controls accounts and passwords must not also control the money. | §3, X6 |
-| D3 | Only Accountants write drafts; Finance managers validate or reject. | Maker-checker by role, not only by person. | §3, C7, C8 |
+| D1 | The Finance manager edits accounting rules (TVA rates, templates, TVA settings, bank rules, checklist). | Rules decide the money; the person who approves entries owns them. | R, C6, X2 |
+| D2 | The Sysadmin edits no rules and reads no books. | Whoever controls accounts and passwords must not also control the money. | R, X6 |
+| D3 | Only Accountants write drafts; Finance managers validate or reject. | Maker-checker by role, not only by person. | R, C7, C8 |
 | D4 | A validated entry is fixed only by a reversal draft, which goes through maker-checker. | The ledger is append-only; corrections stay visible. | C9 |
 | D5 | Entry numbers are given at validation, in ledger order. | No gaps from rejected or discarded drafts. | C8, X3 |
 | D6 | Drafts block a month close; months close in order; only the latest reopens. | The books of a closed month never move. | C10, X4 |

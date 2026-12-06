@@ -2,4 +2,4 @@
 
 Double-entry accounting for Moroccan SMEs (CGNC, TVA).
 
-See `docs/SPEC.md` and `docs/DATA-MODEL.md`.
+Build rules and tests: `docs/build/`. CDC companion: `docs/CDC.md`. Schema: `docs/DATA-MODEL.md`.
