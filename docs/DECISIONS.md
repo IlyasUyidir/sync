@@ -1,0 +1,23 @@
+# Sync — Decision log
+
+Each decision is cited in `docs/SPEC.md` by its id. A decision changes only with a new entry that names the one it replaces.
+
+| Id | Decision | Why | Where |
+|---|---|---|---|
+| D1 | The Finance manager edits accounting rules (TVA rates, templates, TVA settings, bank rules, checklist). | Rules decide the money; the person who approves entries owns them. | §3, C6, X2 |
+| D2 | The Sysadmin edits no rules and reads no books. | Whoever controls accounts and passwords must not also control the money. | §3, X6 |
+| D3 | Only Accountants write drafts; Finance managers validate or reject. | Maker-checker by role, not only by person. | §3, C7, C8 |
+| D4 | A validated entry is fixed only by a reversal draft, which goes through maker-checker. | The ledger is append-only; corrections stay visible. | C9 |
+| D5 | Entry numbers are given at validation, in ledger order. | No gaps from rejected or discarded drafts. | C8, X3 |
+| D6 | Drafts block a month close; months close in order; only the latest reopens. | The books of a closed month never move. | C10, X4 |
+| D7 | One open fiscal year at a time. | RG_REF_04 kept strictly; two open years is v1.1. | C5, X5 |
+| D8 | Amounts shown `2 700,00`; input with comma or dot, never both. | Moroccan usage; no ambiguous amounts. | G2 |
+| D9 | Business "today" from `core.today()` (demo date or real date); timestamps always real. | Demo scenarios without faking the audit clock. | G3 |
+| D10 | Not recorded yet. | — | — |
+| D11 | Exports are back in, each with a stamp tied to the state of the books. | CDC asks for exports; a stamp makes a file checkable. | C15, F11, X1 |
+| D12 | Hash chains on the ledger and the audit trail are required. | Makes a superuser's edit visible. | C12 |
+| D13 | 10-minute access token in memory plus a rotating refresh cookie. | Nothing usable left in browser storage; reuse is detected. | C1 |
+| D14 | The database is built only by forward migrations (dbmate). | One reproducible path to every schema. | P3 |
+| D15 | One "Done when" id, one test; CI checks both ways. | Every rule is proven, none silently dropped. | G10, P4 |
+| D16 | Caddy is the only door: TLS, headers, limits. | One place for edge security. | P1 |
+| D17 | Daily backups with a manifest, weekly restore test. | A backup counts only once it has been restored. | P5 |
