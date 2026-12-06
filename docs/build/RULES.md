@@ -749,18 +749,19 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - F5.19: A group with no statement line must be an entry and its reversal, summing 0.
 - F5.20: Suggestions: same amount within ±5 days first, then bank rules.
 - F5.21: Bank rule (`finance_manager`): case-insensitive substring of the label → template and account, with a priority.
-- F5.22: An unmatched statement line can become a draft prefilled from bank rules (template, date, amount); `meta.bank.statement_line_id` carries the line.
-- F5.23: Reaction `m_20_bank`: `meta.bank.statement_line_id` → a match group with that line and the entry's line on the bank account.
-- F5.24: Reconciliation as of a date: statement balance, ledger balance, unmatched ledger lines, unmatched statement lines; ledger balance + unmatched statement lines − unmatched ledger lines = statement balance, shown and required.
-- F5.25: Close check `bank_matched`: each active bank account has a statement reaching the period end and no unmatched statement line dated in or before the period.
-- F5.26: Unmatched ledger lines (uncashed cheques) do not block a close; they are listed.
-- F5.27: Draft check `bank_reverse` (block, mode `reverse`): a line of the target entry is in an active group.
-- F5.28: `bank.statement_import(account_no, profile_id, filename, sha256, opening, closing, lines jsonb)`: caller `accountant`.
-- F5.29: `bank.statement_void(id, reason)`: caller `accountant`.
-- F5.30: `bank.match(statement_line_ids[], entry_line_ids[], note)` and `bank.unmatch(group_id, reason)`: caller `accountant`.
-- F5.31: `bank.suggest(statement_line_id)`: caller `accountant`; returns candidate ledger lines and rule.
-- F5.32: `bank.draft_from_line(statement_line_id, template_code, params)`: caller `accountant`.
-- F5.33: `bank.reconciliation(account_no, as_of, upto_seal)`: caller books readers.
+- F5.22: Bank rules are tried by `priority` ascending (lowest first), then by `id` ascending; the first active match wins.
+- F5.23: An unmatched statement line can become a draft prefilled from bank rules (template, date, amount); `meta.bank.statement_line_id` carries the line.
+- F5.24: Reaction `m_20_bank`: `meta.bank.statement_line_id` → a match group with that line and the entry's line on the bank account.
+- F5.25: Reconciliation as of a date: statement balance, ledger balance, unmatched ledger lines, unmatched statement lines; ledger balance + unmatched statement lines − unmatched ledger lines = statement balance, shown and required.
+- F5.26: Close check `bank_matched`: each active bank account has a statement reaching the period end and no unmatched statement line dated in or before the period.
+- F5.27: Unmatched ledger lines (uncashed cheques) do not block a close; they are listed.
+- F5.28: Draft check `bank_reverse` (block, mode `reverse`): a line of the target entry is in an active group.
+- F5.29: `bank.statement_import(account_no, profile_id, filename, sha256, opening, closing, lines jsonb)`: caller `accountant`.
+- F5.30: `bank.statement_void(id, reason)`: caller `accountant`.
+- F5.31: `bank.match(statement_line_ids[], entry_line_ids[], note)` and `bank.unmatch(group_id, reason)`: caller `accountant`.
+- F5.32: `bank.suggest(statement_line_id)`: caller `accountant`; returns candidate ledger lines and rule.
+- F5.33: `bank.draft_from_line(statement_line_id, template_code, params)`: caller `accountant`.
+- F5.34: `bank.reconciliation(account_no, as_of, upto_seal)`: caller books readers.
 
 ## F6 TVA
 
@@ -810,7 +811,7 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 - F6.44: Return document (F11) includes the relevé des déductions (`tva.v_releve_deductions`): per deductible item, supplier name, IF, ICE, invoice number and date, description of goods, works or services (from the invoice items, else the entry label), HT, TVA, rate, payment method, reference and date.
 - F6.45: Return document sections: sales by rate, exempt sales (with and without deduction), exports, suspension, deductions on goods and services, on assets, credit carried, TVA due or credit.
 - F6.46: Validating is not filing: after filing on SIMPL the accountant records the filing date and receipt number (`tva.filing`, `filed_on ≤ core.today()`); the return must be validated first.
-- F6.47: "Record payment" creates a `TVA_PAY` draft linked to the return (`tva.payment_draft`).
+- F6.47: "Record payment" creates a `TVA_PAY` draft linked to the return (`tva.payment_draft`); refused until the return's filing is recorded (`SYNC-TVA-07`).
 - F6.48: Return status (computed, `tva.v_return`): `preparing`, `submitted`, `validated`, `filed`, `paid`; `late` when not filed or not paid by the deadline.
 - F6.49: Deadline alert on Home and TVA (`tva.v_next_deadline`): next return due and days left; orange from 7 days before, and when late.
 - F6.50: Close check `tva_filed`: monthly → the return covering the period's month is validated; quarterly → at the quarter's last month, the quarter's return is validated; filing not required.
@@ -848,7 +849,7 @@ One rule per line. Rule id = `<section>.<n>`. Test ids (`[C8-3]`) live in TESTS.
 
 ## F8 Close
 
-- F8.1: Month checklist: no live drafts dated in the period (core); earlier periods closed (core); bank covered and matched (F5.25); TVA return validated when due (F6.50); manual items.
+- F8.1: Month checklist: no live drafts dated in the period (core); earlier periods closed (core); bank covered and matched (F5.26); TVA return validated when due (F6.50); manual items.
 - F8.2: Manual items are rows of `close.checklist_item (code, label, scope month|year, active)`, edited by `finance_manager`.
 - F8.3: Seeded items: "Cash counted", "Payroll booked" (month); "Stock counted", "Depreciation booked", "Corporate tax booked" (year).
 - F8.4: `accountant` or `finance_manager` ticks or unticks an item with an optional note; each tick is a new `close.tick` row; the latest wins; audited.

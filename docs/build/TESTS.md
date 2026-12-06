@@ -10,7 +10,7 @@ One test per line. A test's name starts with its id. Rules: RULES.md.
 - [C1-5] without a token, only `login`, `refresh` and `logout` can be called.
 - [C1-6] an old refresh token works once more within 10 seconds without rotating; after 10 seconds it revokes the session and writes one `refresh_reuse` row.
 - [C1-7] refresh after 30 idle minutes, or 10 hours after sign-in → refused.
-- [C1-8] a password over 72 bytes (e.g. 80) → refused with "Use at most 72 bytes".
+- [C1-8] a password over 72 bytes (e.g. 80) → refused with `SYNC-AUTH-06`.
 - [C1-9] a session that must change its password can call only `change_password` and `logout`.
 - [C1-10] after logout, the session's access token fails on the next request.
 - [C1-11] the signed token matches the RFC 7515 HS256 test vectors and PostgREST accepts it.
