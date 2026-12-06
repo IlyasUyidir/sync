@@ -1,9 +1,9 @@
 # Sync — Specification
 
-Status: draft 0.3. Covers the whole of v1: core, platform and every feature. For review.
+Status: draft 0.4. Covers the whole of v1: core, platform and every feature. For review.
 Source: CDC "COMP_2026" v1.0 (13 Oct 2026, Gouvernance des SI)
 Design reference: `docs/design/` (mockup link + tokens; to write, §9)
-Data contract: `docs/DATA-MODEL.md` v0.3
+Data contract: `docs/DATA-MODEL.md` v0.4
 Decision log: `docs/DECISIONS.md` (D1–D17 are cited where they apply)
 
 ---
@@ -16,7 +16,21 @@ Decision log: `docs/DECISIONS.md` (D1–D17 are cited where they apply)
 - Id families: `G` global rule, `C` core (the database plate), `P` platform (the services around it), `F` feature plugin. CDC rule ids (`RG_ECR_01`, …) are kept as they are.
 - Anything that differs from the CDC or the mockup is listed in §12 and §13. Nothing changes silently.
 
-### 0.1 What changed since v0.2 (review fixes)
+### 0.1 What changed since v0.3 (second review)
+
+| Area | Change |
+|---|---|
+| Security | JWT secret moved from a database setting into a table only the engine reads (C1); lockout per (email, IP) |
+| Chains | first link hashes `coalesce(prev_hash, '')`; gaps found by links, not ids (C12) |
+| TVA codes | codes and treatments are data (exempt with / without deduction, export, suspension, out of scope); reform-era rates fit (C6) |
+| TVA | month close needs the return validated, not filed (no January deadlock); prepare only after the period ends; unmatched-payment warning; relevé des déductions; locked-period check at submit; stub periods (F6) |
+| Advances | full amount on 4421, applied to 3421 by a transfer, then matched (F4, F6) |
+| Invoices | date order is a warning, not a refusal; seller and customer snapshot at numbering (F4) |
+| Reports | livre d'inventaire (F7) |
+| Close | AN wording fixed; `yearend` demo date after 01/01 (F8) |
+| Small | G2 `2,700` ambiguity; 256 KB API body; 4421 in the collective list; month reopen keeps the TVA lock |
+
+### 0.2 What changed since v0.2 (review fixes)
 
 | Area | Change |
 |---|---|
@@ -32,7 +46,7 @@ Decision log: `docs/DECISIONS.md` (D1–D17 are cited where they apply)
 | Command bar | parsing in the browser; the database only proposes (F10) |
 | Docs | `DECISIONS.md`, `PRIVACY.md` added; open questions in §15 |
 
-### 0.2 What changed since v0.1
+### 0.3 What changed since v0.1
 
 | Area | Change |
 |---|---|
@@ -96,7 +110,7 @@ Defined once here:
 - **HT / TVA / TTC**: amount before tax / tax / amount with tax.
 - **CPC**: income statement. **Bilan**: balance sheet.
 - **Encaissements / débits**: the two TVA regimes. Encaissements (legal default) = TVA on sales is due when the customer pays. Débits (by option) = due when invoiced.
-- **Collective account**: an account shared by all parties of one kind (3421 customers, 4411 suppliers, 4481 asset suppliers); each line on it names its party.
+- **Collective account**: an account shared by all parties of one kind (3421 customers, 4411 suppliers, 4481 asset suppliers, 4421 customer advances); each line on it names its party.
 
 ---
 
@@ -131,7 +145,7 @@ Rules editor (D1): the Finance manager edits accounting rules; the Sysadmin edit
 
 **G1 Money.** Stored as `numeric(14,2)`, currency MAD. Never floating point. Rates as `numeric(5,4)`. Rounding is half-up to 2 decimals, done once where this spec says so. Every total, balance and tax is computed by the database; the screen only displays.
 
-**G2 Number format (D8).** Display: `2 700,00` (space for thousands, comma for decimals), negative as `−2 700,00`. Input accepts digits, spaces, one decimal separator (comma or dot), at most 2 decimals. A value with both a comma and a dot is refused. `2,700` means 2,70. The preview always shows the parsed amount before anything is saved.
+**G2 Number format (D8).** Display: `2 700,00` (space for thousands, comma for decimals), negative as `−2 700,00`. Input accepts digits, spaces, one decimal separator (comma or dot), at most 2 decimals. A value with both a comma and a dot is refused. A separator followed by exactly three digits (`2,700`, `2.700`) is refused as ambiguous: thousands or decimals? `2,70` and `2 700` are fine. The preview always shows the parsed amount before anything is saved.
 
 **G3 Dates and time (D9).** Dates shown `29/06/2025`; time zone Africa/Casablanca. The business "today" comes from `core.today()`: the company's demo date if set, else the real date. Timestamps (`validated_at`, audit `at`, session times, token expiry) always use the real clock. The demo date can only be set by the demo loader, never through the API, and only when the company is in demo mode. When it is set, every screen shows a "Demo date 29/06/2025" badge.
 
@@ -174,7 +188,7 @@ What: email + password opens a session. The browser holds a short access token i
 Rules
 - Passwords: bcrypt (pgcrypto, cost 12). Length 12 to 72 bytes UTF-8 (72 is bcrypt's limit: longer is refused, never silently cut). Must not equal the email.
 - Wrong email or wrong password give the same message: "Email or password is wrong."
-- 5 failures for one email within a 15-minute window lock that email for 15 minutes from the 5th failure. Attempts during the lock are refused without counting. The count lives in its own small table (DATA-MODEL §3.2), not in the audit trail. The edge also limits login attempts per IP (P1).
+- 5 failures for one email from one IP within 15 minutes, or 20 for one email from anywhere, lock that email for 15 minutes from the last counted failure (so a stranger cannot lock a user out with 5 tries). Attempts during the lock are refused without counting. The count lives in its own small table (DATA-MODEL §3.2), not in the audit trail. The edge also limits login attempts per IP (P1).
 - Success creates a session row and returns:
   - an **access token**: signed JWT, 10 minutes, claims `role`, `sub` (user id), `sid` (session id), `exp`; returned in the body; the UI keeps it in memory only;
   - a **refresh token**: 32 random bytes, sent as cookie `__Host-sync_rt` (HttpOnly, Secure, SameSite=Strict, Path=/); only its SHA-256 is stored.
@@ -196,7 +210,7 @@ Edge cases
 
 Done when
 - `[C1-1]` correct login returns an access token whose role equals the user's role and whose expiry is at most 10 minutes, and sets a cookie that is HttpOnly, Secure and SameSite=Strict.
-- `[C1-2]` 5 wrong passwords then the right one → refused; 6 security rows exist.
+- `[C1-2]` 5 wrong passwords from one IP then the right one → refused; 6 security rows exist.
 - `[C1-3]` deactivating a user makes their current access token fail on the next request.
 - `[C1-4]` no column holds a plain password or a plain refresh token.
 - `[C1-5]` without a token, only `login`, `refresh` and `logout` can be called.
@@ -206,6 +220,8 @@ Done when
 - `[C1-9]` a session that must change its password can call only `change_password` and `logout`.
 - `[C1-10]` after logout, the session's access token fails on the next request.
 - `[C1-11]` the signed token matches the RFC 7515 HS256 test vectors and PostgREST accepts it.
+- `[C1-12]` no app role can read the JWT secret, from a table or from a database setting.
+- `[C1-13]` 5 failures from another IP do not lock the user's own IP; 20 from anywhere do.
 
 ### C2 — Users and roles · CDC §2, §7 (Administrateur)
 
@@ -240,7 +256,7 @@ Rules
 - Number: digits only, 4 to 8 digits, first digit 1–8, unique (RG_REF_01). The number never changes; the label can (audited).
 - Parent = the longest existing account number that is a prefix of the new one. A sub-account must have a parent and inherits `needs_party`.
 - Only active leaf accounts (no sub-accounts) take lines ("postable").
-- Collective accounts (3421 customers, 4411 suppliers, 4481 asset suppliers, and their children) need a party on every line.
+- Collective accounts (3421 customers, 4411 suppliers, 4481 asset suppliers, 4421 customer advances, and their children) need a party on every line.
 - No delete (RG_REF_02). Deactivation is refused while the account has a non-zero balance in the open year, or is used by an active template, a journal default or a bank account.
 
 Edge cases
@@ -311,7 +327,7 @@ Done when
 What: tax rates and posting patterns are rows. One engine turns a template + items into draft lines. The Finance manager edits the rules.
 
 Rules — TVA rates
-- Codes `T20`, `T14`, `T10`, `T7`, `EXO` (0 %), each with a start date `valid_from`.
+- TVA codes are data. Each has a label and a treatment: taxable, exempt with deduction, exempt without deduction, export, suspension, out of scope. Only taxable codes have a rate above 0. Rates are rows per code with a start date `valid_from`, so a code can follow the 2024–2026 steps (for example 14 % → 16 % → 18 % → 20 %). Seeded: `T20`, `T10`, `T14`, `T7`, `EXO_D`, `EXO`, `EXPORT`, `SUSP`, `HC`.
 - The rate for a date = the row of that code with the latest `valid_from` on or before that date.
 - A rate is never edited: a change is a new row. Its `valid_from` must fall after the end of the last closed period, so no closed month changes meaning. Future dates are fine.
 
@@ -328,7 +344,7 @@ Rules — engine
   - one **tax line** per TVA code with a rate above 0, for `tva` lines: tax = HT sum of that code × rate, rounded half-up once per code; it carries the TVA code;
   - one `ttc` line = all bases + all taxes (never rounded on its own, so the draft always balances);
   - `amount` lines take the amount.
-- A line whose amount is 0 is not created (no tax line for `EXO`; the `EXO` base line stays, because the TVA return reports exempt sales).
+- A line whose amount is 0 is not created (no tax line for a 0 % code; its base line stays, because the TVA return reports exempt, export and suspended sales in their own sections).
 - Purchases may set the tax of a code to the amount printed on the supplier's invoice, within ±0,01 × the number of items of that code (each item's own rounding can drift at most half a centime).
 - Purchases marked "not deductible" (supplier without ICE, RG_TVA_02), and items on an account excluded by CGI art. 106-I (prefixes stored as data, e.g. missions and receptions), put the tax into the base lines and create no tax line for it. With several base lines for one code, the tax is split by HT share, half-up; the last cent goes to the largest line.
 - The engine never writes to the ledger. A dry run (preview) returns the lines and writes nothing.
@@ -352,6 +368,7 @@ Done when
 - `[C6-9]` publishing an unbalanced template → refused.
 - `[C6-10]` a not-deductible purchase posts TTC to the expense and has no 34552 line.
 - `[C6-11]` a preview writes no row anywhere.
+- `[C6-13]` a code with rate history 14 % (2023), 16 % (2024), 18 % (2025), 20 % (2026) gives the rate of each invoice's date.
 - `[C6-12]` non-deductible tax of 100,01 over two equal base lines → 50,01 and 50,00; the draft balances.
 
 ### C7 — Drafts (maker side) · CDC §8c, RG_ECR_01, RG_ECR_05
@@ -461,7 +478,7 @@ What: the core part of closing. The Close screen (F8) shows the checklist on top
 Rules
 - The Finance manager closes a month. Refused if: a draft (draft, submitted or rejected) is dated in it; an earlier month of the year is still open; any plugin close check reports a blocker.
 - A closed month takes no new entry. The database refuses it, whatever the caller.
-- Reopen (RG_ETAT_04): Finance manager only, reason required, only the most recently closed month, never inside a closed year. Audited.
+- Reopen (RG_ETAT_04): Finance manager only, reason required, only the most recently closed month, never inside a closed year. Audited. A reopened month keeps its TVA lock: TVA corrections go into a later return as `late` items.
 
 Edge cases
 - *Close and validate race on the same month.* → Row locks; whichever starts first wins, the other gets a clear refusal.
@@ -505,6 +522,7 @@ Why: database permissions stop the app and its users, not a database superuser. 
 
 Rules
 - Ledger seal: written by a deferred check once all of the entry's lines exist, right after the check that proves the entry balances. Validation forces deferred checks to run before it returns, so a failure is still caught and recorded (C11). It covers the entry, every line (by line number), the attached document's SHA-256 and the meta.
+- The first link hashes an empty previous hash (`coalesce(prev_hash, '')`), not `NULL`, which would make every hash `NULL`.
 - Canonical content is built by **one** function used by both the writer and the checker, so the two cannot drift. Timestamps in UTC microseconds, amounts with exactly 2 decimals, JSON in PostgreSQL's normal form; the result does not depend on session settings.
 - Writes to each chain are one at a time (transaction lock). The seal lock is always taken before the audit lock (validation seals, then audits), so the two never deadlock.
 - **Chain head** = last seal id + its hash. It is printed on every export stamp (C15) and written into every backup manifest (P5), so copies of it live outside the database.
@@ -521,7 +539,8 @@ Done when
 - `[C12-2]` a superuser changes one amount → check names that entry.
 - `[C12-3]` a superuser changes one audit row → check names that row.
 - `[C12-4]` for 1 000 random entries, the stored seal equals the checker's recomputation.
-- `[C12-5]` a deleted seal in the middle of the chain → reported as a gap.
+- `[C12-5]` a deleted seal in the middle of the chain → reported as a gap (found by the broken `prev_hash` link; a skipped id from a rolled-back validation is not a gap).
+- `[C12-7]` the first seal and the first audit row have a non-null hash.
 - `[C12-6]` a chain rewritten from an earlier head → the nightly check fails against the stored head.
 
 ### C13 — Read models · RG_ETAT_01, CDC §3 performance
@@ -616,7 +635,7 @@ Rules
 - Headers on every response:
   - `Content-Security-Policy`: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`. If the PDF engine needs WebAssembly, `'wasm-unsafe-eval'` is added to `script-src` and nothing else. Never `'unsafe-inline'` or `'unsafe-eval'`.
   - `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`.
-- Limits: request body 64 KB on `/api`, 6 MB on the one upload route `/api/rpc/document_upload` (the Inbox adds an item to an uploaded document; it has no upload of its own); per IP: 10 logins per minute, 30 refreshes per minute, 600 API calls per minute. Over the limit → 429. (Caddy is built with its rate-limit module, pinned.)
+- Limits: request body 256 KB on `/api` (a 500-line draft or a long statement import fits), 6 MB on the one upload route `/api/rpc/document_upload` (the Inbox adds an item to an uploaded document; it has no upload of its own); per IP: 10 logins per minute, 30 refreshes per minute, 600 API calls per minute. Over the limit → 429. (Caddy is built with its rate-limit module, pinned.)
 
 Done when
 - `[P1-1]` the headers above are present on `/` and on `/api` responses.
@@ -836,7 +855,8 @@ Rules — invoices
 - Purchases: tax per code may be set to the printed amount (tolerance C6). A supplier without ICE makes the invoice not deductible (RG_TVA_02): TTC goes to the expense, no 34552 line, a badge says why.
 - The invoice is frozen once its draft is submitted; it can change again only if the draft is rejected or withdrawn.
 - A sale invoice can be validated only if the company profile has ICE, IF, RC and address, and a professional customer has an ICE (CGI art. 145).
-- Numbering (RG_FAC_02): sale invoices `FAC-2025-0006`, credit notes `AV-2025-0001`, gapless per fiscal year, given when the entry is validated. Validation is refused if the invoice date is before the last numbered invoice's date in that series, so numbers and dates both increase. Purchase invoices have no series of their own; their reference is the entry ref.
+- Numbering (RG_FAC_02): sale invoices `FAC-2025-0006`, credit notes `AV-2025-0001`, gapless per fiscal year, given when the entry is validated. An invoice dated before the last numbered one gets a warning at submit, not a refusal: an invoice dated in a closed month must still be able to post (Q4).
+- At numbering, the seller's and customer's details are saved with the invoice; a reprint uses them, so a later address change never alters an issued invoice.
 - Credit notes reference one posted invoice of the same party. Items are copied and may be reduced (partial credit). The total credited can never exceed the invoice's TTC.
 - An issued sale invoice is never reversed: it is cancelled by a credit note (C9 refuses the reversal). A purchase invoice's entry can be reversed (booking error); the invoice becomes `cancelled`.
 
@@ -846,7 +866,7 @@ Rules — payments and matching
 - Unmatching adds a row that points at the match; nothing is edited. A reason is required.
 - Matching never changes a balance: it writes no ledger line.
 - Lines of opening entries (AN), of reversed entries and of reversals cannot be matched.
-- Customer advance (acompte) received before the invoice: "Record advance" uses `CUST_ADVANCE` (bank → 4421 with its TVA). When the invoice is issued, the advance line on 4421 is matched against it.
+- Customer advance (acompte) received before the invoice: "Record advance" uses `CUST_ADVANCE` (bank → 4421, the full amount, with its TVA code). When the invoice exists, "Apply advance" posts `ADVANCE_APPLY` (4421 → 3421, same party), and that line is matched to the invoice like a payment.
 - Cash paid to one supplier above 5 000 MAD TTC in a day or 50 000 MAD in a month → warning on the payment draft: the TVA above the limit will not be deductible (CGI art. 106-II, applied in F6).
 
 Rules — statuses (RG_FAC_04, computed, never stored)
@@ -860,14 +880,14 @@ Rules — aged balance and history
 Edge cases
 - *Customer pays more than the open amount.* → The rest stays unapplied on the party and shows in the aged balance; it can be matched later.
 - *One transfer pays two invoices, the second partly.* → One payment entry, two matches.
-- *Invoice dated in a closed month.* → Posting date moves to the first open day; the invoice date stays as printed.
+- *Invoice dated in a closed month or a locked TVA period.* → Posting date moves to the first day that is both in an open month and after the last TVA lock; the invoice date stays as printed.
 - *Invoice to an individual.* → Allowed; no ICE printed.
 - *The supplier's number is reused by the same supplier.* → Refused, unless the earlier invoice is cancelled.
 - *Credit note above what remains to credit.* → Refused, with the remaining amount.
 - *Matching lines of two different parties.* → Refused.
 - *Total invoice of 0.* → Refused.
 - *A supplier invoice mixes supplies and an asset.* → The supplies become the purchase invoice; the asset part a `PUR_ASSET` draft on the same document. The duplicate-piece warning (C7) is expected and shown.
-- *3 × 0,333 at 1,00.* → Item HT 1,00 (rounded per item).
+- *Quantity 0,333 at 3,00.* → Item HT 1,00 (0,999 rounded half-up, per item).
 
 Done when
 - `[F4-1]` a sale invoice with T20 and T10 items → one base line per (account, code), one 4455 line per code, one 3421 TTC line with the party.
@@ -884,7 +904,9 @@ Done when
 - `[F4-12]` `overdue` follows the due date and `core.today()`.
 - `[F4-13]` validating a sale invoice while the company ICE is missing → refused.
 - `[F4-14]` unmatching adds a row and leaves the match row unchanged.
-- `[F4-15]` validating FAC dated 10/06 after FAC-0006 dated 12/06 → refused.
+- `[F4-15]` submitting FAC dated 10/06 after FAC-0006 dated 12/06 → warning, not refusal.
+- `[F4-16]` changing a customer's address after numbering leaves the invoice PDF unchanged.
+- `[F4-17]` an advance applied to an invoice: 3421 shows the invoice settled by the advance plus the balance payment; 4421 is back to 0.
 
 ### F5 — Bank · added (§12 A1)
 
@@ -944,7 +966,7 @@ Rules — what a return counts (items)
 - Collected, regime `débits`: tax lines on 4455 (and their base lines), by entry date.
 - Collected, regime `encaissements`: payment matches on sale invoices, by payment date. Tax = matched amount × the invoice's tax / its TTC, per code, net of credit notes already matched to it. Matches against credit notes are not cash and are not items. Unmatches and refunds count negative.
 - Deductible, both regimes (CGI art. 101: the right arises in the month of payment): payment matches on purchase invoices, pro-rata as above, by payment date.
-- Customer advances: TVA is due when an advance is received. Its tax line is an item at the payment date. When the invoice is matched against the advance, the tax already declared on it is taken off, so it is declared once.
+- Customer advances: TVA is due when an advance is received. The advance's 4421 line is an item at its payment date (tax = amount × rate / (1 + rate)). Applying it to the invoice is a transfer, not a payment, so it adds nothing; later payments count pro-rata as usual. The invoice's TVA is declared once in total.
 - Entries with tax lines and no collective account line (cash sale, cash purchase, bank fee with TVA) were paid on the spot: their tax lines are items at the entry date, in both regimes.
 - Cash limit: on cash payments to one supplier above the limits, the deductible tax is lost (whole, or above the limit, per the setting); it is listed as not deductible, and Sync proposes a draft moving it to an expense (`TVA_NONDED`).
 - One year limit (CGI art. 101): a deductible item not declared within 12 months after its payment month is `expired`: listed, not counted.
@@ -952,19 +974,20 @@ Rules — what a return counts (items)
 - Credit: the last validated return's credit is carried in. Net = collected − deductible − credit carried. Above 0 → TVA due; below 0 → new credit.
 
 Rules — returns
-- A return covers one month or one quarter, per the settings in force. The accountant prepares it: Sync lists every item not yet in a validated return and dated up to the period end. Items from earlier periods are labelled `late` (this is also how a missed invoice is caught up: it lands in the next return).
+- TVA periods are calendar months (or quarters), whatever the fiscal year: a fiscal year starting 15/03 still files a March return covering 01/03–31/03.
+- A return covers one month or one quarter, per the settings in force. It can be prepared only once the period is over. The accountant prepares it: Sync lists every item not yet in a validated return and dated up to the period end. Items from earlier periods are labelled `late` (this is also how a missed invoice is caught up: it lands in the next return). Under encaissements, payments on customer or supplier accounts that are not matched to an invoice are listed as a warning: their TVA is missing until they are matched.
 - Preparing creates the return and its settlement draft (journal `OD`, dated the period's last day):
   D 4455 collected · C 34552 / 34551 deductible · C 3456 credit carried · then C 4456 due, or D 3456 new credit. A negative figure flips its line's side.
 - "Refresh" rebuilds the draft from the current items.
 - Validation = the Finance manager validates the settlement draft (maker-checker). In the same transaction the TVA plugin stores the item list of the return, checks that its totals equal the settlement lines, and locks the period.
-- **Lock:** after validation, any new ledger line on a TVA account, or carrying a TVA code, dated inside the period → refused (`SYNC-TVA-01`).
+- **Lock:** after validation, any new ledger line on a TVA account, or carrying a TVA code, dated inside the period → refused (`SYNC-TVA-01`). The same check runs at submit, so the maker learns it before the manager does.
 - Drill-down: each figure → its items → entry, invoice or match.
-- Return document (F11): the official form's sections: sales by rate (base, tax), exempt sales, deductions on goods and services, deductions on assets, credit carried, TVA due or credit.
+- Return document (F11), with the relevé des déductions (CGI art. 112: one row per deductible item with the supplier's IF and ICE, invoice, HT, TVA, payment method and date): the official form's sections: sales by rate (base, tax), exempt sales, deductions on goods and services, deductions on assets, credit carried, TVA due or credit.
 - **Filing:** validating is not filing. After filing on SIMPL, the accountant records the filing date and the receipt number. Until then the return is `validated`, not `filed`.
 - Payment: "Record payment" creates a `TVA_PAY` draft (D 4456 / C bank) linked to the return.
 - Status (computed): `preparing`, `submitted`, `validated`, `filed`, `paid`; `late` if not filed by the deadline or not paid by it.
 - Deadline alert: Home and TVA show the next return due and the days left; orange from 7 days before, and when late.
-- Close check `tva_filed`: monthly → the month's return is filed (date and receipt recorded); quarterly → at the quarter's last month, the quarter's return is filed.
+- Close check `tva_filed`: monthly → the month's return is validated (locked); quarterly → at the quarter's last month, the quarter's return is validated. Filing is tracked apart, with its own deadline and `late` flag, so December can close in the first days of January without waiting for the filing deadline. A stub period (not ending on a month's last day) has no TVA check.
 
 Edge cases
 - *Encaissements: a June invoice paid on 3 July.* → July return.
@@ -989,12 +1012,16 @@ Done when
 - `[F6-10]` figures changed between prepare and validate → validation refused.
 - `[F6-11]` an advance's TVA is in the return of its payment month, and is not counted again when its invoice is paid.
 - `[F6-12]` the deadline is the last day of the month after the period; `late` if not filed by it.
-- `[F6-13]` the month close is blocked until the period's return is filed.
+- `[F6-13]` the month close is blocked until the period's return is validated; filing is not required to close.
 - `[F6-14]` the settlement entry balances and its 4456 line equals the TVA due.
 - `[F6-15]` a deductible item more than 12 months after its payment month → `expired`, not counted.
 - `[F6-16]` after a regime change no invoice's TVA is counted twice.
 - `[F6-17]` quarterly periodicity with last year's sales ≥ 1 000 000 MAD → refused.
 - `[F6-18]` an item on an account excluded by 106-I gives no deduction.
+- `[F6-19]` preparing the current month before it ends → refused.
+- `[F6-20]` an unmatched customer payment in the period is listed as a warning when preparing.
+- `[F6-21]` the return export includes the relevé des déductions, one row per deductible item.
+- `[F6-22]` export, exempt with deduction and suspension sales appear in their own sections.
 
 ### F7 — Reports · CDC §8e, RG_ETAT_01, RG_ETAT_02
 
@@ -1014,6 +1041,7 @@ Rules
 - If assets ≠ liabilities, the bilan shows a blocking alert listing the cause (a balance on an unmapped prefix) and refuses export (RG_ETAT_02).
 
 Edge cases
+- Livre d'inventaire (loi 9-88): for a closed year, the closing balance of every account, the bilan and the CPC in one export (`inventory_book`).
 - *A balance on a class 8 account (allowed by RG_REF_01, mapped nowhere).* → Blocking alert naming the account.
 - *A report while opening entries are pending.* → Banner "Opening entries not posted yet"; figures shown as they are.
 
@@ -1026,6 +1054,7 @@ Done when
 - `[F7-6]` the journal report lists entries in number order with no gap.
 - `[F7-7]` the N−1 column equals the closed year's own figures.
 - `[F7-8]` a range across two fiscal years → refused.
+- `[F7-9]` the livre d'inventaire of a closed year equals its closing trial balance, bilan and CPC.
 
 ### F8 — Close · CDC §8e, RG_ETAT_03, RG_ETAT_04
 
@@ -1042,8 +1071,9 @@ Rules — annual close (Finance manager)
 - One transaction:
   1. the year becomes `closed`;
   2. the next year (12 months, starting the next day) is created and opened with its periods;
-  3. the opening entries draft is built by the `system` user and submitted (the function that does this only builds `AN` drafts from the closed year, and takes no lines from any caller): journal `AN`, dated the new year's first day, one line per balance-sheet account (classes 1–5) with a non-zero closing balance, one line per party on collective accounts, and the result (classes 6–7) on 1181 "Résultats nets en instance d'affectation".
+  3. the opening entries draft is built by the `system` user and submitted (the function that does this only builds `AN` drafts from the closed year, and takes no lines from any caller): journal `AN`, dated the new year's first day, one line per balance-sheet account (classes 1–5) with a non-zero closing balance, except collective accounts, which get one line per party with a non-zero balance instead (never both), and the result (classes 6–7) on 1181 "Résultats nets en instance d'affectation".
 - The Finance manager validates the AN draft (maker = `system`). If it is rejected, "Rebuild" builds it again from the closed year; since that year cannot change, the lines come out the same.
+- Before the year closes, drafts dated in the next year can be written and saved; they can be submitted once the year is open. In practice December closes in the first days of January, once its TVA return is validated.
 - Until AN is posted: the new year's reports show a banner, and its first month cannot close.
 - A closed year never reopens in v1. A mistake found later is fixed by an entry in the open year.
 - Result allocation after the shareholders' meeting is an ordinary draft by the accountant (1181 → reserves, retained earnings, dividends); the checklist reminds it.
@@ -1057,7 +1087,7 @@ Done when
 - `[F8-1]` each blocker is listed with its link, and the database refuses the close while any remains.
 - `[F8-2]` tick, untick, tick → three rows; the state is the latest.
 - `[F8-3]` annual close with an open month or a missing TVA return → refused.
-- `[F8-4]` AN lines equal the closing balances of classes 1–5, per account and per party; the result is on 1181.
+- `[F8-4]` AN lines equal the closing balances of classes 1–5: per account, and per party on collective accounts (no account-level line there); the result is on 1181.
 - `[F8-5]` a failure during the annual close leaves both years unchanged.
 - `[F8-6]` after AN is posted, the new year's opening trial balance equals the closed year's closing bilan accounts.
 - `[F8-7]` the aged balance is the same before and after the annual close.
@@ -1102,7 +1132,7 @@ Edge cases
 
 Done when
 - `[F10-1]` `paid Al Baraka 2700` → a `SUPP_PAY` proposal with that party and 2 700,00; nothing written.
-- `[F10-2]` `2,700.5` → refused; `2,7` → parsed as 2,70 and shown.
+- `[F10-2]` `2,700.5` and `2,700` → refused; `2,7` → parsed as 2,70 and shown.
 - `[F10-3]` an open invoice of the same amount is proposed for matching.
 - `[F10-4]` an Auditor cannot create anything from the bar.
 - `[F10-5]` French words give the same proposals as English ones.
@@ -1129,6 +1159,7 @@ Rules
 | Bank reconciliation | PDF, Excel | ✓ | ✓ | ✓ | – |
 | Invoice / credit note | PDF | ✓ | ✓ | ✓ | – |
 | Full ledger | CSV | ✓ | ✓ | ✓ | – |
+| Livre d'inventaire | PDF, Excel | ✓ | ✓ | ✓ | – |
 | Party data (CNDP access) | PDF | – | ✓ | – | – |
 | Audit trail extract | PDF, Excel | – | – | ✓ | – |
 | Security log | Excel | – | – | – | ✓ |
@@ -1268,7 +1299,7 @@ Added (not in the CDC)
 - **A10 Credit notes** (needed to cancel an issued invoice lawfully).
 - **A11 Refusals in the audit trail** (C11).
 - **A12 Reproducible exports** (`upto_seal`, C13, C15).
-- **A15 Invoice dates follow numbers** (F4).
+- **A15 Invoice snapshot** at numbering (F4).
 - **A13 TVA deduction limits and exclusions** (CGI art. 101, 106-I, 106-II), advances, filing record.
 - **A14 Plugin walls as database roles** (C16).
 
@@ -1293,7 +1324,7 @@ CDC §5 deliverables: §9.
 
 ## 14. Not in v1 (known v1.1 list)
 
-Second factor at sign-in · signed PDFs · structured e-invoicing (CGI art. 145-IX) · OCR · automatic bank feeds · multi-currency · fixed-asset register and depreciation schedules · TVA prorata for mixed activity · corrective TVA returns for a filed period · TVA transition items on a regime change · customs imports · late-payment penalties and the loi 69-21 declaration · ESG, financing table and ETIC statements · several companies · two open years · year reopen · off-site encrypted backups · Trusted Types in the CSP · cash count reconciliation · merging duplicate parties · corporate tax computation.
+Second factor at sign-in · signed PDFs · structured e-invoicing (CGI art. 145-IX) · OCR · automatic bank feeds · multi-currency · fixed-asset register and depreciation schedules · TVA prorata for mixed activity · corrective TVA returns for a filed period · TVA transition items on a regime change · customs imports · TVA withholding (RAS, art. 117) · late-payment penalties and the loi 69-21 declaration · ESG, financing table and ETIC statements · several companies · two open years · year reopen · off-site encrypted backups · Trusted Types in the CSP · cash count reconciliation · merging duplicate parties · corporate tax computation.
 
 ---
 
@@ -1303,5 +1334,6 @@ Second factor at sign-in · signed PDFs · structured e-invoicing (CGI art. 145-
 |---|---|---|---|
 | Q2 | Cash over the 106-II limit: is the whole TVA of the payment lost, or only the share above the limit? | whole (setting `over_limit`) | S10 |
 | Q3 | Under `débits`, is TVA on an advance due when received? | yes, both regimes | S10 |
-| Q4 | Must sale invoice numbers follow invoice dates (CGI art. 145)? | yes, enforced (F4) | S8 |
+| Q4 | Must sale invoice numbers follow invoice dates (CGI art. 145)? | warning only (F4) | S8 |
+| Q6 | Which operations of a small company fall under TVA withholding (RAS TVA, CGI art. 117, since LF 2024)? | none handled in v1 | S10 |
 | Q5 | Which accounts belong in the 106-I exclusion list? | missions and receptions only | S10 |

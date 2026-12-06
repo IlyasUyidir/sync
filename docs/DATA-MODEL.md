@@ -1,7 +1,7 @@
 # Sync — Data model
 
-Status: draft 0.3. Covers the whole of v1. For review.
-Rules referenced here are specified in `docs/SPEC.md` v0.3 (ids `G`, `C`, `P`, `F`).
+Status: draft 0.4. Covers the whole of v1. For review.
+Rules referenced here are specified in `docs/SPEC.md` v0.4 (ids `G`, `C`, `P`, `F`).
 
 ---
 
@@ -130,8 +130,10 @@ core.session
   user_agent         text null check (length(user_agent) <= 200)
 index on session (user_id) where revoked_at is null
 
-core.login_guard                               -- one row per email that failed recently
-  email_lower     text pk
+core.login_guard                               -- one row per (email, IP) that failed recently
+  email_lower     text
+  ip              inet                        -- 0.0.0.0 = the per-email row
+  pk (email_lower, ip)
   failures        smallint not null           -- failures in the current window
   window_start    timestamptz not null
   locked_until    timestamptz null
@@ -228,14 +230,25 @@ core.journal_counter                           -- gapless numbering, RG_ECR_03
 ### 3.6 Rules
 
 ```sql
+core.tva_code                                  -- rows, added by the Finance manager
+  code        text pk check (code ~ '^[A-Z0-9_]{2,12}$')
+  label       text not null
+  treatment   text not null check (treatment in
+              ('taxable','exempt_with_deduction','exempt_without_deduction',
+               'export','suspension','out_of_scope'))
+  active      bool not null default true
+
 core.tva_rate                                  -- append-only
   id          serial pk
-  code        text not null check (code in ('T20','T14','T10','T7','EXO'))
+  code        text not null → core.tva_code
   rate        numeric(5,4) not null check (rate >= 0 and rate < 1)
   valid_from  date not null
   label       text not null
   unique (code, valid_from)
 -- insert check: valid_from > ends_on of the latest closed period (C6-8)
+-- check: rate = 0 unless the code's treatment is 'taxable'
+
+Codes are data, not a fixed list: the 2024–2026 reform used in-between rates (16 %, 18 %, 12 %, 13 %…) for some goods, so a code names a kind of operation and its rate history lives in `core.tva_rate`. Seeded codes: `T20`, `T10` (taxable), `T14`, `T7` (taxable, history kept for old periods), `EXO_D` (exempt with deduction), `EXO` (exempt without deduction), `EXPORT`, `SUSP` (suspension), `HC` (out of scope).
 
 core.template
   code          text not null
@@ -277,10 +290,11 @@ SUPP_PAY_CASH  CAI  D 4411 amount party        · C {journal} amount
 BANK_FEE       BQ   D 6147 ht · D 34552 tva    · C {journal} ttc
 TVA_PAY        BQ   D 4456 amount              · C {journal} amount
 TVA_NONDED     OD   D {expense:6} amount       · C 34552 amount
-CUST_ADVANCE   BQ   D {journal} ttc            · C 4421 ht party  · C 4455 tva
+CUST_ADVANCE   BQ   D {journal} amount         · C 4421 amount party (tax_code)
+ADVANCE_APPLY  OD   D 4421 amount party        · C 3421 amount party
 ```
 
-`CUST_ADVANCE` (acompte reçu): the tax is computed from the TTC received (`ht = round(ttc / (1 + rate), 2)`, `tva = ttc − ht`). 4421 "Clients - avances et acomptes reçus" is seeded with `needs_party`.
+`CUST_ADVANCE` (acompte reçu): the full amount goes to 4421 "Clients - avances et acomptes reçus" (seeded with `needs_party`); its line carries the TVA code, and the TVA return reads its tax from it (DATA-MODEL §8.4). `ADVANCE_APPLY` moves the advance onto 3421 when the invoice exists, so it can be matched like any payment (matching stays within one account).
 
 Engine (C6), `core.engine_lines(template, version, params) returns setof draft line`:
 1. load the template version; check every chosen account: postable and under its prefix;
@@ -338,7 +352,7 @@ core.draft_line
   account_no  text → core.account not null
   party_id    uuid → core.party null
   label       text null
-  tax_code    text null check (tax_code in ('T20','T14','T10','T7','EXO'))
+  tax_code    text null → core.tva_code
   debit       numeric(14,2) not null default 0
   credit      numeric(14,2) not null default 0
   check (debit >= 0 and credit >= 0 and ((debit = 0) <> (credit = 0)))
@@ -380,7 +394,7 @@ core.entry_line
   account_no  text → core.account not null
   party_id    uuid → core.party null
   label       text null
-  tax_code    text null check (tax_code in ('T20','T14','T10','T7','EXO'))
+  tax_code    text null → core.tva_code
   debit       numeric(14,2) not null default 0
   credit      numeric(14,2) not null default 0
   check (debit >= 0 and credit >= 0 and ((debit = 0) <> (credit = 0)))
@@ -390,6 +404,8 @@ core.entry_seal                                             -- append-only, C12
   id          bigint generated always as identity pk        -- chain order
   entry_id    bigint → core.entry not null unique
   prev_hash   bytea null                                    -- null only for the first seal
+                                                            -- ids can skip (a rolled-back validation uses one up):
+                                                            -- gaps are found by prev_hash links, never by id order
   hash        bytea not null
   sealed_at   timestamptz not null default clock_timestamp()
 
@@ -403,7 +419,7 @@ Triggers on the ledger:
 - `BEFORE INSERT ON core.entry_line` → account postable; party present if `needs_party`.
 - Deferred constraint trigger `a_balance` (`AFTER INSERT ON core.entry … DEFERRABLE INITIALLY DEFERRED`) → at commit: ≥ 2 lines, debit = credit (`SYNC-ECR-01/02`), bank/cash journal touches its account (`SYNC-ECR-13`).
 - Plugin reactions (stud 4) are deferred constraint triggers on the same event named `m_<nn>_<plugin>`, so they run after `a_balance` and see every line. The two digits set the order on purpose: `m_10_inv` (makes matches), `m_20_bank`, `m_30_tva` (reads the matches). `core.plugin.reaction_order` holds the number; a catalog test checks each trigger name against it, so the order never depends on a plugin's name.
-- Deferred constraint trigger `z_seal` (same event, runs last by name order) → takes the seal lock, reads the last seal, inserts `core.entry_seal` with `hash = sha256(prev_hash || core.entry_canonical(entry_id))`.
+- Deferred constraint trigger `z_seal` (same event, runs last by name order) → takes the seal lock, reads the last seal, inserts `core.entry_seal` with `hash = sha256(coalesce(prev_hash, ''::bytea) || core.entry_canonical(entry_id))` (`NULL || x` is `NULL` in SQL, so the first seal needs the coalesce).
 - Deferred triggers on one event run in name order; `draft_approve` runs `SET CONSTRAINTS ALL IMMEDIATE` after inserting the lines, so all of them fire inside its refusal block (§4.1).
 
 `core.entry_canonical(entry_id) returns bytea`: one text built with `format()` from the entry's fields (ref, fiscal year label, date, label, piece ref, document SHA-256, reversed entry ref, draft id, template, `meta::text`, maker, checker, `validated_at` as UTC epoch microseconds) and its lines ordered by `line_no` (account, party, label, tax code, debit and credit with `to_char(…, 'FM999999999990.00')`). It is the only canonical builder; `verify_integrity` uses it too (C12-4).
@@ -435,7 +451,7 @@ core.audit_log
 index on audit_log (at), (user_id), (action), (category), (object_type, object_id)
 ```
 
-- Only `core.audit(category, action, object_type, object_id, before, after, reason)` inserts. It takes the audit lock first, so ids follow chain order, then computes `hash = sha256(prev_hash || core.audit_canonical(row))`.
+- Only `core.audit(category, action, object_type, object_id, before, after, reason)` inserts. It takes the audit lock first, so ids follow chain order, then computes `hash = sha256(coalesce(prev_hash, ''::bytea) || core.audit_canonical(row))`.
 - Generic trigger `core.audit_row()` on referential, rule, user, year, period and draft tables calls it with `to_jsonb(OLD)` / `to_jsonb(NEW)` minus every `*_hash` column.
 - Lock order: seal lock, then audit lock (§2).
 - One action, one row (C11-1): a function that writes its own audit row (`entry_validate`, `draft_reject`, …) sets `sync.audited = on` for the transaction before touching the draft; `core.audit_row()` skips its row while that flag is set.
@@ -533,7 +549,7 @@ Exposed by PostgREST as `POST /rpc/<name>` unless marked *plugin only*. All writ
 1. lock the draft row (`FOR UPDATE`) and its period row (`FOR SHARE`);
 2. run the 10 checks of SPEC C8, in order; check 10 calls every `core.draft_check` with mode `approve` and stops on the first `block`;
 3. `UPDATE core.journal_counter … SET last_number = last_number + 1 RETURNING last_number`;
-4. if the draft carries `meta.inv` for a `sale`/`sale_credit`, check its invoice date is not before the last numbered invoice of that series and year (`SYNC-INV-12`);
+4. (no invoice-date gate: the date order of sale invoices is a warning from `inv_consistency`, see Q4);
 5. insert `core.entry` (with `validated_at = clock_timestamp()`), then its lines copied from the draft in order (plugin BEFORE INSERT walls fire here);
 6. `SET CONSTRAINTS ALL IMMEDIATE`: `a_balance`, plugin reactions `m_*`, then `z_seal` run now (seal lock);
 7. set `sync.audited`, set the draft to `posted`, `posted_entry_id`;
@@ -564,11 +580,11 @@ The function returns normally, so PostgREST commits and the refusal row stays. E
 
 ### 4.2 Sessions and tokens (C1)
 
-- Access token: HS256 JWT signed in SQL (pgcrypto `hmac`), claims `{role, sub, sid, exp}`, 10 minutes. The secret is a database setting loaded from the Docker secret at start; PostgREST verifies with the same secret.
+- Access token: HS256 JWT signed in SQL (pgcrypto `hmac`), claims `{role, sub, sid, exp}`, 10 minutes. The secret lives in `core.jwt_key (id smallint pk check (id = 1), secret bytea not null)`, readable only by `sync_engine` (no grant to any other role, RLS forced). It is never a database setting: any role can read a setting with `current_setting()` and would then sign itself a token for any role. `migrate` writes the row from the Docker secret file; PostgREST reads the same file. Test `[C1-12]`: every app role reading `core.jwt_key` or any setting holding the secret → nothing.
 - Refresh cookie: set with `set_config('response.headers', '[{"Set-Cookie": "__Host-sync_rt=…; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=…"}]', true)`; read with `current_setting('request.cookies', true)::json ->> '__Host-sync_rt'`.
 - `refresh()` requires header `Sync-Client: web` (`request.headers`). Grace: a token equal to `prev_refresh_hash` within 10 s of `rotated_at` gets a new access token with no rotation and no cookie; after that → revoke (`refresh_reuse`) and 401.
 - Access token: built by `core.jwt_sign(claims)`; pgTAP test vectors from RFC 7515 (HS256) check it byte for byte, and an end-to-end test checks PostgREST accepts it (C1-11).
-- Login lock (`core.login_guard`): if `locked_until > now()` → `SYNC-AUTH-02`, nothing else changes. On a failure: if `window_start` is older than 15 minutes, restart the window at 1; else add 1; at 5, `locked_until = now() + 15 min` and the window resets. On success: delete the row. Every failure writes its audit row; on failure set `response.status = 401` and return `null` without raising.
+- Login lock (`core.login_guard`): two counters per failure, one for (email, IP) and one for the email alone. Lock if (email, IP) reaches 5 failures in 15 minutes, or the email alone reaches 20 (so a stranger cannot lock a user out with 5 tries from elsewhere). A lock lasts 15 minutes; attempts during it are refused without counting. On success: delete the email's rows. Every failure writes its audit row; on failure set `response.status = 401` and return `null` without raising.
 - `refresh()` loads the session `FOR UPDATE`, so two concurrent refreshes run one after the other and the second takes the grace path.
 
 `check_request()` (before every request):
@@ -730,6 +746,11 @@ inv.invoice_number                                 -- append-only
   ref             text not null                    -- 'FAC-2025-0006'
   unique (series, fiscal_year_id, number)
 
+inv.invoice_snapshot                               -- append-only, written with the number
+  invoice_id  uuid pk → inv.invoice
+  seller      jsonb not null                       -- company fields at numbering time
+  customer    jsonb not null                       -- party fields at numbering time
+
 inv.allocation                                     -- append-only (matching)
   id              bigint generated always as identity pk
   kind            text not null check (kind in ('match','unmatch'))
@@ -748,10 +769,10 @@ Rules in triggers and functions:
 - Supplier number unique per party among invoices not cancelled: checked in `invoice_create`/`invoice_update` under an advisory lock on the party (F4-11).
 - `inv.allocation` BEFORE INSERT (match): both lines on the same collective account and party; debit line has a debit, credit line a credit; neither in journal `AN`; neither entry reversed nor a reversal; amount ≤ what remains on each line (advisory lock on the party). Unmatch: target is an active match; same lines and amount.
 - An allocation's date = the later `entry_date` of its two lines (used by "as of" queries).
-- Sale numbering follows validation order and dates: `draft_approve` refuses a sale or credit note whose invoice date is before the last numbered one of its series and year (`SYNC-INV-12`), so numbers and dates both increase.
+- Sale numbering follows validation order. A sale or credit note whose invoice date is before the last numbered one of its series gets a warning (`inv_date_order`) at submit; it is not refused, because an invoice dated in a closed month must still post (Q4).
 
 Studs:
-- Reaction `m_inv_on_entry` (stud 4): if `meta.inv.invoice_id` and the kind is `sale`/`sale_credit` → next number from `inv.number_counter`, row in `inv.invoice_number`; if `meta.inv.allocate` → `inv.allocation` rows from the entry's collective line to each planned invoice line (source `payment`); if a reversal of a purchase invoice's entry → nothing to store (status is computed).
+- Reaction `m_inv_on_entry` (stud 4): if `meta.inv.invoice_id` and the kind is `sale`/`sale_credit` → next number from `inv.number_counter`, row in `inv.invoice_number` and `inv.invoice_snapshot` (the invoice PDF prints from the snapshot, so a later address change never alters a reissued copy); if `meta.inv.allocate` → `inv.allocation` rows from the entry's collective line to each planned invoice line (source `payment`); if a reversal of a purchase invoice's entry → nothing to store (status is computed).
 - Draft check `inv_consistency` (block): an invoice draft's lines equal `core.engine_lines` for its items; credit note total ≤ remaining; sale needs `company_ready_for_sales()` and a professional customer's ICE; supplier number free.
 - Draft check `inv_cash_limit` (warn): cash payments to one supplier over the day/month limits (reads `tva.cash_limit`).
 - Draft check `inv_reverse` (block, mode `reverse`): target entry belongs to a `sale` or `sale_credit`; or any of its lines is in an active match.
@@ -912,7 +933,9 @@ tva.return_item                                    -- append-only, written at va
   entry_line_id  bigint → core.entry_line null
   allocation_id  bigint → inv.allocation null
   section        text not null check (section in
-                 ('collected','exempt','deductible_goods','deductible_assets'))
+                 ('collected','exempt_with_deduction','exempt_without_deduction','export',
+                  'suspension','deductible_goods','deductible_assets'))
+                 -- out_of_scope codes make no item
   tax_code       text not null
   item_date      date not null
   base           numeric(14,2) not null
@@ -937,7 +960,7 @@ tva.filing                                         -- append-only: the return as
 
 How items are found (`tva.candidates(period_to)`, never stored before validation):
 - `line` items: tax lines and base lines (by `tax_code`) of validated entries with no collective account line — always; and, under `débits`, of every validated entry; minus lines already in a validated return.
-- Advances: tax lines on 4455 of entries that also have a 4421 line (`CUST_ADVANCE`) are items at the entry date, in both regimes. When an invoice is later matched against the advance on 3421/4421, the tax already declared on the advance is taken off that match's allocation item, so the TVA is declared once.
+- Advances: 4421 lines with a `tax_code` in bank or cash journals are items at the entry date, in both regimes: `tax = amount − round(amount / (1 + rate), 2)`, `base = amount − tax`. Applying the advance (`ADVANCE_APPLY`, journal `OD`) is not a payment, so its match to the invoice is not an item; later bank payments on the invoice are, pro-rata as usual. Advance tax + payment tax = invoice tax.
 - `allocation` items: active and unmatch rows of `inv.allocation` whose credit side (sales) or debit side (purchases) is a payment line (an entry in a bank or cash journal); pro-rata per code from the invoice entry, net of credit notes matched to it; sign by direction; minus allocations already itemised.
 - Invoices whose tax was declared under one regime are skipped by the other (F6-16).
 - Cash limit: per supplier and day/month; when exceeded, the payment's deductible tax moves to `refused_tax` whole or only above the limit, per `tva.cash_limit.over_limit`.
@@ -957,20 +980,22 @@ Studs:
 - BEFORE INSERT on `core.entry_line` (`tva_lock_wall`): line on a `collected` or `deductible_*` account, or with a `tax_code`, and the entry date inside a `tva.lock` range → `SYNC-TVA-01`. The settlement's own lines are inserted before its reaction writes the lock, so they pass. Accounts 4456 and 3456 are not walled.
 - Race: the wall takes the advisory lock `tva` in shared mode, the reaction in exclusive mode. An entry validated at the same moment either commits first (then the reaction sees it and refuses with `SYNC-TVA-03`) or waits and meets the lock (`SYNC-TVA-01`).
 - Draft check `tva_codes` (block): a line on a `collected`/`deductible_*` account without `tax_code` (settlement drafts excepted).
-- Close check `tva_filed` (F6-13): needs the `tva.filing` row, not only validation.
+- Draft check `tva_locked` (block, submit and approve): a line the `tva_lock_wall` would refuse, so the maker learns it at submit, not at validation.
+- `tva.first_unlocked_day()`: the day after the last locked TVA range; used with the first open period for an invoice's default posting date.
+- Close check `tva_filed` (F6-13): the return covering the TVA month that ends on the period's last day is validated (locked). Filing is tracked apart (status `filed`, `late`), so a month can close a few days after its end without waiting for the filing deadline. A period that does not end on a month's last day (a year's stub) has no check.
 
 | Function | Caller | Does |
 |---|---|---|
 | `setting_add(valid_from, regime, periodicity)` | finance_manager | row (future month start; periodicity only at a year start; `quarterly` refused when last year's taxable sales ≥ 1 000 000 MAD, `SYNC-TVA-06`) |
 | `deadline_rule_add(...)` / `cash_limit_add(...)` | finance_manager | row |
-| `prepare(period_from, period_to)` | accountant | return + settlement draft |
+| `prepare(period_from, period_to)` | accountant | return + settlement draft; refused while `period_to ≥ today` (the period must be over); lists payments with an open amount on 3421/4411/4481 dated in the period as warnings (`unmatched_payments`) |
 | `refresh(return_id)` | accountant (maker) | rebuild the draft lines |
 | `payment_draft(return_id, journal)` | accountant | `TVA_PAY` draft + `meta.tva` |
 | `nonded_draft(return_id, account_no)` | accountant | `TVA_NONDED` draft for refused tax |
 | `record_filing(return_id, filed_on, receipt_ref)` | accountant | `tva.filing` row (return validated first) |
 | `nondeductible_prefix_add(...)` | finance_manager | row |
 
-Views: `tva.v_return` (figures by section and code, credit in, due or credit out, status `preparing | submitted | validated | filed | paid`, deadline, late = not filed or not paid by the deadline), `tva.v_item` (drill-down to entry, invoice, allocation), `tva.v_next_deadline`.
+Views: `tva.v_releve_deductions` (art. 112: per deductible item, supplier name, IF, ICE, invoice number and date, HT, TVA, rate, payment method and date; exported with the return), `tva.v_return` (figures by section and code, credit in, due or credit out, status `preparing | submitted | validated | filed | paid`, deadline, late = not filed or not paid by the deadline), `tva.v_item` (drill-down to entry, invoice, allocation), `tva.v_next_deadline`.
 
 ### 8.5 `rep` (F7)
 
@@ -1033,7 +1058,7 @@ close.tick                                          -- append-only
 ```
 
 - Close check `checklist`: every active month item's latest tick for the period is `true`.
-- `year_close(year_id)` (finance_manager), one transaction: preconditions (F8); `core.fiscal_year` → closed; next year + periods; `core.draft_create_system` builds and submits the AN draft (lines from `rep.trial_balance` closing balances of classes 1–5 per account and per party, result on 1181).
+- `year_close(year_id)` (finance_manager), one transaction: preconditions (F8); `core.fiscal_year` → closed; next year + periods; `core.draft_create_system` builds and submits the AN draft (lines from `rep.trial_balance` closing balances of classes 1–5: one line per account, except collective accounts, which get one line per party instead and none for the account itself; result on 1181).
 - `an_rebuild(year_id)` (finance_manager): discards a rejected AN draft and builds it again.
 - Close check `an_posted`: the first month of a year opened by `year_close` needs its AN entry posted.
 
@@ -1177,7 +1202,6 @@ Plugins
 | SYNC-INV-09 | 422 | Amount is more than what remains to match (x) |
 | SYNC-INV-10 | 409 | Line is matched (allocation x); unmatch it first |
 | SYNC-INV-11 | 422 | Invoice total must be above 0 |
-| SYNC-INV-12 | 409 | Invoice date is before the last numbered invoice x; numbers and dates must both increase |
 | SYNC-BNK-01 | 422 | RIB key is wrong |
 | SYNC-BNK-02 | 422 | Opening + lines ≠ closing (difference x) |
 | SYNC-BNK-03 | 409 | Statement dates overlap statement x |
@@ -1204,7 +1228,7 @@ Plugins
 
 Seed (migrations, always loaded)
 - CGNC subset, classes 1–7: every account the templates, layouts, demo and statements need, plus the main 4-digit accounts of each class, with official French labels (check sub-account labels against the official list when writing the migration). Includes 1181, 3455, 3456, 34551, 34552, 4421, 4455, 4456, 4481, 6147. `needs_party` on 3421, 4411, 4421 and 4481.
-- Journals; TVA rates (all `valid_from 2020-01-01`); templates (§3.6); `system` user; `core.plugin`, `core.export_role`; TVA account roles, default deadline rule, cash limits (5 000 / 50 000 from 2020-01-01, `over_limit = whole`); non-deductible prefixes (CGI 106-I); CPC and bilan layouts; command words; default checklist items.
+- Journals; TVA codes and rates (`valid_from 2020-01-01`, plus the LF 2024–2026 steps for the seeded codes that changed); templates (§3.6); `system` user; `core.plugin`, `core.export_role`; TVA account roles, default deadline rule, cash limits (5 000 / 50 000 from 2020-01-01, `over_limit = whole`); non-deductible prefixes (CGI 106-I); CPC and bilan layouts; command words; default checklist items.
 
 Fictional names (no real brands in the repo)
 
@@ -1225,7 +1249,7 @@ Scenario `june` (default) — matches the mockup
 - Everything made by Salma and validated by Kenza through the real functions.
 
 Scenario `yearend` — demo step 9
-- Same company; January–November closed; December with its last entries posted, no drafts, every return validated, year checklist ready except one item; `demo_today = 2025-12-31`.
+- Same company; January–November closed; December with its last entries posted, its TVA return validated, no drafts, year checklist ready except one item; `demo_today = 2026-01-05` (the AN entry dated 01/01/2026 is then not in the future).
 
 ---
 
