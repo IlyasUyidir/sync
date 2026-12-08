@@ -28,6 +28,7 @@ DECLARE
   v_claim text := coalesce(current_setting('request.jwt.claims', true), '');
   r       t.result;
 BEGIN
+  PERFORM set_config('response.headers', '', true);
   SELECT x.* INTO u FROM core.app_user x WHERE x.id = t.uid(who);
   IF u.id IS NOT NULL THEN
     SELECT s.id INTO v_sid FROM core.session s WHERE s.user_id = u.id AND core.session_active(s) LIMIT 1;
@@ -60,6 +61,8 @@ BEGIN
   END;
   PERFORM set_config('role', v_role, true);
   PERFORM set_config('request.jwt.claims', v_claim, true);
+  PERFORM set_config('request.headers', '', true);
+  PERFORM set_config('request.cookies', '', true);
   -- A sensitive function returns its refusal (G6.3).
   IF r.value LIKE '{%"hint"%SYNC-%' THEN
     r := (NULL, r.value::json ->> 'hint', r.value::json ->> 'message', NULL);
@@ -79,6 +82,109 @@ BEGIN
     RAISE EXCEPTION '% was refused: % % (%)', who, r.code, r.message, statement;
   END IF;
   RETURN btrim(r.value, '"');
+END
+$$;
+
+-- ---------------------------------------------------------------- sign-in
+
+-- Gives a user a password. (Cost 4, not 12: the tests sign in many times.)
+CREATE FUNCTION t.password(who text, password text) RETURNS void
+  LANGUAGE sql
+BEGIN ATOMIC
+  UPDATE core.app_user SET password_hash = ext.crypt(password, ext.gen_salt('bf', 4)) WHERE id = t.uid(who);
+END;
+
+-- Statements for t.run('anon', …), with the request they come in.
+CREATE FUNCTION t.login(who text, password text, ip text DEFAULT '10.0.0.1', cookie text DEFAULT NULL) RETURNS text
+  LANGUAGE sql IMMUTABLE
+  RETURN format('SELECT core.login(%L, %L) FROM set_config(''request.headers'', %L, true) h, set_config(''request.cookies'', %L, true) c',
+                who || '@sync.test', password, json_build_object('x-forwarded-for', ip),
+                CASE WHEN cookie IS NULL THEN '' ELSE json_build_object('__Host-sync_rt', cookie)::text END);
+
+CREATE FUNCTION t.refresh(cookie text, client text DEFAULT 'web') RETURNS text
+  LANGUAGE sql IMMUTABLE
+  RETURN format('SELECT core.refresh() FROM set_config(''request.headers'', %L, true) h, set_config(''request.cookies'', %L, true) c',
+                json_build_object('sync-client', client), json_build_object('__Host-sync_rt', cookie));
+
+-- The Set-Cookie header of the last call, and the token in it; null when the call set none.
+CREATE FUNCTION t.set_cookie() RETURNS text
+  LANGUAGE sql
+  RETURN nullif(current_setting('response.headers', true), '')::json -> 0 ->> 'Set-Cookie';
+
+CREATE FUNCTION t.cookie() RETURNS text
+  LANGUAGE sql
+  RETURN substring(t.set_cookie() FROM '^__Host-sync_rt=([^;]*)');
+
+CREATE TYPE t.signed_in AS (token text, cookie text, sid uuid);
+
+CREATE FUNCTION t.sign_in(who text, password text DEFAULT 'right password', cookie text DEFAULT NULL) RETURNS t.signed_in
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  r t.signed_in;
+BEGIN
+  IF (SELECT password_hash = '!' FROM core.app_user WHERE id = t.uid(who)) THEN
+    PERFORM t.password(who, password);
+  END IF;
+  r.token := t.must('anon', t.login(who, password, '10.0.0.1', cookie))::json ->> 'access_token';
+  r.cookie := t.cookie();
+  r.sid := t.claims(r.token) ->> 'sid';
+  RETURN r;
+END
+$$;
+
+CREATE FUNCTION t.claims(token text) RETURNS jsonb
+  LANGUAGE sql IMMUTABLE
+  RETURN convert_from(decode(rpad(translate(split_part(token, '.', 2), '-_', '+/'),
+                                  (ceil(length(split_part(token, '.', 2)) / 4.0) * 4)::int, '='), 'base64'), 'UTF8')::jsonb;
+
+-- One request with an access token (or none), as PostgREST makes it. Unlike t.run, it opens no session.
+CREATE FUNCTION t.request(token text, path text, statement text) RETURNS t.result
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_role text := current_setting('role');
+  r      t.result;
+BEGIN
+  BEGIN
+    PERFORM set_config('request.jwt.claims', coalesce(t.claims(token)::text, ''), true);
+    PERFORM set_config('request.path', path, true);
+    PERFORM set_config('role', coalesce(t.claims(token) ->> 'role', 'anon'), true);
+    PERFORM core.check_request();
+    EXECUTE statement INTO r.value;
+  EXCEPTION WHEN others THEN
+    GET STACKED DIAGNOSTICS r.code = PG_EXCEPTION_HINT, r.message = MESSAGE_TEXT;
+    IF r.code NOT LIKE 'SYNC-%' THEN
+      r.code := SQLSTATE;
+    END IF;
+  END;
+  PERFORM set_config('role', v_role, true);
+  PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM set_config('request.path', '', true);
+  RETURN r;
+END
+$$;
+
+CREATE FUNCTION t.whoami(token text) RETURNS t.result
+  LANGUAGE sql
+  RETURN t.request(token, '/rpc/whoami', 'SELECT core.whoami()');
+
+-- Tables of core with a row that contains the text.
+CREATE FUNCTION t.tables_with(needle text) RETURNS text[]
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  tab text;
+  hit boolean;
+  r   text[] := '{}';
+BEGIN
+  FOR tab IN SELECT tablename FROM pg_tables WHERE schemaname = 'core' ORDER BY 1 LOOP
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM core.%I x WHERE strpos(x::text, $1) > 0)', tab) INTO hit USING needle;
+    IF hit THEN
+      r := r || tab;
+    END IF;
+  END LOOP;
+  RETURN r;
 END
 $$;
 

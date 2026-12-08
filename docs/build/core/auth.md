@@ -74,6 +74,7 @@ SQL: `core_auth`, `core_users`
 - C2.14: `core.user_reset_password(id, temp_password)`: caller `sysadmin`.
 - C2.15: `core.session_list(user_id)` and `core.session_revoke(id)`: caller `sysadmin`.
 - C2.16: `core.app_user.email` is unique on `lower(email)`.
+- C2.17: Functions lock user rows with `FOR NO KEY UPDATE`, never `FOR UPDATE`. GUARD: every audit row refers to its user; a full lock on the user and the audit lock would wait for each other.
 
 ## Error codes
 
@@ -120,6 +121,7 @@ Code · HTTP · message.
 - [C2-9] a Finance manager's password is reset while their validation runs → the validation commits whole; the manager's next request → `SYNC-AUTH-03`.
 - [C2-10] the only active Sysadmin changing their own role or deactivating themselves → `SYNC-USR-01`, not `SYNC-USR-02`.
 - [C2-11] two Sysadmins deactivating each other at the same moment, 300 times → no deadlock; at least one active Sysadmin each time.
+- [C2-12] a user edits a draft while the Sysadmin resets their password → both succeed; two Sysadmins resetting each other at the same moment → both succeed.
 - [C1-19] a sign-in with the old password that runs while a reset commits → refused; the user has no live session after the reset.
 - [C1-20] the old refresh token replayed within 10 seconds on an idle session → refused, no `refresh_reuse` row.
 - [C1-21] the Sysadmin revokes an idle session → revoked with reason `admin`, one `security` row.

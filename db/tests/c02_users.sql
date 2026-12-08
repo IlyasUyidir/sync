@@ -1,0 +1,102 @@
+CREATE FUNCTION test."C2-1 the sysadmin cannot read the ledger"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  tab text;
+BEGIN
+  FOREACH tab IN ARRAY ARRAY['entry', 'entry_line', 'draft_entry', 'draft_line', 'party', 'account', 'document'] LOOP
+    RETURN NEXT is((t.run('ilyas', format('SELECT count(*) FROM core.%I', tab))).code, '42501', tab);
+  END LOOP;
+END $$;
+
+CREATE FUNCTION test."C2-2 a role change is audited with its reason"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s    t.signed_in := t.sign_in('salma');
+  last bigint := (SELECT max(id) FROM core.audit_log);
+BEGIN
+  RETURN NEXT is((t.run('ilyas', format('SELECT core.user_set_role(%L, ''auditor'', ''  '')', t.uid('salma')))).code, 'SYNC-PER-04', 'a reason is needed');
+  SELECT max(id) INTO last FROM core.audit_log;
+  PERFORM t.must('ilyas', format('SELECT core.user_set_role(%L, ''auditor'', ''New job'')', t.uid('salma')));
+  RETURN NEXT results_eq(
+    format('SELECT category, before, after, reason FROM core.audit_log WHERE id > %s', last),
+    $q$VALUES ('admin', '{"role": "accountant"}'::jsonb, '{"role": "auditor", "sessions_revoked": 1}'::jsonb, 'New job')$q$,
+    'one row: role before and after, sessions cut (C1.43), reason');
+END $$;
+
+CREATE FUNCTION test."C2-3 the sysadmin cannot change their own role"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.must('ilyas', format('SELECT core.user_set_role(%L, ''sysadmin'', ''Second admin'')', t.uid('omar')));
+  RETURN NEXT is((t.run('ilyas', format('SELECT core.user_set_role(%L, ''finance_manager'', ''x'')', t.uid('ilyas')))).code, 'SYNC-USR-01', 'refused, even with a second one');
+END $$;
+
+-- The caller is an active sysadmin, so the last one can only be the caller (C2-10) or the loser of a race (C2-11).
+CREATE FUNCTION test."C2-4 the last active sysadmin stays"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN NEXT is((t.run('sync_engine', format('SELECT core.keep_one_sysadmin(%L)', t.uid('ilyas')))).code, 'SYNC-USR-02', 'the guard refuses the last one');
+  PERFORM t.must('ilyas', format('SELECT core.user_set_role(%L, ''sysadmin'', ''Second admin'')', t.uid('omar')));
+  RETURN NEXT is((t.run('omar', format('SELECT core.user_set_active(%L, false, ''Left'')', t.uid('ilyas')))).code, NULL, 'one of two may go');
+  RETURN NEXT is((t.run('omar', format('SELECT core.user_set_active(%L, false, ''Left'')', t.uid('omar')))).code, 'SYNC-USR-01', 'the last may not');
+  RETURN NEXT is((SELECT count(*) FROM core.app_user WHERE role = 'sysadmin' AND active), 1::bigint, 'one left');
+END $$;
+
+CREATE FUNCTION test."C2-5 a role change ends every session"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  a t.signed_in := t.sign_in('salma');
+  b t.signed_in := t.sign_in('salma');
+BEGIN
+  PERFORM t.must('ilyas', format('SELECT core.user_set_role(%L, ''auditor'', ''New job'')', t.uid('salma')));
+  RETURN NEXT is((SELECT array_agg(DISTINCT revoked_reason) FROM core.session WHERE user_id = t.uid('salma')), ARRAY['role_change'], 'all revoked');
+  RETURN NEXT is((t.whoami(a.token)).code, 'SYNC-AUTH-03', 'first browser');
+  RETURN NEXT is((t.whoami(b.token)).code, 'SYNC-AUTH-03', 'second browser');
+END $$;
+
+CREATE FUNCTION test."C2-6 the system user cannot sign in"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  u core.app_user := (SELECT x FROM core.app_user x WHERE x.role = 'system');
+  s text;
+BEGIN
+  RETURN NEXT is(u.password_hash, '!', 'no password');
+  RETURN NEXT is((t.run('anon', format('SELECT core.login(%L, ''!'')', u.email))).code, 'SYNC-AUTH-01', 'the stored text is not a password');
+  UPDATE core.app_user SET password_hash = ext.crypt('right password', ext.gen_salt('bf', 4)) WHERE id = u.id;
+  RETURN NEXT is((t.run('anon', format('SELECT core.login(%L, ''right password'')', u.email))).code, 'SYNC-AUTH-01', 'not even with a password');
+  FOREACH s IN ARRAY ARRAY['SELECT core.user_set_role(%L, ''auditor'', ''x'')', 'SELECT core.user_set_active(%L, false, ''x'')',
+                           'SELECT core.user_reset_password(%L, ''long enough password'')'] LOOP
+    RETURN NEXT is((t.run('ilyas', format(s, u.id))).code, 'SYNC-USR-03', left(s, 35));
+  END LOOP;
+END $$;
+
+CREATE FUNCTION test."C2-7 the auditor sees a new finance manager"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  id text := t.must('ilyas', $q$SELECT core.user_create('rachid@sync.test', 'Rachid', 'finance_manager', 'temporary password')$q$);
+BEGIN
+  RETURN NEXT is(t.must('omar', format(
+      'SELECT string_agg(concat_ws('' '', category, action, after ->> ''role'', user_email), ''; '') FROM core.audit_log WHERE object_id = %L', id)),
+    'admin user_create finance_manager ilyas@sync.test', 'one row');
+END $$;
+
+CREATE FUNCTION test."C2-8 drafts of a deactivated maker can be discarded"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d       uuid := t.draft('2025-06-10');
+  discard text := format('SELECT core.draft_discard(%L, ''Maker left'')', d);
+BEGIN
+  RETURN NEXT is((t.run('youssef', discard)).code, 'SYNC-PERM-01', 'while the maker is active');
+  PERFORM t.must('ilyas', format('SELECT core.user_set_active(%L, false, ''Left'')', t.uid('salma')));
+  RETURN NEXT is((SELECT status::text FROM core.draft_entry WHERE id = d), 'draft', 'the draft stays');
+  RETURN NEXT is((t.run('youssef', discard)).code, NULL, 'another accountant discards it');
+  RETURN NEXT results_eq(format('SELECT user_id, reason FROM core.audit_log WHERE action = ''draft_discard'' AND object_id = %L', d),
+                         format('VALUES (%L::uuid, ''Maker left'')', t.uid('youssef')), 'audited');
+END $$;
+
+CREATE FUNCTION test."C2-10 the only sysadmin gets the clearer refusal"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN NEXT is((SELECT count(*) FROM core.app_user WHERE role = 'sysadmin' AND active), 1::bigint, 'only one');
+  RETURN NEXT is((t.run('ilyas', format('SELECT core.user_set_role(%L, ''auditor'', ''x'')', t.uid('ilyas')))).code, 'SYNC-USR-01', 'role');
+  RETURN NEXT is((t.run('ilyas', format('SELECT core.user_set_active(%L, false, ''x'')', t.uid('ilyas')))).code, 'SYNC-USR-01', 'deactivation');
+END $$;

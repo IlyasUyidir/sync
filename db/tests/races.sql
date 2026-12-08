@@ -142,3 +142,118 @@ BEGIN
   RETURN NEXT is((r.second).value, (r.first).value, 'the second gets the same id');
   RETURN NEXT is((SELECT count(*) FROM core.document), n + 1, 'one row');
 END $$;
+
+CREATE FUNCTION test."C1-15 two refreshes of one token rotate once"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s record;
+  r record;
+BEGIN
+  PERFORM t.connect('s');
+  SELECT * INTO s FROM dblink('s', $q$SELECT (x).sid, (x).cookie FROM (SELECT t.sign_in('youssef') x OFFSET 0) q$q$) q(sid uuid, cookie text);
+  PERFORM t.disconnect('s');
+  r := t.race('anon', t.refresh(s.cookie), 'anon', t.refresh(s.cookie));
+  RETURN NEXT ok(r.blocked, 'the second waits for the first');
+  RETURN NEXT is((t.claims((r.first).value::json ->> 'access_token') ->> 'sid')::uuid, s.sid, 'the first gets a token');
+  RETURN NEXT is((t.claims((r.second).value::json ->> 'access_token') ->> 'sid')::uuid, s.sid, 'so does the second, for the same session');
+  RETURN NEXT is((SELECT (prev_refresh_hash = sha256(decode(translate(s.cookie, '-_', '+/') || '=', 'base64')), revoked_at)::text
+                    FROM core.session WHERE id = s.sid), '(t,)', 'one rotation: the first token is the previous one');
+END $$;
+
+CREATE FUNCTION test."C1-19 a sign-in loses to a reset under way"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  r record;
+BEGIN
+  PERFORM t.connect('s');
+  PERFORM t.on('s', 'postgres', $q$SELECT t.password('omar', 'old password 1')$q$);
+  PERFORM t.disconnect('s');
+  r := t.race('ilyas', format('SELECT core.user_reset_password(%L, ''new password 2'')', t.uid('omar')), 'anon', t.login('omar', 'old password 1'));
+  RETURN NEXT ok(r.blocked, 'the sign-in waits for the reset');
+  RETURN NEXT is((r.first).code, NULL, 'the reset succeeds');
+  RETURN NEXT is((r.second).code, 'SYNC-AUTH-01', 'the old password is refused');
+  RETURN NEXT is((SELECT count(*) FROM core.session x WHERE x.user_id = t.uid('omar') AND core.session_active(x)), 0::bigint, 'no live session');
+END $$;
+
+CREATE FUNCTION test."C2-9 a reset during a validation cuts nothing in half"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d   uuid;
+  tok text;
+  r   record;
+BEGIN
+  PERFORM t.connect('s');
+  d := (t.on('s', 'postgres', $q$SELECT t.submitted('2025-06-13')$q$)).value;
+  tok := (t.on('s', 'postgres', $q$SELECT (t.sign_in('kenza')).token$q$)).value;
+  PERFORM t.disconnect('s');
+  r := t.race('kenza', t.approve(d), 'ilyas', format('SELECT core.user_reset_password(%L, ''new password 2'')', t.uid('kenza')));
+  RETURN NEXT is((r.first).code, NULL, 'the validation commits');
+  RETURN NEXT is((SELECT count(*) FROM core.entry e JOIN core.entry_seal s ON s.entry_id = e.id WHERE e.draft_id = d), 1::bigint, 'whole, with its seal');
+  RETURN NEXT is((r.second).code, NULL, 'so does the reset');
+  RETURN NEXT is((t.whoami(tok)).code, 'SYNC-AUTH-03', 'the manager is out at the next request');
+END $$;
+
+CREATE FUNCTION test."C2-11 two sysadmins deactivate each other 300 times"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  cut    text := 'SELECT core.user_set_active(%L, false, ''x'')';
+  a      t.result;
+  b      t.result;
+  n      int;
+  none   int := 0;
+  codes  text[] := '{}';
+BEGIN
+  PERFORM t.connect('s', 'a', 'b');
+  PERFORM dblink_exec('s', $q$INSERT INTO core.app_user (email, full_name, role, password_hash, must_change_password)
+                              VALUES ('nadia@sync.test', 'Nadia', 'sysadmin', '!', false)$q$);
+  FOR i IN 1..300 LOOP
+    -- Both are signed in before they act.
+    PERFORM t.on('s', 'ilyas', 'SELECT 1'), t.on('s', 'nadia', 'SELECT 1');
+    PERFORM dblink_send_query('a', t.call('ilyas', format(cut, t.uid('nadia'))));
+    PERFORM dblink_send_query('b', t.call('nadia', format(cut, t.uid('ilyas'))));
+    a := t.result_of('a');
+    b := t.result_of('b');
+    -- A connection is free again only once its result has been read to the end.
+    PERFORM t.result_of('a'), t.result_of('b');
+    codes := codes || coalesce(a.code, 'done') || coalesce(b.code, 'done');
+    SELECT count(*) INTO n FROM core.app_user WHERE role = 'sysadmin' AND active;
+    none := none + (n = 0)::int;
+    PERFORM dblink_exec('s', $q$UPDATE core.app_user SET active = true WHERE role = 'sysadmin' AND NOT active$q$);
+  END LOOP;
+  PERFORM t.disconnect('s', 'a', 'b');
+  RETURN NEXT is(none, 0, 'always one left');
+  RETURN NEXT is((SELECT count(*) FROM unnest(codes) c WHERE c = 'done'), 300::bigint, 'exactly one wins each time');
+  RETURN NEXT is((SELECT array_agg(DISTINCT c ORDER BY c) <@ ARRAY['SYNC-AUTH-03', 'SYNC-USR-02', 'done'] FROM unnest(codes) c), true,
+                 'no deadlock: ' || (SELECT string_agg(DISTINCT c, ', ') FROM unnest(codes) c));
+END $$;
+
+CREATE FUNCTION test."C2-12 a password reset and its user's work never deadlock"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  reset text := 'SELECT core.user_reset_password(%L, ''new password 2'')';
+  d     uuid;
+  a     t.result;
+  b     t.result;
+BEGIN
+  PERFORM t.connect('s', 'a', 'b');
+  d := (t.on('s', 'postgres', $q$SELECT t.draft('2025-06-14')$q$)).value;
+  -- The reset holds the user's row while it hashes the password; the edit then writes an audit row of that user.
+  PERFORM dblink_send_query('a', t.call('ilyas', format(reset, t.uid('salma'))));
+  PERFORM pg_sleep(0.05);
+  PERFORM dblink_send_query('b', t.call('salma', format('UPDATE core.draft_entry SET label = ''Edited'' WHERE id = %L', d)));
+  a := t.result_of('a');
+  b := t.result_of('b');
+  PERFORM t.result_of('a'), t.result_of('b');
+  RETURN NEXT is(a.code, NULL, 'the reset succeeds');
+  RETURN NEXT is(b.code, NULL, 'so does the edit that started before it ended');
+
+  PERFORM dblink_exec('s', $q$INSERT INTO core.app_user (email, full_name, role, password_hash, must_change_password)
+                              VALUES ('samir@sync.test', 'Samir', 'sysadmin', '!', false)$q$);
+  PERFORM t.on('s', 'ilyas', 'SELECT 1'), t.on('s', 'samir', 'SELECT 1');
+  PERFORM dblink_send_query('a', t.call('ilyas', format(reset, t.uid('samir'))));
+  PERFORM dblink_send_query('b', t.call('samir', format(reset, t.uid('ilyas'))));
+  a := t.result_of('a');
+  b := t.result_of('b');
+  PERFORM t.disconnect('s', 'a', 'b');
+  RETURN NEXT is((a.code, b.code)::text, '(,)', 'two sysadmins reset each other');
+END $$;

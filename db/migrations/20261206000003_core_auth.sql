@@ -353,7 +353,8 @@ BEGIN
 
   IF v_ok THEN
     -- C1.35, C1.36, C1.37, C1.38
-    SELECT u.* INTO v_cur FROM core.app_user u WHERE u.id = v_user.id FOR UPDATE;
+    -- C2.17 GUARD
+    SELECT u.* INTO v_cur FROM core.app_user u WHERE u.id = v_user.id FOR NO KEY UPDATE;
     v_ok := v_cur.active AND v_cur.role <> 'system' AND v_cur.password_hash = v_user.password_hash;
     v_user := v_cur;
   END IF;
@@ -508,11 +509,12 @@ CREATE FUNCTION core.change_password(old text, new text) RETURNS void
 AS $$
 #variable_conflict use_column
 DECLARE
+  v_aud text := current_setting('sync.audited', true);
   v_sid uuid := (current_setting('request.jwt.claims', true)::json ->> 'sid')::uuid;
   u     core.app_user;
   n     int;
 BEGIN
-  SELECT x.* INTO u FROM core.app_user x WHERE x.id = (core.me()).user_id FOR UPDATE;
+  SELECT x.* INTO u FROM core.app_user x WHERE x.id = (core.me()).user_id FOR NO KEY UPDATE;
   -- C1.42
   IF change_password.old IS NULL OR octet_length(change_password.old) > 72
      OR u.password_hash IS DISTINCT FROM ext.crypt(change_password.old, u.password_hash) THEN
@@ -534,6 +536,7 @@ BEGIN
   UPDATE core.session s SET must_change_password = false WHERE s.id = v_sid;
   PERFORM core.audit('security', 'password_change', 'app_user', u.id::text, NULL,
                      jsonb_build_object('sessions_revoked', n), NULL);
+  PERFORM set_config('sync.audited', coalesce(v_aud, ''), true);
 END
 $$;
 

@@ -6,13 +6,14 @@ SET LOCAL ROLE sync_owner;
 
 -- ---------------------------------------------------------------- users (sysadmin)
 
+-- C2.17 GUARD
 -- Locks the active sysadmin rows, then refuses when the user given is the only one left.
 CREATE FUNCTION core.keep_one_sysadmin(user_id uuid) RETURNS void
   LANGUAGE plpgsql
   SET search_path = core, pg_temp
 AS $$
 BEGIN
-  PERFORM 1 FROM core.app_user u WHERE u.role = 'sysadmin' AND u.active FOR UPDATE;
+  PERFORM 1 FROM core.app_user u WHERE u.role = 'sysadmin' AND u.active FOR NO KEY UPDATE;
   -- C2.5
   IF NOT EXISTS (SELECT 1 FROM core.app_user u
                   WHERE u.role = 'sysadmin' AND u.active AND u.id <> keep_one_sysadmin.user_id) THEN
@@ -27,6 +28,7 @@ CREATE FUNCTION core.user_create(email text, full_name text, role core.app_role,
 AS $$
 #variable_conflict use_column
 DECLARE
+  v_aud text := current_setting('sync.audited', true);
   v_id  uuid;
   v_st  text;
   v_msg text;
@@ -51,6 +53,7 @@ BEGIN
     PERFORM core.audit('admin', 'user_create', 'app_user', v_id::text, NULL,
                        jsonb_build_object('email', btrim(user_create.email), 'full_name', user_create.full_name,
                                           'role', user_create.role, 'must_change_password', true), NULL);
+    PERFORM set_config('sync.audited', coalesce(v_aud, ''), true);
     RETURN to_json(v_id);
   EXCEPTION WHEN others THEN
     GET STACKED DIAGNOSTICS v_st = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_hint = PG_EXCEPTION_HINT;
@@ -68,8 +71,10 @@ CREATE FUNCTION core.user_set_role(id uuid, role core.app_role, reason text) RET
 AS $$
 #variable_conflict use_column
 DECLARE
+  v_aud text := current_setting('sync.audited', true);
   v_me  uuid;
   u     core.app_user;
+  n     int;
   v_st  text;
   v_msg text;
   v_hint text;
@@ -78,7 +83,7 @@ BEGIN
     v_me := core.me_as('sysadmin');
     -- C2.5
     PERFORM pg_advisory_xact_lock(hashtext('sysadmins'));
-    SELECT x.* INTO u FROM core.app_user x WHERE x.id = user_set_role.id FOR UPDATE;
+    SELECT x.* INTO u FROM core.app_user x WHERE x.id = user_set_role.id FOR NO KEY UPDATE;
     IF u.id IS NULL THEN
       RAISE EXCEPTION USING ERRCODE = 'no_data_found', MESSAGE = 'No such user';
     END IF;
@@ -104,10 +109,11 @@ BEGIN
     PERFORM set_config('sync.audited', 'on', true);
     UPDATE core.app_user x SET role = user_set_role.role WHERE x.id = u.id;
     -- C1.37
-    PERFORM core.sessions_revoke(u.id, 'role_change');
+    n := core.sessions_revoke(u.id, 'role_change');
     PERFORM core.audit('admin', 'user_set_role', 'app_user', u.id::text,
-                       jsonb_build_object('role', u.role), jsonb_build_object('role', user_set_role.role),
+                       jsonb_build_object('role', u.role), jsonb_build_object('role', user_set_role.role, 'sessions_revoked', n),
                        btrim(user_set_role.reason));
+    PERFORM set_config('sync.audited', coalesce(v_aud, ''), true);
     RETURN NULL;
   EXCEPTION WHEN others THEN
     GET STACKED DIAGNOSTICS v_st = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_hint = PG_EXCEPTION_HINT;
@@ -125,8 +131,10 @@ CREATE FUNCTION core.user_set_active(id uuid, active boolean, reason text) RETUR
 AS $$
 #variable_conflict use_column
 DECLARE
+  v_aud text := current_setting('sync.audited', true);
   v_me  uuid;
   u     core.app_user;
+  n     int;
   v_st  text;
   v_msg text;
   v_hint text;
@@ -135,7 +143,7 @@ BEGIN
     v_me := core.me_as('sysadmin');
     -- C2.5
     PERFORM pg_advisory_xact_lock(hashtext('sysadmins'));
-    SELECT x.* INTO u FROM core.app_user x WHERE x.id = user_set_active.id FOR UPDATE;
+    SELECT x.* INTO u FROM core.app_user x WHERE x.id = user_set_active.id FOR NO KEY UPDATE;
     IF u.id IS NULL OR user_set_active.active IS NULL THEN
       RAISE EXCEPTION USING ERRCODE = 'no_data_found', MESSAGE = 'No such user';
     END IF;
@@ -161,11 +169,13 @@ BEGIN
     UPDATE core.app_user x SET active = user_set_active.active WHERE x.id = u.id;
     IF NOT user_set_active.active THEN
       -- C1.38
-      PERFORM core.sessions_revoke(u.id, 'deactivated');
+      n := core.sessions_revoke(u.id, 'deactivated');
     END IF;
     PERFORM core.audit('admin', 'user_set_active', 'app_user', u.id::text,
-                       jsonb_build_object('active', u.active), jsonb_build_object('active', user_set_active.active),
+                       jsonb_build_object('active', u.active),
+                       jsonb_strip_nulls(jsonb_build_object('active', user_set_active.active, 'sessions_revoked', n)),
                        nullif(btrim(user_set_active.reason), ''));
+    PERFORM set_config('sync.audited', coalesce(v_aud, ''), true);
     RETURN NULL;
   EXCEPTION WHEN others THEN
     GET STACKED DIAGNOSTICS v_st = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_hint = PG_EXCEPTION_HINT;
@@ -183,6 +193,7 @@ CREATE FUNCTION core.user_reset_password(id uuid, temp_password text) RETURNS js
 AS $$
 #variable_conflict use_column
 DECLARE
+  v_aud text := current_setting('sync.audited', true);
   u     core.app_user;
   n     int;
   v_st  text;
@@ -191,7 +202,7 @@ DECLARE
 BEGIN
   BEGIN
     PERFORM core.me_as('sysadmin');
-    SELECT x.* INTO u FROM core.app_user x WHERE x.id = user_reset_password.id FOR UPDATE;
+    SELECT x.* INTO u FROM core.app_user x WHERE x.id = user_reset_password.id FOR NO KEY UPDATE;
     IF u.id IS NULL THEN
       RAISE EXCEPTION USING ERRCODE = 'no_data_found', MESSAGE = 'No such user';
     END IF;
@@ -209,6 +220,7 @@ BEGIN
     n := core.sessions_revoke(u.id, 'password_reset');
     PERFORM core.audit('admin', 'user_reset_password', 'app_user', u.id::text, NULL,
                        jsonb_build_object('must_change_password', true, 'sessions_revoked', n), NULL);
+    PERFORM set_config('sync.audited', coalesce(v_aud, ''), true);
     RETURN NULL;
   EXCEPTION WHEN others THEN
     GET STACKED DIAGNOSTICS v_st = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_hint = PG_EXCEPTION_HINT;
