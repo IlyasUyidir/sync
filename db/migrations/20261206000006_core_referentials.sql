@@ -74,7 +74,7 @@ CREATE TABLE core.party (
   created_at          timestamptz NOT NULL DEFAULT clock_timestamp(),
   created_by          uuid REFERENCES core.app_user,
   CHECK (NOT is_professional OR ice IS NOT NULL),
-  CHECK (payment_terms_days <= 120 OR sector_decree_ref IS NOT NULL)
+  CHECK (payment_terms_days <= 120 OR nullif(btrim(sector_decree_ref), '') IS NOT NULL)
 );
 
 CREATE UNIQUE INDEX party_ice_active_key ON core.party (ice) WHERE active AND ice IS NOT NULL;
@@ -146,7 +146,9 @@ GRANT UPDATE (kind, name, is_professional, ice, if_number, rc_number, address, c
   ON core.party TO accountant, finance_manager;
 GRANT SELECT ON core.journal, core.fiscal_year, core.period
   TO sync_engine, accountant, finance_manager, auditor;
-GRANT INSERT, UPDATE ON core.journal, core.fiscal_year, core.period TO sync_engine;
+GRANT INSERT ON core.journal, core.fiscal_year, core.period TO sync_engine;
+GRANT UPDATE (label, active) ON core.journal TO sync_engine;
+GRANT UPDATE (status, closed_at, closed_by) ON core.fiscal_year, core.period TO sync_engine;
 
 -- ---------------------------------------------------------------- row security
 
@@ -158,6 +160,8 @@ ALTER TABLE core.fiscal_year     ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECU
 ALTER TABLE core.period          ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 
 -- company: books readers read; functions update; the demo loader's function (owned by sync_owner) sets the clock.
+-- P3.7
+CREATE POLICY sync_owner_insert ON core.company FOR INSERT TO sync_owner WITH CHECK (true);
 CREATE POLICY sync_engine_select     ON core.company FOR SELECT TO sync_engine USING (true);
 CREATE POLICY sync_engine_update     ON core.company FOR UPDATE TO sync_engine USING (true) WITH CHECK (true);
 CREATE POLICY sync_owner_select      ON core.company FOR SELECT TO sync_owner USING (true);
@@ -167,6 +171,8 @@ CREATE POLICY finance_manager_select ON core.company FOR SELECT TO finance_manag
 CREATE POLICY auditor_select         ON core.company FOR SELECT TO auditor USING (true);
 
 -- R.32
+-- P3.7
+CREATE POLICY sync_owner_insert ON core.account FOR INSERT TO sync_owner WITH CHECK (true);
 CREATE POLICY sync_engine_select     ON core.account FOR SELECT TO sync_engine USING (true);
 CREATE POLICY sync_engine_update     ON core.account FOR UPDATE TO sync_engine USING (true) WITH CHECK (true);
 CREATE POLICY accountant_select      ON core.account FOR SELECT TO accountant USING (true);
@@ -186,6 +192,8 @@ CREATE POLICY finance_manager_insert ON core.party FOR INSERT TO finance_manager
 CREATE POLICY accountant_update      ON core.party FOR UPDATE TO accountant USING (true) WITH CHECK (true);
 CREATE POLICY finance_manager_update ON core.party FOR UPDATE TO finance_manager USING (true) WITH CHECK (true);
 
+-- P3.7
+CREATE POLICY sync_owner_insert ON core.journal FOR INSERT TO sync_owner WITH CHECK (true);
 CREATE POLICY sync_engine_select     ON core.journal FOR SELECT TO sync_engine USING (true);
 CREATE POLICY sync_engine_insert     ON core.journal FOR INSERT TO sync_engine WITH CHECK (true);
 CREATE POLICY sync_engine_update     ON core.journal FOR UPDATE TO sync_engine USING (true) WITH CHECK (true);
@@ -266,6 +274,8 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'PT422',
       MESSAGE = 'Account number must be 4–8 digits, classes 1–8', HINT = 'SYNC-REF-01';
   END IF;
+  -- C3.3, C3.5
+  PERFORM pg_advisory_xact_lock(hashtext('account_tree'));
   IF EXISTS (SELECT 1 FROM core.account a WHERE a.number = NEW.number) THEN
     RAISE EXCEPTION USING ERRCODE = 'PT409', MESSAGE = 'Already exists', HINT = 'SYNC-REF-02';
   END IF;
@@ -320,11 +330,13 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'PT422', MESSAGE = 'ICE key is wrong', HINT = 'SYNC-REF-09';
   END IF;
   IF NEW.payment_terms_days IS NULL OR NEW.payment_terms_days NOT BETWEEN 0 AND 180
-     OR (NEW.payment_terms_days > 120 AND NEW.sector_decree_ref IS NULL) THEN
+     OR (NEW.payment_terms_days > 120 AND nullif(btrim(NEW.sector_decree_ref), '') IS NULL) THEN
     RAISE EXCEPTION USING ERRCODE = 'PT422',
       MESSAGE = 'Payment terms must be 0 to 120 days, or up to 180 with a sector decree', HINT = 'SYNC-REF-06';
   END IF;
   IF NEW.active AND NEW.ice IS NOT NULL THEN
+    -- C4.5
+    PERFORM pg_advisory_xact_lock(hashtext('party_ice:' || NEW.ice::text));
     SELECT p.name INTO other FROM core.party p
      WHERE p.active AND p.ice = NEW.ice AND p.id <> NEW.id
      LIMIT 1;
@@ -504,6 +516,7 @@ DECLARE
 BEGIN
   PERFORM core.me_as('finance_manager');
   -- C5.13
+  PERFORM pg_advisory_xact_lock(hashtext('fiscal_year_open'));
   IF EXISTS (SELECT 1 FROM core.fiscal_year) THEN
     RAISE EXCEPTION USING ERRCODE = 'PT409', MESSAGE = 'Already exists', HINT = 'SYNC-REF-02';
   END IF;
@@ -539,6 +552,9 @@ DECLARE
   v_bal  numeric;
   v_used text;
 BEGIN
+  -- C3.12, C8.15
+  PERFORM 1 FROM core.period p JOIN core.fiscal_year y ON y.id = p.fiscal_year_id AND y.status = 'open'
+   ORDER BY p.id FOR UPDATE OF p;
   SELECT coalesce(sum(l.debit - l.credit), 0) INTO v_bal
     FROM core.entry_line l
     JOIN core.entry e ON e.id = l.entry_id
@@ -575,7 +591,9 @@ AS $$
 DECLARE
   v_bal numeric;
 BEGIN
-  -- C4.8
+  -- C4.8, C8.15
+  PERFORM 1 FROM core.period p JOIN core.fiscal_year y ON y.id = p.fiscal_year_id AND y.status = 'open'
+   ORDER BY p.id FOR UPDATE OF p;
   SELECT b.balance INTO v_bal FROM core.party_balance(NEW.id, core.today()) b
    WHERE b.balance <> 0 ORDER BY b.account_no LIMIT 1;
   IF v_bal IS NOT NULL THEN

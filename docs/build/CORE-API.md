@@ -5,6 +5,11 @@ What code outside core can call and read. The rule ids after a function hold its
 
 ## Functions plugins call
 
+- `core.fmt_amount(a numeric)` → `text` · every plugin
+- `core.fmt_date(d date)` → `text` · every plugin
+- `core.request_header(name text)` → `text` · every plugin
+- `core.request_ip()` → `inet` · every plugin · C11.8
+- `core.error_body(state text, message text, hint text)` → `json` · every plugin · G6.3
 - `core.me()` → `(user_id uuid, role core.app_role)` · every plugin
 - `core.me_as(role core.app_role)` → `uuid` · every plugin
 - `core.audit(category text, action text, object_type text, object_id text, before jsonb, after jsonb, reason text, actor_id uuid DEFAULT NULL, actor_email text DEFAULT NULL, actor_session uuid DEFAULT NULL)` → `bigint` · every plugin
@@ -54,7 +59,7 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.period_close(period_id int)` → `json` · finance_manager · C10.10, C10.1
 - `core.period_reopen(period_id int, reason text)` → `json` · finance_manager · C10.7
 - `core.verify_integrity()` → `rows (chain text, ok boolean, first_bad_id bigint, head_id bigint, head_hash bytea)` · auditor, sync_ops · C12.14, C12.17
-- `core.chain_head()` → `(seal_id bigint, hash bytea)` · accountant, finance_manager, auditor, sysadmin · C12.12
+- `core.chain_head()` → `(seal_id bigint, hash bytea)` · accountant, finance_manager, auditor · C12.12
 - `core.trial_balance(date_from date, date_to date, with_drafts boolean DEFAULT false, upto_seal bigint DEFAULT NULL)` → `rows (account_no text, label text, opening numeric, debit numeric, credit numeric, closing numeric)` · accountant, finance_manager, auditor · C13.11, C13.7, C13.6
 - `core.account_balance(account_no text, date_from date, date_to date, upto_seal bigint DEFAULT NULL)` → `rows (opening numeric, debit numeric, credit numeric, closing numeric)` · accountant, finance_manager, auditor · C13.12
 - `core.party_balance(party_id uuid, as_of date, upto_seal bigint DEFAULT NULL)` → `rows (account_no text, balance numeric)` · accountant, finance_manager, auditor · C13.13
@@ -87,7 +92,7 @@ Read only for plugins (C16.2). `?` = may be null; `→` = foreign key.
 - `core.entry`: id bigint, fiscal_year_id int → fiscal_year, journal_code text → journal, number int, ref? text, entry_date date, label text, piece_ref text, document_id? uuid → document, reverses_entry_id? bigint → entry, draft_id uuid → draft_entry, template_code? text, template_version? int, meta jsonb, created_by uuid → app_user, validated_by uuid → app_user, validated_at timestamptz
 - `core.entry_line`: id bigint, entry_id bigint → entry, line_no smallint, account_no text → account, party_id? uuid → party, label? text, tax_code? text → tva_code, debit numeric(14,2), credit numeric(14,2)
 - `core.entry_seal`: id bigint, entry_id bigint → entry, hash bytea, sealed_at timestamptz
-- `core.export_log`: id bigint, at timestamptz, user_id uuid → app_user, role core.app_role, kind core.export_kind, params jsonb, period_from? date, period_to? date, upto_seal_id? bigint → entry_seal, copy_no int
+- `core.export_log`: id bigint, at timestamptz, user_id uuid → app_user, role core.app_role, kind core.export_kind, params jsonb, period_from? date, period_to? date, upto_seal_id bigint, copy_no int
 - `core.export_role`: kind core.export_kind, role core.app_role
 - `core.plugin`: code text, db_role name, meta_key text, reaction_order? smallint
 - `core.draft_check`: code text, plugin text → plugin, fn regprocedure

@@ -9,9 +9,9 @@ SQL: `core_audit`, `core_integrity`
 - C11.1: One `core.audit_log` row per sensitive action: time, user, role, session, IP, action, object, before, after, reason.
 - C11.2: Audited actions: sign-in events (C1.43); user and session changes; account, party, journal, company, rate, template, TVA setting, bank rule, checklist changes; draft create, edit, submit, withdraw, reject, discard; validate; reversal request; fiscal year open and close; period close and reopen; plugin actions (matching, statement import and void, TVA preparation, inbox dismiss); exports; refusals.
 - C11.3: Only `core.audit(category, action, object_type, object_id, before, after, reason)` inserts audit rows.
-- C11.4: The generic trigger `core.audit_row()` on referential, rule, user, fiscal year, period and draft tables calls `core.audit` with `to_jsonb(OLD)` and `to_jsonb(NEW)` minus every `*_hash` column.
+- C11.4: The generic trigger `core.audit_row()` on referential, rule, user, fiscal year, period tables and on `core.draft_entry` calls `core.audit` with `to_jsonb(OLD)` and `to_jsonb(NEW)` minus every `*_hash` column. Draft lines are recorded in `core.draft_json` (header and lines) inside the audit rows of draft creation, regeneration and submit.
 - C11.5: One action writes one row: a function that writes its own audit row sets `sync.audited = on` for the transaction before touching the draft, and `core.audit_row()` skips while it is set.
-- C11.6: Password and token hashes never appear in `before` or `after`.
+- C11.6: Password and token hashes never appear in `before` or `after`: every key ending in `_hash` is removed at any depth, by `core.strip_hash`.
 - C11.7: `user_id` is null only for a failed sign-in on an unknown email; `user_email` then holds the email typed.
 - C11.8: `ip` = the first `X-Forwarded-For` address, set by Caddy (P1.6).
 - C11.9: `reason` holds the user's reason, or the error code and message for a refusal.
@@ -41,7 +41,7 @@ SQL: `core_audit`, `core_integrity`
 - C12.12: Chain head = last seal id and its hash; `core.chain_head()` returns `(seal_id, hash)`.
 - C12.13: The chain head is printed on every export stamp (C15) and in every backup manifest (P5).
 - C12.14: `core.verify_integrity()` returns `(chain, ok, first_bad_id, head_id, head_hash)` per chain.
-- C12.15: The auditor runs the check on demand; the sysadmin sees only ok/broken and the time, through `core.v_chain_status`.
+- C12.15: The auditor runs the check on demand; the sysadmin sees only ok/broken and the time, through `core.v_chain_status`, which reads the last nightly check in `ops.job_run`; it is created by the `ops` migration, like `core.v_security_log` (C2.8). The sysadmin has no grant on `core.chain_head()`.
 - C12.16: The nightly integrity job stores both chain heads in `ops.job_run.detail`; the next run checks each previous head's id still holds the same hash, and fails if not.
 - C12.17: `core.verify_integrity()`: caller `auditor`, `sync_ops`. `core.chain_head()`: caller `auditor` and every export caller.
 
@@ -52,6 +52,8 @@ SQL: `core_audit`, `core_integrity`
 - [C11-3] the Auditor sees all rows; the Accountant sees none; the Sysadmin sees only `security` and `admin`.
 - [C11-4] a refused sensitive call → one `refusal` row, no other change.
 - [C11-5] an `X-Forwarded-For` sent by the client is not the recorded IP.
+- [C11-6] `core.audit` called with a `*_hash` key inside a nested object or array → no such key in the stored row.
+- [C11-7] a plugin owner role calls `core.refusal` → the error body returns and one `refusal` row is written (no permission error).
 - [C12-1] fresh database → check passes.
 - [C12-2] a superuser changes one amount → the check names that entry.
 - [C12-3] a superuser changes one audit row → the check names that row.
@@ -60,3 +62,5 @@ SQL: `core_audit`, `core_integrity`
 - [C12-6] a chain rewritten from an earlier head → the nightly check fails against the stored head.
 - [C12-7] the first seal and the first audit row have a non-null hash.
 - [C12-8] a superuser deletes the last entry and its seal → the in-database check passes; the comparison with a previously stored head fails.
+- [C12-9] the Sysadmin calls `core.chain_head()` → permission denied; the Auditor, Accountant and Finance manager get the head.
+- [C12-10] inside a validating transaction, once `core.draft_approve` has returned and before COMMIT, the entry's seal exists (seal first, then audit).

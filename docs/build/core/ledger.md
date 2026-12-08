@@ -22,7 +22,7 @@ SQL: `core_ledger`
 - C8.14: Check 10: every plugin draft check in mode `approve`, stopping on the first `block` (`SYNC-ECR-15`); then plugin walls at insert (C16).
 - C8.15: `core.draft_approve` step 1: lock the draft row `FOR UPDATE` and its period row `FOR SHARE`.
 - C8.16: Step 2: run checks C8.5–C8.14.
-- C8.17: Step 3: `UPDATE core.journal_counter SET last_number = last_number + 1 … RETURNING last_number` for (fiscal year, journal).
+- C8.17: Step 3: for (fiscal year, journal), `INSERT INTO core.journal_counter … last_number = 1 ON CONFLICT DO UPDATE SET last_number = last_number + 1 … RETURNING last_number`.
 - C8.18: Step 4: insert `core.entry` with `validated_at = clock_timestamp()`, then its lines copied from the draft in line order.
 - C8.19: Step 5: `SET CONSTRAINTS ALL IMMEDIATE`, so `a_balance`, plugin reactions `m_*` and `z_seal` run before the function returns.
 - C8.20: Step 6: set `sync.audited`, set the draft to `posted` with `posted_entry_id`.
@@ -33,7 +33,7 @@ SQL: `core_ledger`
 - C8.25: The UI "Validate selected" calls `core.draft_approve` once per draft; own, stale and blocked drafts are skipped and reported.
 - C8.26: `core.draft_approve(id, version)`: caller `finance_manager`; returns the entry id.
 - C8.27: `core.draft_reject(id, version, reason)`: caller `finance_manager`.
-- C8.28: Ledger trigger `BEFORE INSERT ON core.entry`: date ≤ today, period open, fiscal year open (`SYNC-ECR-08`, `SYNC-ECR-06`, `SYNC-ECR-07`).
+- C8.28: Ledger trigger `BEFORE INSERT ON core.entry`: date ≤ today, period open, fiscal year open, and the entry's fiscal year is the one of its date (`SYNC-ECR-08`, `SYNC-ECR-06`, `SYNC-ECR-07`).
 - C8.29: Ledger trigger `BEFORE INSERT ON core.entry_line`: account postable; party present when `needs_party`.
 - C8.30: Deferred constraint trigger `a_balance` (`AFTER INSERT ON core.entry DEFERRABLE INITIALLY DEFERRED`): ≥ 2 lines, debit = credit, bank or cash journal touches its account.
 
@@ -46,7 +46,7 @@ SQL: `core_ledger`
 - C9.5: The original entry never changes.
 - C9.6: "Reversed" is never stored: an entry is reversed when a `core.entry` row has `reverses_entry_id` = its id.
 - C9.7: `core.entry.reverses_entry_id` is unique: at most one reversal per entry.
-- C9.8: Refused: target already reversed or with a reversal in a live draft (`SYNC-ECR-11`).
+- C9.8: Refused: target already reversed or with a reversal in a live draft (`SYNC-ECR-11`). Two requests at the same moment: a unique index on live reversal drafts (`draft`, `submitted`, `rejected`) lets one create its draft; the other gets `SYNC-ECR-11`.
 - C9.9: Refused: target is a reversal or an opening entry (`SYNC-ECR-12`).
 - C9.10: Refused: a line of the target is in an active invoice match or bank match group (`SYNC-INV-10`, naming the match).
 - C9.11: Refused: target is a `sale` or `sale_credit` invoice entry (`SYNC-INV-04`).
@@ -113,6 +113,7 @@ Code · HTTP · message.
 - [C9-6] reversing an opening entry → refused.
 - [C9-7] reversing an entry from a closed month → a draft dated today, which validates.
 - [C9-8] reversing an entry with TVA lines in a locked TVA period → validates (dated today); its lines are items of the current return.
+- [C9-9] two accountants reverse one entry at the same moment, before either commits → one draft is created; the other gets `SYNC-ECR-11`.
 - [C10-1] an entry dated in a closed month → refused, even from the engine.
 - [C10-2] close with a pending draft → refused; the message lists the drafts.
 - [C10-3] reopen without a reason → refused; reopening March while April is closed → refused.

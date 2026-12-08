@@ -21,13 +21,16 @@ CREATE TABLE core.export_log (
   params        jsonb NOT NULL CHECK (jsonb_typeof(params) = 'object'),
   period_from   date,
   period_to     date,
-  upto_seal_id  bigint REFERENCES core.entry_seal,
+  upto_seal_id  bigint NOT NULL CHECK (upto_seal_id >= 0),
   head_hash     bytea CHECK (length(head_hash) = 32),
   copy_no       int NOT NULL DEFAULT 1 CHECK (copy_no >= 1),
   CHECK (period_from IS NULL OR period_to IS NULL OR period_from <= period_to)
 );
 
 CREATE INDEX export_log_user_idx ON core.export_log (user_id);
+
+-- C15.8
+CREATE UNIQUE INDEX export_log_invoice_copy_key ON core.export_log ((params ->> 'invoice_id'), copy_no) WHERE kind = 'invoice';
 
 CREATE TABLE core.export_role (
   kind  core.export_kind NOT NULL,
@@ -57,6 +60,8 @@ CREATE POLICY finance_manager_select ON core.export_log FOR SELECT TO finance_ma
 CREATE POLICY sysadmin_select ON core.export_log FOR SELECT TO sysadmin
   USING (user_id = (nullif(current_setting('request.jwt.claims', true), '')::json ->> 'sub')::uuid);
 
+-- P3.7
+CREATE POLICY sync_owner_insert ON core.export_role FOR INSERT TO sync_owner WITH CHECK (true);
 CREATE POLICY sync_engine_select     ON core.export_role FOR SELECT TO sync_engine USING (true);
 CREATE POLICY accountant_select      ON core.export_role FOR SELECT TO accountant USING (true);
 CREATE POLICY finance_manager_select ON core.export_role FOR SELECT TO finance_manager USING (true);
@@ -224,6 +229,10 @@ BEGIN
       SELECT y.* INTO v_y FROM core.fiscal_year y WHERE v_to BETWEEN y.starts_on AND y.ends_on;
       v_from := coalesce(v_from, v_y.starts_on);
     END IF;
+    IF export_log.kind NOT IN ('invoice', 'party_data', 'audit_extract', 'security_log')
+       AND (v_from IS NULL OR v_to IS NULL) THEN
+      RAISE EXCEPTION USING ERRCODE = 'PT422', MESSAGE = 'One fiscal year at a time', HINT = 'SYNC-REP-01';
+    END IF;
     IF export_log.kind NOT IN ('party_data', 'audit_extract', 'security_log')
        AND (v_from IS NOT NULL OR v_to IS NOT NULL) THEN
       SELECT y.* INTO v_y FROM core.fiscal_year y WHERE coalesce(v_from, v_to) BETWEEN y.starts_on AND y.ends_on;
@@ -234,11 +243,15 @@ BEGIN
     -- C15.8
     -- Advisory lock (1, 3) serialises copy numbers; it is taken before the audit lock.
     IF export_log.kind = 'invoice' THEN
+      IF nullif(p ->> 'invoice_id', '') IS NULL THEN
+        RAISE EXCEPTION USING ERRCODE = 'PT422', MESSAGE = 'Name the invoice to export', HINT = 'SYNC-EXP-04';
+      END IF;
       PERFORM pg_advisory_xact_lock(1, 3);
       SELECT count(*) + 1 INTO v_copy FROM core.export_log x
        WHERE x.kind = 'invoice' AND x.params ->> 'invoice_id' = p ->> 'invoice_id';
     END IF;
     SELECT s.id, s.hash INTO v_seal, v_hash FROM core.entry_seal s ORDER BY s.id DESC LIMIT 1;
+    v_seal := coalesce(v_seal, 0);
     INSERT INTO core.export_log (user_id, role, kind, params, period_from, period_to, upto_seal_id, head_hash, copy_no)
     VALUES (v_m.user_id, v_m.role, export_log.kind, p, v_from, v_to, v_seal, v_hash, v_copy)
     RETURNING * INTO v_row;

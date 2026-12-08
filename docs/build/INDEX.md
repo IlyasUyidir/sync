@@ -17,7 +17,7 @@ The id says where: `C8.4` is rule 4 of section C8, in the file that lists C8 bel
 
 ## To review
 
-`REVIEW.md` holds the questions. `python3 scripts/docs.py pack ledger --review` prints them with the rules and the SQL.
+`REVIEW-PLAN.md` cuts the project into parts, each with one sentence saying what to verify. `python3 scripts/docs.py review` lists them; `python3 scripts/docs.py review ledger | pbcopy` copies one, ready to paste. `REVIEW.md` holds the questions every part starts with.
 
 ## To change
 

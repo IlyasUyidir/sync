@@ -43,6 +43,7 @@ CREATE TABLE core.entry (
 CREATE TABLE core.entry_line (
   id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   entry_id    bigint NOT NULL REFERENCES core.entry,
+  -- C7.7
   line_no     smallint NOT NULL CHECK (line_no BETWEEN 1 AND 500),
   account_no  text NOT NULL REFERENCES core.account,
   party_id    uuid REFERENCES core.party,
@@ -74,6 +75,10 @@ CREATE INDEX entry_year_date_idx ON core.entry (fiscal_year_id, entry_date);
 ALTER TABLE core.draft_entry
   ADD FOREIGN KEY (reverses_entry_id) REFERENCES core.entry,
   ADD FOREIGN KEY (posted_entry_id) REFERENCES core.entry;
+
+-- C9.8
+CREATE UNIQUE INDEX draft_entry_live_reversal ON core.draft_entry (reverses_entry_id)
+  WHERE reverses_entry_id IS NOT NULL AND status IN ('draft', 'submitted', 'rejected');
 
 -- ---------------------------------------------------------------- grants
 
@@ -159,7 +164,7 @@ BEGIN
       HINT = 'SYNC-ECR-06';
   END IF;
   IF NEW.fiscal_year_id <> y.id THEN
-    RAISE EXCEPTION 'entry dated % belongs to fiscal year %, not %', NEW.entry_date, y.id, NEW.fiscal_year_id;
+    RAISE EXCEPTION USING ERRCODE = 'PT409', MESSAGE = 'No open fiscal year for this date', HINT = 'SYNC-ECR-07';
   END IF;
   RETURN NEW;
 END
@@ -396,6 +401,7 @@ DECLARE
   v_st   text;
   v_msg  text;
   v_hint text;
+  v_cn   text;
 BEGIN
   BEGIN
     v_me := core.me_as('accountant');
@@ -433,7 +439,12 @@ BEGIN
     PERFORM set_config('sync.audited', coalesce(v_aud, ''), true);
     RETURN to_json(v_id);
   EXCEPTION WHEN others THEN
-    GET STACKED DIAGNOSTICS v_st = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_hint = PG_EXCEPTION_HINT;
+    GET STACKED DIAGNOSTICS v_st = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_hint = PG_EXCEPTION_HINT,
+                            v_cn = CONSTRAINT_NAME;
+    -- C9.8
+    IF v_st = '23505' AND v_cn = 'draft_entry_live_reversal' THEN
+      v_st := 'PT409'; v_msg := 'Already reversed, or a reversal is pending'; v_hint := 'SYNC-ECR-11';
+    END IF;
     IF v_st LIKE 'PT4%' THEN
       RETURN core.refusal('entry_reverse', 'entry', entry_reverse.entry_id::text, v_st, v_msg, v_hint);
     END IF;

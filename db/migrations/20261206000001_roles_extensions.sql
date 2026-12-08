@@ -71,15 +71,21 @@ ALTER DEFAULT PRIVILEGES FOR ROLE sync_close  REVOKE EXECUTE ON FUNCTIONS FROM P
 ALTER DEFAULT PRIVILEGES FOR ROLE sync_home   REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE sync_cmd    REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 
+-- R.2
 -- Nobody but the superuser creates objects in public.
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 
+-- R.29
 -- Extensions live in schema ext, outside the API schemas; callers qualify them (ext.crypt, ext.hmac).
 CREATE SCHEMA ext;
 CREATE EXTENSION pgcrypto  SCHEMA ext;
 CREATE EXTENSION btree_gist SCHEMA ext;
 CREATE EXTENSION pg_trgm   SCHEMA ext;
 GRANT USAGE ON SCHEMA ext TO
+  sync_owner, sync_engine,
+  sync_inbox, sync_inv, sync_bank, sync_tva, sync_rep, sync_close, sync_home, sync_cmd;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA ext FROM PUBLIC;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ext TO
   sync_owner, sync_engine,
   sync_inbox, sync_inv, sync_bank, sync_tva, sync_rep, sync_close, sync_home, sync_cmd;
 

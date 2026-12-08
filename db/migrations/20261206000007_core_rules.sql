@@ -79,6 +79,8 @@ ALTER TABLE core.template        ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECU
 ALTER TABLE core.template_line   ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 
 -- R.32
+-- P3.7
+CREATE POLICY sync_owner_insert ON core.tva_code FOR INSERT TO sync_owner WITH CHECK (true);
 CREATE POLICY sync_engine_select     ON core.tva_code FOR SELECT TO sync_engine USING (true);
 CREATE POLICY accountant_select      ON core.tva_code FOR SELECT TO accountant USING (true);
 CREATE POLICY finance_manager_select ON core.tva_code FOR SELECT TO finance_manager USING (true);
@@ -86,12 +88,16 @@ CREATE POLICY auditor_select         ON core.tva_code FOR SELECT TO auditor USIN
 CREATE POLICY finance_manager_insert ON core.tva_code FOR INSERT TO finance_manager WITH CHECK (true);
 CREATE POLICY finance_manager_update ON core.tva_code FOR UPDATE TO finance_manager USING (true) WITH CHECK (true);
 
+-- P3.7
+CREATE POLICY sync_owner_insert ON core.tva_rate FOR INSERT TO sync_owner WITH CHECK (true);
 CREATE POLICY sync_engine_select     ON core.tva_rate FOR SELECT TO sync_engine USING (true);
 CREATE POLICY sync_engine_insert     ON core.tva_rate FOR INSERT TO sync_engine WITH CHECK (true);
 CREATE POLICY accountant_select      ON core.tva_rate FOR SELECT TO accountant USING (true);
 CREATE POLICY finance_manager_select ON core.tva_rate FOR SELECT TO finance_manager USING (true);
 CREATE POLICY auditor_select         ON core.tva_rate FOR SELECT TO auditor USING (true);
 
+-- P3.7
+CREATE POLICY sync_owner_insert ON core.template FOR INSERT TO sync_owner WITH CHECK (true);
 CREATE POLICY sync_engine_select     ON core.template FOR SELECT TO sync_engine USING (true);
 CREATE POLICY sync_engine_insert     ON core.template FOR INSERT TO sync_engine WITH CHECK (true);
 CREATE POLICY sync_engine_update     ON core.template FOR UPDATE TO sync_engine USING (true) WITH CHECK (true);
@@ -99,6 +105,8 @@ CREATE POLICY accountant_select      ON core.template FOR SELECT TO accountant U
 CREATE POLICY finance_manager_select ON core.template FOR SELECT TO finance_manager USING (true);
 CREATE POLICY auditor_select         ON core.template FOR SELECT TO auditor USING (true);
 
+-- P3.7
+CREATE POLICY sync_owner_insert ON core.template_line FOR INSERT TO sync_owner WITH CHECK (true);
 CREATE POLICY sync_engine_select     ON core.template_line FOR SELECT TO sync_engine USING (true);
 CREATE POLICY sync_engine_insert     ON core.template_line FOR INSERT TO sync_engine WITH CHECK (true);
 CREATE POLICY accountant_select      ON core.template_line FOR SELECT TO accountant USING (true);
@@ -135,6 +143,8 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'PT422',
       MESSAGE = 'Only taxable codes have a rate above 0', HINT = 'SYNC-RULE-06';
   END IF;
+  -- Waits for a close that is running on a month from this date on.
+  PERFORM 1 FROM core.period p WHERE p.ends_on >= NEW.valid_from AND p.status = 'open' FOR SHARE;
   IF NEW.valid_from <= (SELECT max(p.ends_on) FROM core.period p WHERE p.status = 'closed') THEN
     RAISE EXCEPTION USING ERRCODE = 'PT409',
       MESSAGE = 'A new rate can''t start inside a closed month', HINT = 'SYNC-RULE-03';
@@ -162,6 +172,7 @@ DECLARE
 BEGIN
   BEGIN
     PERFORM core.me_as('finance_manager');
+    PERFORM pg_advisory_xact_lock(hashtext('tva_rate:' || tva_rate_add.code));
     IF EXISTS (SELECT 1 FROM core.tva_rate r
                 WHERE r.code = tva_rate_add.code AND r.valid_from = tva_rate_add.valid_from) THEN
       RAISE EXCEPTION USING ERRCODE = 'PT409', MESSAGE = 'Already exists', HINT = 'SYNC-REF-02';
@@ -195,6 +206,7 @@ DECLARE
   v_old     core.template;
   v_version int;
   v_jacc    text;
+  v_bad     text;
   v_l       core.template_line;
   v_k       record;
   v_st      text;
@@ -206,7 +218,26 @@ BEGIN
     IF jsonb_typeof(template_publish.lines) IS DISTINCT FROM 'array' THEN
       RAISE EXCEPTION USING ERRCODE = 'invalid_parameter_value', MESSAGE = 'lines must be a JSON array';
     END IF;
+    PERFORM pg_advisory_xact_lock(hashtext('template:' || template_publish.code));
     PERFORM 1 FROM core.template t WHERE t.code = template_publish.code FOR UPDATE;
+    -- C6.17
+    SELECT x.l ->> 'account_no' INTO v_bad
+      FROM jsonb_array_elements(template_publish.lines) x(l)
+     WHERE x.l ->> 'account_source' = 'fixed'
+       AND NOT EXISTS (SELECT 1 FROM core.account a WHERE a.number = x.l ->> 'account_no') LIMIT 1;
+    IF v_bad IS NOT NULL THEN
+      RAISE EXCEPTION USING ERRCODE = 'PT422',
+        MESSAGE = format('Account %s can''t take entries (inactive or has sub-accounts)', v_bad), HINT = 'SYNC-ECR-03';
+    END IF;
+    -- C6.16
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(template_publish.lines) x(l)
+                GROUP BY x.l ->> 'side', x.l ->> 'amount_kind' HAVING count(*) > 1)
+       OR (EXISTS (SELECT 1 FROM jsonb_array_elements(template_publish.lines) x(l) WHERE x.l ->> 'amount_kind' = 'amount')
+           AND EXISTS (SELECT 1 FROM jsonb_array_elements(template_publish.lines) x(l)
+                        WHERE x.l ->> 'amount_kind' IN ('ht', 'tva', 'ttc'))) THEN
+      RAISE EXCEPTION USING ERRCODE = 'PT422',
+        MESSAGE = 'A template has one line per side and amount, and doesn''t mix items and amount', HINT = 'SYNC-RULE-07';
+    END IF;
     SELECT t.* INTO v_old FROM core.template t WHERE t.code = template_publish.code AND t.active;
     SELECT coalesce(max(t.version), 0) + 1 INTO v_version FROM core.template t WHERE t.code = template_publish.code;
 

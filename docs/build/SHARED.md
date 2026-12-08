@@ -13,7 +13,7 @@ SQL: `roles_extensions`, `core_base`
 
 ## N Names
 
-- N.1: Database roles of users: `accountant`, `finance_manager`, `auditor`, `sysadmin`, and `system` (a non-login user).
+- N.1: Database roles of users: `accountant`, `finance_manager`, `auditor`, `sysadmin`, and `system` (a non-login user: a value of `core.app_role` and a row of `core.app_user`, not a PostgreSQL role).
 - N.2: Books readers = `accountant`, `finance_manager`, `auditor`.
 - N.3: Books = ledger, drafts, invoices, bank, TVA, reports.
 - N.4: Ledger tables = `core.entry`, `core.entry_line`, `core.entry_seal`.
@@ -54,11 +54,11 @@ SQL: `roles_extensions`, `core_base`
 - G5.1: Every rule is enforced in PostgreSQL; UI checks are comfort only.
 - G5.2: A call to the API made by hand gets the same refusals as the UI.
 - G5.3: Every app table has `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`. GUARD: `SECURITY DEFINER` functions run as the table owner, which bypasses policies that are not forced.
-- G5.4: Every `SECURITY DEFINER` function checks its caller itself with `core.me()`.
+- G5.4: Every `SECURITY DEFINER` function that can be called checks its caller itself with `core.me()`. Trigger functions are exempt: they cannot be called directly. So are `core.audit` and `core.refusal`: no user role holds EXECUTE on them, only the engine and the plugin owner roles, which call them from functions that already checked the caller.
 - G5.5: A catalog test checks every table in an app schema has row security enabled and forced.
-- G6.1: Every refusal has a code (`SYNC-ECR-01`) and one plain English sentence saying what to do (codes: `## Error codes` of the file that owns the prefix).
+- G6.1: Every refusal has a code (`SYNC-ECR-01`) and one plain English sentence saying what to do (codes: `## Error codes` of the file that owns the prefix). A call that names an id that does not exist raises `no_data_found` (HTTP 404) with a plain message and needs no code.
 - G6.2: The UI shows the sentence as is and the code in small text.
-- G6.3: Refusals are raised with `RAISE EXCEPTION USING ERRCODE = 'PT' || <HTTP status of the code>, MESSAGE = <sentence>, HINT = <code>`.
+- G6.3: Refusals are raised with `RAISE EXCEPTION USING ERRCODE = 'PT' || <HTTP status of the code>, MESSAGE = <sentence>, HINT = <code>`. A sensitive function (C11.13) returns the same body instead, and is declared `json`: its value is the JSON of what its rule says it returns.
 - G7.1: Accounts, parties, users, journals and templates are never deleted: they are deactivated or retired.
 - G7.2: A validated entry is corrected only by a reversal (C9).
 - G7.3: A discarded draft is kept, with status `discarded`.
@@ -101,7 +101,7 @@ SQL: `roles_extensions`, `core_base`
 - R.17: Users, sessions: `sysadmin`.
 - R.18: Technical logs, job status: `sysadmin`.
 - R.19: Database role `sync_owner`: no login; runs migrations; owns core and ops objects.
-- R.20: Database role `sync_engine`: no login; owns core write functions; INSERT and SELECT on ledger tables, `core.audit_log`, `core.export_log`, `core.document`; UPDATE on drafts, periods, fiscal years, counters, users, sessions.
+- R.20: Database role `sync_engine`: no login; owns core write functions; INSERT and SELECT on ledger tables, `core.audit_log`, `core.export_log`, `core.document`; UPDATE on drafts, periods, fiscal years, users, sessions; INSERT and UPDATE on counters.
 - R.21: Database roles `sync_inbox`, `sync_inv`, `sync_bank`, `sync_tva`, `sync_rep`, `sync_close`, `sync_home`, `sync_cmd`: no login; each owns its plugin schema; studs only (C16).
 - R.22: Database role `authenticator`: login; used by PostgREST; can switch to `anon`, `accountant`, `finance_manager`, `auditor`, `sysadmin`.
 - R.23: Database role `anon`: no login; may call only `core.login`, `core.refresh`, `core.logout`.
@@ -111,7 +111,7 @@ SQL: `roles_extensions`, `core_base`
 - R.27: `core.me()` returns the user id and role from the token, checked against the database.
 - R.28: The first migration runs `ALTER DEFAULT PRIVILEGES FOR ROLE <r> REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` for `sync_owner`, `sync_engine` and every plugin owner role.
 - R.29: After each schema's migration: `REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA <s> FROM PUBLIC`.
-- R.30: Each function is granted EXECUTE to exactly the roles its rule names as callers.
+- R.30: Each function is granted EXECUTE to exactly the roles its rule names as callers. A helper that reads no table may be granted to the callers of the function that runs it with their privileges.
 - R.31: A plugin-only function is granted to the named plugin roles only, never to a user role.
 - R.32: Row security on ledger, accounts, parties, journals, fiscal years, periods, rules, company: read by books readers; `sysadmin` none.
 - R.33: Row security on `core.draft_entry` and `core.draft_line`: `accountant` reads all and writes own drafts in `draft` or `rejected`; `finance_manager` and `auditor` read all; `sysadmin` none.
@@ -125,7 +125,7 @@ SQL: `roles_extensions`, `core_base`
 - R.41: `ops` views: read by `sysadmin` only.
 - R.42: Each row-security grant is one named policy per role and command, written in that table's migration.
 - R.43: Views that must respect row security are created `with (security_invoker = true)`.
-- R.44: Only `sync_engine` reads `password_hash`, `refresh_hash`, `prev_refresh_hash` and every other `*_hash` column of `core.app_user` and `core.session`.
+- R.44: Only `sync_engine` (and `sync_backup`, whose dump P5.3 must read every table) reads `password_hash`, `refresh_hash`, `prev_refresh_hash` and every other `*_hash` column of `core.app_user` and `core.session`.
 
 ## Error codes
 

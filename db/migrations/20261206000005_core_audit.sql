@@ -56,6 +56,24 @@ CREATE POLICY sysadmin_select    ON core.audit_log FOR SELECT TO sysadmin
 CREATE TRIGGER a_forbid_change BEFORE UPDATE OR DELETE ON core.audit_log FOR EACH ROW EXECUTE FUNCTION core.t_forbid_change();
 CREATE TRIGGER a_forbid_truncate BEFORE TRUNCATE ON core.audit_log FOR EACH STATEMENT EXECUTE FUNCTION core.t_forbid_change();
 
+-- C11.6
+-- Removes every key ending in `_hash` at any depth, in objects and inside arrays.
+CREATE FUNCTION core.strip_hash(j jsonb) RETURNS jsonb
+  LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE
+  SET search_path = core, pg_temp
+AS $$
+BEGIN
+  IF jsonb_typeof(j) = 'object' THEN
+    RETURN (SELECT coalesce(jsonb_object_agg(e.key, core.strip_hash(e.value)), '{}')
+              FROM jsonb_each(j) e WHERE e.key NOT LIKE '%\_hash');
+  ELSIF jsonb_typeof(j) = 'array' THEN
+    RETURN (SELECT coalesce(jsonb_agg(core.strip_hash(x.v) ORDER BY x.n), '[]')
+              FROM jsonb_array_elements(j) WITH ORDINALITY x(v, n));
+  END IF;
+  RETURN j;
+END
+$$;
+
 -- C11.4, C4.9, C3.2
 -- Arguments: audit category, key column. Skipped while `sync.audited` is on (C11.5); a no-op update writes nothing.
 CREATE FUNCTION core.audit_row() RETURNS trigger
@@ -71,12 +89,10 @@ BEGIN
     RETURN NULL;
   END IF;
   IF TG_OP <> 'INSERT' THEN
-    SELECT coalesce(jsonb_object_agg(e.key, e.value), '{}') INTO b
-      FROM jsonb_each(to_jsonb(OLD)) e WHERE e.key NOT LIKE '%\_hash';
+    b := core.strip_hash(to_jsonb(OLD));
   END IF;
   IF TG_OP <> 'DELETE' THEN
-    SELECT coalesce(jsonb_object_agg(e.key, e.value), '{}') INTO a
-      FROM jsonb_each(to_jsonb(NEW)) e WHERE e.key NOT LIKE '%\_hash';
+    a := core.strip_hash(to_jsonb(NEW));
   END IF;
   IF TG_OP = 'UPDATE' AND a = b THEN
     RETURN NULL;
@@ -135,14 +151,8 @@ BEGIN
   r.object_id   := audit.object_id;
   r.reason      := audit.reason;
   -- C11.6
-  r.before := CASE WHEN jsonb_typeof(audit.before) = 'object'
-                   THEN (SELECT coalesce(jsonb_object_agg(e.key, e.value), '{}')
-                           FROM jsonb_each(audit.before) e WHERE e.key NOT LIKE '%\_hash')
-                   ELSE audit.before END;
-  r.after  := CASE WHEN jsonb_typeof(audit.after) = 'object'
-                   THEN (SELECT coalesce(jsonb_object_agg(e.key, e.value), '{}')
-                           FROM jsonb_each(audit.after) e WHERE e.key NOT LIKE '%\_hash')
-                   ELSE audit.after END;
+  r.before := core.strip_hash(audit.before);
+  r.after  := core.strip_hash(audit.after);
   -- C12.3
   SELECT l.hash INTO r.prev_hash FROM core.audit_log l ORDER BY l.id DESC LIMIT 1;
   -- C12.1, C12.2 GUARD
@@ -175,6 +185,7 @@ $$;
 
 RESET ROLE;
 
+ALTER FUNCTION core.strip_hash(jsonb) OWNER TO sync_engine;
 ALTER FUNCTION core.audit_row() OWNER TO sync_engine;
 ALTER FUNCTION core.audit_canonical(core.audit_log) OWNER TO sync_engine;
 ALTER FUNCTION core.audit(text, text, text, text, jsonb, jsonb, text, uuid, text, uuid) OWNER TO sync_engine;

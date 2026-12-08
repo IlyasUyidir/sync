@@ -1,6 +1,6 @@
 # Read models and export log
 
-Touches: `features/exports.md`
+Touches: `features/exports.md`, `features/reports.md`
 
 SQL: `core_read_models`, `core_views` (to write)
 
@@ -17,7 +17,7 @@ SQL: `core_read_models`, `core_views` (to write)
 - C13.9: Official figures use validated entries only; "Preview with drafts" exists, is always labelled and is never exported.
 - C13.10: Trial balance for a fiscal year of 50 000 lines returns in under 1 second on the M1 laptop.
 - C13.11: `core.trial_balance(date_from, date_to, with_drafts, upto_seal)`: caller books readers.
-- C13.12: `core.account_balance(account_no, date_from, date_to, upto_seal)`: caller books readers.
+- C13.12: `core.account_balance(account_no, date_from, date_to, upto_seal)`: caller books readers; it rolls the account up with its sub-accounts by number prefix.
 - C13.13: `core.party_balance(party_id, as_of, upto_seal)`: caller books readers; one row per collective account.
 - C13.14: Indexes: `core.entry_line (account_no)`, `(party_id)`, `(entry_id)`; `core.entry (entry_date)`, `(journal_code)`, `(fiscal_year_id, entry_date)`.
 
@@ -25,9 +25,9 @@ SQL: `core_read_models`, `core_views` (to write)
 
 - C15.1: Before any file leaves, the browser calls `core.export_log(kind, params jsonb)`.
 - C15.2: `core.export_log` checks the role against `core.export_role (kind, role)` (`SYNC-EXP-01`).
-- C15.3: `core.export_log` checks the parameters: period inside a known fiscal year, layout exists, no drafts (`SYNC-EXP-02`).
+- C15.3: `core.export_log` checks the parameters: a period (both dates, or a year, or an `as_of`) inside one known fiscal year (`SYNC-REP-01`; not asked of `invoice`, `party_data`, `audit_extract`, `security_log`), layout exists (checked by the rep plugin once built), no drafts (`SYNC-EXP-02`); an `invoice` export names its `invoice_id` (`SYNC-EXP-04`).
 - C15.4: `core.export_log` writes one `export` audit row and one `core.export_log` row, and returns the stamp.
-- C15.5: Stamp: export id, generated at (real time), user name and role, kind, period, `upto_seal` (last seal id now) and its hash, chain head.
+- C15.5: Stamp: export id, generated at (real time), user name and role, kind, period, `upto_seal` (last seal id now, 0 when no entry is sealed yet) and its hash, chain head.
 - C15.6: The file is built only from data read with the stamp's `upto_seal` (C13.8).
 - C15.7: The audit row stays even if no file is saved.
 - C15.8: `core.export_log.copy_no`: 1 for the first export of an invoice, 2+ after; 2+ prints "Copy".
@@ -42,6 +42,7 @@ Code · HTTP · message.
 - SYNC-EXP-01 · 403 · Your role can't export this
 - SYNC-EXP-02 · 422 · Exports use official figures only (no drafts)
 - SYNC-EXP-03 · 422 · Too many lines for PDF; use Excel or CSV
+- SYNC-EXP-04 · 422 · Name the invoice to export
 
 ## Tests
 
@@ -51,3 +52,6 @@ Code · HTTP · message.
 - [C15-1] each export kind is refused for every role outside its row of the export matrix (F11.11–F11.22).
 - [C15-2] the stamp's chain head equals the integrity check's head at that moment.
 - [C15-3] one export call writes exactly one audit row with its parameters, whether or not a file is built.
+- [C15-4] `trial_balance` with no dates, or only one date, → refused (`SYNC-REP-01`); an `invoice` export without `invoice_id` → refused (`SYNC-EXP-04`).
+- [C15-5] the same invoice exported twice → copy 1, then 2; even when two sessions work on old snapshots, no two rows share a copy number.
+- [C15-6] an export made before any entry is sealed stamps `upto_seal` 0; regenerating it after later validations shows no entries.

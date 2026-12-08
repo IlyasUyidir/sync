@@ -186,18 +186,27 @@ $$;
 CREATE TRIGGER d_version BEFORE UPDATE ON core.draft_entry FOR EACH ROW EXECUTE FUNCTION core.t_draft_version();
 
 -- One bump per statement and draft, whoever edits the lines.
+-- C7.3
 CREATE FUNCTION core.t_draft_lines_version() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = core, pg_temp
 AS $$
+DECLARE
+  v_ids uuid[];
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    UPDATE core.draft_entry d SET version = d.version + 1 WHERE d.id IN (SELECT draft_id FROM new_rows);
+    v_ids := ARRAY(SELECT draft_id FROM new_rows);
   ELSIF TG_OP = 'DELETE' THEN
-    UPDATE core.draft_entry d SET version = d.version + 1 WHERE d.id IN (SELECT draft_id FROM old_rows);
+    v_ids := ARRAY(SELECT draft_id FROM old_rows);
   ELSE
-    UPDATE core.draft_entry d SET version = d.version + 1
-     WHERE d.id IN (SELECT draft_id FROM new_rows UNION SELECT draft_id FROM old_rows);
+    v_ids := ARRAY(SELECT draft_id FROM new_rows UNION SELECT draft_id FROM old_rows);
+  END IF;
+  UPDATE core.draft_entry d SET version = d.version + 1
+   WHERE d.id = ANY (v_ids) AND d.status IN ('draft', 'rejected');
+  -- A statement that waited for a concurrent submit finds the draft submitted: it fails and rolls back.
+  IF EXISTS (SELECT 1 FROM core.draft_entry d WHERE d.id = ANY (v_ids) AND d.status NOT IN ('draft', 'rejected')) THEN
+    RAISE EXCEPTION USING ERRCODE = 'PT409',
+      MESSAGE = 'Wrong state for this action (e.g. already validated)', HINT = 'SYNC-ECR-10';
   END IF;
   RETURN NULL;
 END
@@ -560,7 +569,8 @@ BEGIN
   UPDATE core.draft_entry x SET status = 'submitted', submitted_at = clock_timestamp() WHERE x.id = v_d.id;
   PERFORM core.audit('draft', 'draft_submit', 'draft_entry', v_d.id::text,
                      jsonb_build_object('status', v_d.status, 'version', v_d.version),
-                     jsonb_build_object('status', 'submitted', 'version', v_d.version, 'warnings', v_warn), NULL);
+                     jsonb_build_object('status', 'submitted', 'version', v_d.version, 'warnings', v_warn,
+                                        'draft', core.draft_json(v_d.id)), NULL);
   PERFORM set_config('sync.audited', coalesce(v_aud, ''), true);
   RETURN v_warn::json;
 END

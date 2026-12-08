@@ -12,7 +12,7 @@ SQL: `core_auth`, `core_users`
 - C1.4: Unknown email and wrong password return the same code and message: `SYNC-AUTH-01`.
 - C1.5: Failure counters live in `core.login_guard`: one row per (lower(email), IP) and one per email with IP `0.0.0.0`; each failure counts in both.
 - C1.6: Lock when the (email, IP) row reaches 5 failures within 15 minutes, or the email row reaches 20 failures within 15 minutes.
-- C1.7: A lock locks the email for 15 minutes from the last counted failure; refusal `SYNC-AUTH-02`, whose message gives the end time.
+- C1.7: A lock locks the email for 15 minutes from the last counted failure; refusal `SYNC-AUTH-02`, whose message gives the end time. A lock set by the (email, IP) row holds for that IP; one set by the email row holds for every IP.
 - C1.8: Attempts during a lock are refused and change no counter.
 - C1.9: Locks are decided from `core.login_guard` only, never by counting `core.audit_log` rows.
 - C1.10: Only `core.login` writes `core.login_guard`.
@@ -24,14 +24,14 @@ SQL: `core_auth`, `core_users`
 - C1.16: The access token is signed in SQL by `core.jwt_sign(claims)` with pgcrypto `hmac`.
 - C1.17: Refresh token: 32 random bytes in cookie `__Host-sync_rt`, `HttpOnly; Secure; SameSite=Strict; Path=/`; only its SHA-256 is stored, in `core.session.refresh_hash`.
 - C1.18: The cookie is set with `set_config('response.headers', '[{"Set-Cookie": "__Host-sync_rt=…; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=…"}]', true)` and read with `current_setting('request.cookies', true)::json ->> '__Host-sync_rt'`.
-- C1.19: The JWT secret is the single row of `core.jwt_key (id = 1, secret)`, readable only by `sync_engine`, row security forced, written by `migrate` from the Docker secret file; PostgREST reads the same file. GUARD: never a database setting, because any role can read a setting with `current_setting()` and sign itself a token.
+- C1.19: The JWT secret is the single row of `core.jwt_key (id = 1, secret)`, readable only by `sync_engine`, row security forced, written by `migrate` from the Docker secret file, as `sync_owner`, which has an INSERT policy and no SELECT policy on it; PostgREST reads the same file. GUARD: never a database setting, because any role can read a setting with `current_setting()` and sign itself a token.
 - C1.20: Active session = `revoked_at is null and expires_at > now() and last_refresh_at > now() - interval '30 minutes'`.
 - C1.21: `core.session.expires_at` = `created_at` + 10 hours.
 - C1.22: `core.refresh` requires request header `Sync-Client: web` (read from `request.headers`); without it → refused (`SYNC-AUTH-04`).
 - C1.23: `core.refresh` reads the cookie and succeeds only while the session is active.
 - C1.24: `core.refresh` loads the session row `FOR UPDATE`.
 - C1.25: On success `core.refresh` rotates the refresh token: the old hash moves to `prev_refresh_hash`, `rotated_at` = now, new hash in `refresh_hash`, new cookie set, `last_refresh_at` = now, new access token returned.
-- C1.26: Grace: a token equal to `prev_refresh_hash` within 10 seconds of `rotated_at` gets a new access token for the same session, with no rotation and no cookie.
+- C1.26: Grace: a token equal to `prev_refresh_hash` within 10 seconds of `rotated_at` gets a new access token for the same session, with no rotation and no cookie. A token within the grace of a session that is no longer active gets the refusal and no `refresh_reuse` row.
 - C1.27: A token equal to `prev_refresh_hash` after the grace revokes the whole session (`refresh_reuse`) and returns 401 (`SYNC-AUTH-04`).
 - C1.28: Any other refresh refusal (expired, idle, unknown) returns 401 (`SYNC-AUTH-04`).
 - C1.29: `core.check_request()` runs before every request (PostgREST pre-request).
@@ -40,15 +40,15 @@ SQL: `core_auth`, `core_users`
 - C1.32: `core.check_request` step 3: session `must_change_password` → allow only `change_password` and `logout`; else `SYNC-AUTH-05`.
 - C1.33: `core.check_request` step 4: set `application_name` to `u:<user id>` for the transaction.
 - C1.34: Revocation reason `logout`: `core.logout` revokes the current session.
-- C1.35: Revocation reason `password_change`: a password change revokes the user's other sessions.
+- C1.35: Revocation reason `password_change`: a password change revokes the user's other sessions. This and C1.36 to C1.38 hold against a sign-in that is running at the same time: `core.login` re-reads the user under lock before it creates the session, and refuses with `SYNC-AUTH-01` when the password, role or active state changed.
 - C1.36: Revocation reason `password_reset`: a reset by the sysadmin revokes all the user's sessions.
 - C1.37: Revocation reason `role_change`: a role change revokes all the user's sessions.
 - C1.38: Revocation reason `deactivated`: a deactivation revokes all the user's sessions.
-- C1.39: Revocation reason `admin`: the sysadmin revokes one session.
+- C1.39: Revocation reason `admin`: the sysadmin revokes one session that is not yet revoked, idle or expired ones included.
 - C1.40: Revocation reasons `refresh_reuse` (C1.27) and `superseded` (C1.13).
 - C1.41: A new user, or a user whose password the sysadmin reset, has `must_change_password = true`; the session copies the flag.
 - C1.42: `core.change_password(old, new)` requires the old password; the new one must differ from the old one.
-- C1.43: Audited in category `security`: sign-in success, sign-in failure, lock, logout, password change, session revoked, refresh reuse.
+- C1.43: Audited in category `security`: sign-in success, sign-in failure, lock, logout, password change, session revoked, refresh reuse. Revocations that come with another change (password change and reset, role change, deactivation, a new sign-in in the same browser) are recorded in the audit row of that change, with their reason and count.
 - C1.44: Routine refreshes are not audited; `core.session.last_refresh_at` records them.
 - C1.45: `core.login(email, password)`: caller `anon`; returns `{access_token, expires_in, user}` or 401.
 - C1.46: `core.refresh()`: caller `anon` (cookie); returns `{access_token, expires_in}` or 401.
@@ -65,10 +65,10 @@ SQL: `core_auth`, `core_users`
 - C2.5: At least one active sysadmin always exists (`SYNC-USR-02`).
 - C2.6: The `system` user cannot sign in (`password_hash = '!'`), cannot be edited (`SYNC-USR-03`), and writes only AN drafts (F8).
 - C2.7: Two accounts held by one person are allowed; each user change is audited.
-- C2.8: Security log = audit rows in categories `security` and `admin` plus permission denials from `ops.tech_log`, exposed as `core.v_security_log` with a suspicious flag.
+- C2.8: Security log = audit rows in categories `security` and `admin` plus permission denials from `ops.tech_log`, exposed as `core.v_security_log` with a suspicious flag. The view is created by the `ops` migration, which holds `ops.tech_log`.
 - C2.9: Suspicious = 3 or more sign-in failures within 15 minutes for one email or one IP; any refresh reuse; any permission denial.
 - C2.10: The drafts of a deactivated maker stay; another accountant may discard them (audited); while the maker is active, nobody else may.
-- C2.11: `core.user_create(email, full_name, role, temp_password)`: caller `sysadmin`; returns uuid.
+- C2.11: `core.user_create(email, full_name, role, temp_password)`: caller `sysadmin`; returns the new id.
 - C2.12: `core.user_set_role(id, role, reason)`: caller `sysadmin`.
 - C2.13: `core.user_set_active(id, active, reason)`: caller `sysadmin`.
 - C2.14: `core.user_reset_password(id, temp_password)`: caller `sysadmin`.
@@ -118,3 +118,9 @@ Code · HTTP · message.
 - [C2-7] the Sysadmin creating a Finance manager account writes one `admin` audit row that the Auditor can read.
 - [C2-8] a deactivated maker's drafts stay; another accountant can discard them (audited); while the maker is active, another accountant's discard → refused.
 - [C2-9] a Finance manager's password is reset while their validation runs → the validation commits whole; the manager's next request → `SYNC-AUTH-03`.
+- [C2-10] the only active Sysadmin changing their own role or deactivating themselves → `SYNC-USR-01`, not `SYNC-USR-02`.
+- [C2-11] two Sysadmins deactivating each other at the same moment, 300 times → no deadlock; at least one active Sysadmin each time.
+- [C1-19] a sign-in with the old password that runs while a reset commits → refused; the user has no live session after the reset.
+- [C1-20] the old refresh token replayed within 10 seconds on an idle session → refused, no `refresh_reuse` row.
+- [C1-21] the Sysadmin revokes an idle session → revoked with reason `admin`, one `security` row.
+- [C1-22] `sync_owner` inserts the key row once; a second insert does nothing; `sync_owner` reads no row of `core.jwt_key`.

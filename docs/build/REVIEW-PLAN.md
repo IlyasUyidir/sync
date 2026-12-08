@@ -1,0 +1,209 @@
+# Review plan
+
+Every file of `docs/build/` has a part of its own, and every link between two files (`Touches:`) sits in at least one part. `python3 scripts/docs.py check` fails when one is missing.
+
+To review a part:
+
+1. `python3 scripts/docs.py review` lists the parts, each with its command and its sentence.
+2. `python3 scripts/docs.py review <part> | pbcopy` copies the questions, the sentence, the rules and the SQL.
+3. Paste it into a model. Run the same part on a second model and compare.
+
+Format: `### id`, then `Areas:` (files, by short name), `SQL: no` to leave the SQL out, `Verify:` (one sentence).
+
+## 1. Core, one area at a time
+
+Rules against SQL. Start here: a fault in the core spreads to every feature.
+
+### ledger
+Areas: ledger
+Verify: Nothing unbalanced, out of period, misnumbered or edited can be posted, and reversal, period lock and reopen follow C8 to C10 exactly, even when two users act at the same moment.
+
+### drafts
+Areas: drafts
+Verify: A draft can be written, submitted and discarded only by the roles the rules allow, maker-checker cannot be bypassed, and uploaded files are stored and linked as C17 says.
+
+### rules-engine
+Areas: rules-engine
+Verify: Each TVA code and template turns amounts into balanced draft lines on the right accounts, and rounding never leaves a cent unplaced.
+
+### auth
+Areas: auth
+Verify: Nobody can sign in, stay signed in or gain a role against C1 and C2: wrong passwords, token and cookie lifetimes, session revocation, and who may create or change users.
+
+### audit
+Areas: audit
+Verify: Every change and every refused action leaves an audit row, the hash chains show an edited or deleted row, and the integrity check reports it.
+
+### referentials
+Areas: referentials
+Verify: Accounts, parties, journals, fiscal years and periods cannot be changed or removed in a way that breaks posted entries, and years and periods never overlap or leave a gap.
+
+### read-models
+Areas: read-models
+Verify: Balances and views always equal the sum of posted lines, `upto_seal` gives the same numbers on a repeat, and an export stamp is enough to regenerate the same file.
+
+### shared
+Areas: shared
+Verify: The global rules, the names and the roles hold in the base migration (row security on every table, no access beyond what R grants), and no two rules of this file contradict.
+
+### plugins
+Areas: plugins
+Verify: A plugin reaches the core only through its studs, cannot write core tables, and its reaction triggers fire in the order C16.6 states.
+
+## 2. Features, one area at a time
+
+No SQL yet, so the reviewer looks for rules that contradict each other, cannot be built, or leave a case undecided.
+
+### invoices
+Areas: invoices
+Verify: Numbering, snapshot, credit notes, payments and matching in F4 never contradict each other, and an invoice cannot be paid twice or altered after numbering.
+
+### tva
+Areas: tva
+Verify: The settings, returns, locks and deadlines of F6 can all be followed, including the switch to débits and the deduction limits.
+
+### bank
+Areas: bank
+Verify: Statement import, matching and reconciliation in F5 cannot match one line twice, lose a line, or end in a reconciliation that does not add up.
+
+### inbox
+Areas: inbox
+Verify: F2 cannot receive a document twice, lose one, or turn one into an entry without the checks drafts require.
+
+### journal
+Areas: journal
+Verify: F3 cannot lead a user to a state the ledger refuses, and shows every refusal the ledger can return.
+
+### reports
+Areas: reports
+Verify: The trial balance, general ledger, CPC and bilan of F7 agree with each other, and drafts are never shown as posted.
+
+### close
+Areas: close
+Verify: The checklist and the annual close of F8 cannot close with something unresolved, and the opening entries are always balanced.
+
+### home
+Areas: home
+Verify: Each key figure, to-do list and the cash projection of F9 uses numbers defined the same way as in the rule it reads from.
+
+### command-bar
+Areas: command-bar
+Verify: No typed command of F10 can do what the screen or the role could not do directly.
+
+### exports
+Areas: exports
+Verify: An export of F11 cannot differ from what the screen shows, and can be regenerated from its stamp.
+
+### shell
+Areas: shell
+Verify: Each screen rule of F1 asks only for what a core function and a role allow, and hides nothing the role must see.
+
+## 3. Platform, one area at a time
+
+### services
+Areas: services
+Verify: No service, port, header or secret setting contradicts another or exposes what R keeps private.
+
+### migrations
+Areas: migrations
+Verify: The rules for migrations and seeds allow a forward-only build that gives the same database every time.
+
+### tests-ci
+Areas: tests-ci
+Verify: Every rule that matters has a test or a CI job that would catch its breaking, and every test is backed by a rule.
+
+### operations
+Areas: operations
+Verify: Backup, restore test and scheduled jobs cannot fail silently or restore something that breaks the audit chains.
+
+### demo-data
+Areas: demo-data
+Verify: `make reset` and the scenarios create only data the rules allow, and give the same result every time.
+
+## 4. Seams, where two areas meet
+
+Bugs hide where one side says "I call X" and the other side does not match. Each part holds only the files that touch.
+
+### posting
+Areas: drafts, ledger
+Verify: The hand-over from a submitted draft to a posted entry: who may post, what is checked twice or never, and what two users acting together can do.
+
+### invoice-posting
+Areas: ledger, invoices, journal
+Verify: Posting an invoice, a credit note, a payment or a journal entry gives the numbers, accounts and `meta` keys the invoice and journal rules expect.
+
+### calendar
+Areas: referentials, ledger, rules-engine
+SQL: no
+Verify: The periods, journals, fiscal years and TVA codes that posting uses are the ones the referentials create, lock and seed.
+
+### tva-engine
+Areas: referentials, rules-engine, invoices, tva
+SQL: no
+Verify: The TVA code chosen on an invoice, and the accounts and periods it uses, give lines that the TVA returns, deduction limits and locks read the same way.
+
+### intake
+Areas: inbox, drafts, invoices
+Verify: The path from an uploaded document to a draft invoice loses nothing and duplicates nothing.
+
+### cash
+Areas: bank, invoices, referentials
+SQL: no
+Verify: A bank line is matched to an invoice once, and the match changes the invoice and the accounts exactly as F4 and F5 say.
+
+### tva-out
+Areas: tva, invoices, exports
+SQL: no
+Verify: Returns, locks and filing in F6 use the invoice data of F4 and the stamps of F11 as those rules define them.
+
+### command
+Areas: command-bar, drafts, invoices
+Verify: Each typed command creates the same draft or invoice a screen would, with the same checks.
+
+### closing
+Areas: close, bank, tva, reports
+SQL: no
+Verify: The close checklist asks for exactly the states that bank, TVA and reports can report.
+
+### closing-access
+Areas: close, auth, referentials
+SQL: no
+Verify: Who may close or reopen a period or a year, and which periods and years each role can touch.
+
+### dashboard
+Areas: home, invoices, bank, tva, reports
+SQL: no
+Verify: Each figure on the home screen matches the rule that defines its source.
+
+### report-feed
+Areas: reports, read-models, exports
+Verify: The reports read only what the read models give, and an export reproduces them from the stamp.
+
+### audit-chain
+Areas: audit, auth, read-models
+Verify: Sign-in, user changes and exports are all audited and sealed, and the integrity check reads the same rows the audit writes.
+
+### audit-ops
+Areas: audit, operations, services
+SQL: no
+Verify: Log ingest, backups and the services do not leave anything that breaks or hides the audit chains.
+
+### screens-core
+Areas: shell, auth, referentials, rules-engine
+SQL: no
+Verify: Each settings and admin screen of F1 changes only what a core function allows, for the role that opens it.
+
+### screens-plugins
+Areas: shell, bank, tva, close, command-bar, exports
+SQL: no
+Verify: Each setting of F1 that changes a plugin matches the rule of that plugin, with the same names and limits.
+
+### seeds-core
+Areas: migrations, referentials, rules-engine
+SQL: no
+Verify: Every seed of the chart of accounts, TVA codes and templates is named in P3 and loaded in an order that works.
+
+### seeds-plugins
+Areas: migrations, tva, reports, close, command-bar, exports
+SQL: no
+Verify: Every seed these areas rely on (layouts, checklists, commands, export matrix) is named in P3 and loaded in an order that works.

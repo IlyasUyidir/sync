@@ -118,7 +118,7 @@ BEGIN
 
   v_purchase := EXISTS (SELECT 1 FROM core.template_line l
                          WHERE l.template_code = v_t.code AND l.template_version = v_t.version
-                           AND l.amount_kind = 'tva' AND left(l.account_no, 4) = '3455');
+                           AND l.amount_kind = 'tva' AND left(coalesce(l.account_no, l.allowed_prefix), 4) = '3455');
   v_nd_all := v_purchase AND (coalesce((p ->> 'deductible')::boolean, true) = false
                               OR (v_party.id IS NOT NULL AND v_party.ice IS NULL));
   SELECT bool_or(l.amount_kind IN ('ht', 'tva', 'ttc')), bool_or(l.amount_kind = 'amount')

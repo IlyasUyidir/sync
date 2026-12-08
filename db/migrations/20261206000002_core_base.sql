@@ -51,6 +51,7 @@ BEGIN
 END
 $$;
 
+-- C7.3
 -- A runtime insert takes its maker from the token; a function may name another maker (the system user);
 -- rows seeded by a migration keep null.
 CREATE FUNCTION core.t_set_created_by() RETURNS trigger
@@ -84,6 +85,7 @@ EXCEPTION WHEN others THEN
 END
 $$;
 
+-- G6.3
 -- Error body of a refusal returned instead of raised: same keys as PostgREST's own errors.
 CREATE FUNCTION core.error_body(state text, message text, hint text) RETURNS json
   LANGUAGE plpgsql
@@ -99,17 +101,13 @@ $$;
 
 RESET ROLE;
 
-ALTER FUNCTION core.request_header(text) OWNER TO sync_engine;
-ALTER FUNCTION core.request_ip() OWNER TO sync_engine;
-ALTER FUNCTION core.error_body(text, text, text) OWNER TO sync_engine;
-
--- R.20
-ALTER FUNCTION core.fmt_date(date) OWNER TO sync_engine;
-
 -- R.29
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA core FROM PUBLIC;
 
--- Called inside trigger functions, which run with the caller's privileges.
-GRANT EXECUTE ON FUNCTION core.fmt_amount(numeric) TO sync_engine;
+-- R.30
+-- Helpers run with the caller's privileges, so each function owner that calls them holds EXECUTE.
+GRANT EXECUTE ON FUNCTION core.fmt_amount(numeric), core.fmt_date(date), core.request_header(text), core.request_ip(),
+                          core.error_body(text, text, text)
+  TO sync_engine, sync_inbox, sync_inv, sync_bank, sync_tva, sync_rep, sync_close, sync_home, sync_cmd;
 
 -- migrate:down

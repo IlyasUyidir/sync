@@ -36,6 +36,8 @@ ALTER TABLE core.plugin          ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECU
 ALTER TABLE core.draft_check     ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 ALTER TABLE core.close_check     ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 
+-- P3.7
+CREATE POLICY sync_owner_insert ON core.plugin FOR INSERT TO sync_owner WITH CHECK (true);
 CREATE POLICY sync_engine_select ON core.plugin      FOR SELECT TO sync_engine USING (true);
 
 CREATE POLICY sync_engine_select ON core.draft_check FOR SELECT TO sync_engine USING (true);
@@ -221,6 +223,8 @@ BEGIN
       MESSAGE = 'Wrong state for this action (e.g. already validated)', HINT = 'SYNC-ECR-10';
   END IF;
   SELECT y.* INTO v_next FROM core.fiscal_year y WHERE y.starts_on = v_y.ends_on + 1;
+  -- F8.13
+  PERFORM pg_advisory_xact_lock(hashtext('an_draft:' || coalesce(v_next.id, 0)));
   IF v_next.id IS NULL OR v_next.status <> 'open' THEN
     RAISE EXCEPTION USING ERRCODE = 'PT409', MESSAGE = 'No open fiscal year for this date', HINT = 'SYNC-ECR-07';
   END IF;
@@ -248,9 +252,8 @@ BEGIN
                        'Opening entries rebuilt');
   END LOOP;
 
-  INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref, status, submitted_at, created_by)
-  VALUES ('AN', v_next.starts_on, 'Opening entries ' || v_next.label, 'AN-' || v_next.label,
-          'submitted', clock_timestamp(), v_sys)
+  INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref, status, created_by)
+  VALUES ('AN', v_next.starts_on, 'Opening entries ' || v_next.label, 'AN-' || v_next.label, 'draft', v_sys)
   RETURNING id INTO v_id;
   -- Classes 1 to 5: one line per account, or per party on collective accounts; then the result.
   INSERT INTO core.draft_line (draft_id, line_no, account_no, party_id, debit, credit)
@@ -273,6 +276,7 @@ BEGIN
         JOIN core.account a ON a.number = l.account_no
        WHERE e.fiscal_year_id = v_y.id AND a.class IN (6, 7)) b
    WHERE b.bal <> 0;
+  UPDATE core.draft_entry x SET status = 'submitted', submitted_at = clock_timestamp() WHERE x.id = v_id;
   PERFORM core.audit('draft', 'draft_create_system', 'draft_entry', v_id::text, NULL, core.draft_json(v_id), NULL);
   PERFORM set_config('sync.audited', coalesce(v_aud, ''), true);
   RETURN v_id;
@@ -281,13 +285,18 @@ $$;
 
 -- ---------------------------------------------------------------- owners and grants
 
-RESET ROLE;
+-- P3.7
+CREATE POLICY sync_owner_insert ON core.plugin_secret FOR INSERT TO sync_owner WITH CHECK (true);
+CREATE POLICY sync_owner_insert ON core.draft_check   FOR INSERT TO sync_owner WITH CHECK (true);
+CREATE POLICY sync_owner_insert ON core.close_check   FOR INSERT TO sync_owner WITH CHECK (true);
 
 -- One secret per plugin owner role (N.15).
 INSERT INTO core.plugin_secret (db_role, secret)
 SELECT r, ext.gen_random_bytes(32)
   FROM unnest(ARRAY['sync_inbox', 'sync_inv', 'sync_bank', 'sync_tva', 'sync_rep',
                     'sync_close', 'sync_home', 'sync_cmd']::name[]) r;
+
+RESET ROLE;
 
 ALTER FUNCTION core.plugin_meta_key(name, bytea) OWNER TO sync_engine;
 ALTER FUNCTION core.draft_create_lines(text, date, text, text, uuid, jsonb, jsonb) OWNER TO sync_engine;

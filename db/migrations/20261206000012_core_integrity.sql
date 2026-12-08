@@ -17,6 +17,7 @@ DECLARE
 BEGIN
   PERFORM pg_advisory_xact_lock(1, 1);
   SELECT s.hash INTO prev FROM core.entry_seal s ORDER BY s.id DESC LIMIT 1;
+  -- C12.2 GUARD
   INSERT INTO core.entry_seal (entry_id, prev_hash, hash)
   VALUES (NEW.id, prev, sha256(coalesce(prev, ''::bytea) || core.entry_canonical(NEW.id)));
   RETURN NULL;
@@ -131,6 +132,6 @@ REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA core FROM PUBLIC;
 
 -- C12.17
 GRANT EXECUTE ON FUNCTION core.verify_integrity() TO auditor, sync_ops;
-GRANT EXECUTE ON FUNCTION core.chain_head() TO accountant, finance_manager, auditor, sysadmin;
+GRANT EXECUTE ON FUNCTION core.chain_head() TO accountant, finance_manager, auditor;
 
 -- migrate:down

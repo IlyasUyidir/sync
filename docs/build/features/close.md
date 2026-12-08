@@ -67,3 +67,4 @@ Code · HTTP · message.
 - [F8-8] the new year's first month cannot close before AN is posted.
 - [F8-9] a loss year → the 1181 line is on the debit side.
 - [F8-10] a party whose lines net to 0 at year end gets no AN line; its open items still show through their original lines.
+- [F8-11] `core.draft_create_system` builds a submitted AN draft with its lines; two calls at the same moment for the same year → one draft, the other is refused as already existing.

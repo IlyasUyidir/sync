@@ -77,6 +77,8 @@ ALTER TABLE core.login_guard     ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECU
 ALTER TABLE core.jwt_key         ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 
 -- users, sessions, sign-in counters, signing key: functions only.
+-- P3.7
+CREATE POLICY sync_owner_insert ON core.app_user FOR INSERT TO sync_owner WITH CHECK (true);
 CREATE POLICY sync_engine_select ON core.app_user FOR SELECT TO sync_engine USING (true);
 CREATE POLICY sync_engine_insert ON core.app_user FOR INSERT TO sync_engine WITH CHECK (true);
 CREATE POLICY sync_engine_update ON core.app_user FOR UPDATE TO sync_engine USING (true) WITH CHECK (true);
@@ -91,6 +93,8 @@ CREATE POLICY sync_engine_update ON core.login_guard FOR UPDATE TO sync_engine U
 CREATE POLICY sync_engine_delete ON core.login_guard FOR DELETE TO sync_engine USING (true);
 
 CREATE POLICY sync_engine_select ON core.jwt_key FOR SELECT TO sync_engine USING (true);
+-- C1.19 GUARD
+CREATE POLICY sync_owner_insert  ON core.jwt_key FOR INSERT TO sync_owner WITH CHECK (true);
 
 -- ---------------------------------------------------------------- triggers
 
@@ -314,6 +318,7 @@ DECLARE
   v_gip    inet := coalesce(nullif(v_ip, '0.0.0.0'::inet), '::'::inet);  -- (email, IP) row key; '::' when unknown
   v_now    timestamptz := clock_timestamp();
   v_user   core.app_user;
+  v_cur    core.app_user;
   v_ok     boolean := false;
   v_until  timestamptz;
   v_locks  int;
@@ -344,6 +349,13 @@ BEGIN
     v_ok := v_user.password_hash = ext.crypt(login.password, v_user.password_hash);
   ELSE
     PERFORM ext.crypt(coalesce(login.password, ''), '$2a$12$' || repeat('.', 22));
+  END IF;
+
+  IF v_ok THEN
+    -- C1.35, C1.36, C1.37, C1.38
+    SELECT u.* INTO v_cur FROM core.app_user u WHERE u.id = v_user.id FOR UPDATE;
+    v_ok := v_cur.active AND v_cur.role <> 'system' AND v_cur.password_hash = v_user.password_hash;
+    v_user := v_cur;
   END IF;
 
   IF NOT v_ok THEN
@@ -449,7 +461,7 @@ BEGIN
       RETURN json_build_object('access_token', core.access_token(u.id, u.role, s.id), 'expires_in', 600);
     END IF;
     -- C1.27, C1.40
-    IF s.revoked_at IS NULL THEN
+    IF s.revoked_at IS NULL AND v_now > s.rotated_at + interval '10 seconds' THEN
       UPDATE core.session x SET revoked_at = v_now, revoked_reason = 'refresh_reuse' WHERE x.id = s.id;
       PERFORM core.audit('security', 'refresh_reuse', 'session', s.id::text, NULL, NULL,
                          'SYNC-AUTH-04 Refresh refused (expired, idle, reused)', s.user_id, NULL, s.id);

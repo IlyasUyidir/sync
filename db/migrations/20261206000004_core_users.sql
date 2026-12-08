@@ -76,6 +76,8 @@ DECLARE
 BEGIN
   BEGIN
     v_me := core.me_as('sysadmin');
+    -- C2.5
+    PERFORM pg_advisory_xact_lock(hashtext('sysadmins'));
     SELECT x.* INTO u FROM core.app_user x WHERE x.id = user_set_role.id FOR UPDATE;
     IF u.id IS NULL THEN
       RAISE EXCEPTION USING ERRCODE = 'no_data_found', MESSAGE = 'No such user';
@@ -83,13 +85,13 @@ BEGIN
     IF u.role = 'system' OR user_set_role.role = 'system' THEN
       RAISE EXCEPTION USING ERRCODE = 'PT409', MESSAGE = 'The system user can''t be changed', HINT = 'SYNC-USR-03';
     END IF;
-    IF u.role = 'sysadmin' AND u.active AND user_set_role.role <> 'sysadmin' THEN
-      PERFORM core.keep_one_sysadmin(u.id);
-    END IF;
     -- C2.4
     IF u.id = v_me THEN
       RAISE EXCEPTION USING ERRCODE = 'PT409',
         MESSAGE = 'You can''t change your own role or deactivate yourself', HINT = 'SYNC-USR-01';
+    END IF;
+    IF u.role = 'sysadmin' AND u.active AND user_set_role.role <> 'sysadmin' THEN
+      PERFORM core.keep_one_sysadmin(u.id);
     END IF;
     -- C2.3
     IF coalesce(btrim(user_set_role.reason), '') = '' THEN
@@ -131,6 +133,8 @@ DECLARE
 BEGIN
   BEGIN
     v_me := core.me_as('sysadmin');
+    -- C2.5
+    PERFORM pg_advisory_xact_lock(hashtext('sysadmins'));
     SELECT x.* INTO u FROM core.app_user x WHERE x.id = user_set_active.id FOR UPDATE;
     IF u.id IS NULL OR user_set_active.active IS NULL THEN
       RAISE EXCEPTION USING ERRCODE = 'no_data_found', MESSAGE = 'No such user';
@@ -138,12 +142,13 @@ BEGIN
     IF u.role = 'system' THEN
       RAISE EXCEPTION USING ERRCODE = 'PT409', MESSAGE = 'The system user can''t be changed', HINT = 'SYNC-USR-03';
     END IF;
-    IF NOT user_set_active.active AND u.role = 'sysadmin' AND u.active THEN
-      PERFORM core.keep_one_sysadmin(u.id);
-    END IF;
+    -- C2.4
     IF u.id = v_me THEN
       RAISE EXCEPTION USING ERRCODE = 'PT409',
         MESSAGE = 'You can''t change your own role or deactivate yourself', HINT = 'SYNC-USR-01';
+    END IF;
+    IF NOT user_set_active.active AND u.role = 'sysadmin' AND u.active THEN
+      PERFORM core.keep_one_sysadmin(u.id);
     END IF;
     IF NOT user_set_active.active AND coalesce(btrim(user_set_active.reason), '') = '' THEN
       RAISE EXCEPTION USING ERRCODE = 'PT422', MESSAGE = 'A reason is required', HINT = 'SYNC-PER-04';
@@ -250,7 +255,7 @@ BEGIN
     IF s.id IS NULL THEN
       RAISE EXCEPTION USING ERRCODE = 'no_data_found', MESSAGE = 'No such session';
     END IF;
-    IF NOT core.session_active(s) THEN
+    IF s.revoked_at IS NOT NULL THEN
       RETURN NULL;
     END IF;
     -- C1.39

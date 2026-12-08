@@ -6,6 +6,8 @@
   python3 scripts/docs.py pack bank              what a builder of `bank` reads, as one text
   python3 scripts/docs.py pack ledger --review   the same, plus its SQL and the review questions
   python3 scripts/docs.py pack close bank --review   a review of how two files fit together
+  python3 scripts/docs.py review                 the menu of review parts, each with its sentence
+  python3 scripts/docs.py review ledger          one part of docs/build/REVIEW-PLAN.md, ready to paste
 """
 import re
 import sys
@@ -16,12 +18,14 @@ ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "docs/build"
 MIGRATIONS = ROOT / "db/migrations"
 API = BUILD / "CORE-API.md"
-NOT_AREAS = {"INDEX", "CORE-API", "STACK", "REVIEW"}
+NOT_AREAS = {"INDEX", "CORE-API", "STACK", "REVIEW", "REVIEW-PLAN"}
+PLAN = BUILD / "REVIEW-PLAN.md"
+MAX_PART_TOKENS = 40000
 
 # Change these numbers only when a rule, test or error code is added on purpose.
 RULE_COUNT = 813
-TEST_COUNT = 281
-CODE_COUNT = 85
+TEST_COUNT = 314
+CODE_COUNT = 87
 
 GUARDED = {"G5.3", "C1.12", "C1.19", "C8.4", "C8.23", "C10.2",
            "C12.2", "C12.10", "C13.8", "C16.6", "P5.3"}
@@ -361,6 +365,9 @@ def check():
     if not API.exists() or API.read_text() != core_api():
         fail("CORE-API.md is stale: run python3 scripts/docs.py api")
 
+    # 9. The review plan covers every file, and every link between two files.
+    check_plan(all_areas)
+
     print(f"{len(defs)} rules ({len(tagged)} named in SQL), {total} tests, {len(codes)} error codes, {len(all_areas)} files")
     for e in errors:
         print("FAIL", e)
@@ -368,9 +375,48 @@ def check():
     return 1 if errors else 0
 
 
+def check_plan(all_areas):
+    if not PLAN.exists():
+        fail("REVIEW-PLAN.md is missing")
+        return
+    parts = plan()
+    short = {a.name.split("/")[-1].lower(): a.name for a in all_areas}
+    seen, ids = set(), set()
+    for p in parts:
+        if p["id"] in ids:
+            fail(f"REVIEW-PLAN.md: part {p['id']} appears twice")
+        ids.add(p["id"])
+        if not p["verify"]:
+            fail(f"REVIEW-PLAN.md: part {p['id']} has no Verify sentence")
+        if not p["areas"]:
+            fail(f"REVIEW-PLAN.md: part {p['id']} has no Areas line")
+        for w in p["areas"]:
+            if w.lower() not in short:
+                fail(f"REVIEW-PLAN.md: part {p['id']} names unknown file {w}")
+        names = {short[w.lower()] for w in p["areas"] if w.lower() in short}
+        p["names"] = names
+        if len(names) == 1:
+            seen |= names
+    for a in all_areas:
+        if a.name not in seen:
+            fail(f"REVIEW-PLAN.md: {a.name} has no part of its own")
+    for a in all_areas:
+        if a.name == "platform/tests-ci":
+            continue  # its Touches line lists every file whose tests it cites
+        for t in a.touches:
+            if not any({a.name, t} <= p["names"] for p in parts if "names" in p):
+                fail(f"REVIEW-PLAN.md: no part holds {a.name} and {t} together")
+    for p in parts:
+        if p.get("names") and not errors:
+            size = len(part_text(p)) // 4
+            if size > MAX_PART_TOKENS:
+                fail(f"REVIEW-PLAN.md: part {p['id']} is about {size:,} tokens; the limit is {MAX_PART_TOKENS:,}")
+
+
 # ---------------------------------------------------------------- pack
 
-def pack(wanted, review):
+def pack(wanted, review, focus=None, with_sql=True):
+    """Return the text to paste. `focus` is one sentence added to the review questions."""
     all_areas = areas()
     by_name = {a.name: a for a in all_areas}
     short = {a.name.split("/")[-1].lower(): a for a in all_areas}
@@ -390,6 +436,10 @@ def pack(wanted, review):
         title = "Areas together" if len(chosen) > 1 else "One area" if chosen[0].sql else "Rules only"
         prompt = re.search(r"^## " + title + r"\n+(.*?)(?=^## |\Z)", text, re.M | re.S).group(1).strip()
         out.append(prompt.replace("<area>", ", ".join(a.name for a in chosen)))
+        if not with_sql:
+            out[-1] = out[-1].replace(" SQL is included where it exists.", " The SQL is left out; the functions the core offers are in CORE-API.md.")
+        if focus:
+            out[-1] += f"\n\nWhat matters most in this review: {focus}"
     out += [f"===== docs/build/{a.name}.md =====\n\n{a.text.strip()}" for a in parts]
 
     # Rules and codes the chosen files cite, whose text is in a file not included here.
@@ -397,7 +447,7 @@ def pack(wanted, review):
     rules = {rid: (a.name, t) for a in all_areas for rid, t in a.rules}
     codes = {m.group(1): m.group(0) for a in all_areas
              for m in re.finditer(r"^- (SYNC-[A-Z]+-\d+) · .*$", a.text, re.M)}
-    sql = [(s, migrations()[s]) for a in chosen for s in a.sql]
+    sql = [(s, migrations()[s]) for a in chosen for s in a.sql] if with_sql or not review else []
     text = "\n".join(a.text for a in chosen) + ("\n".join(p.read_text() for _, p in sql) if review else "")
     key = lambda r: (re.sub(r"\d", "", r), [int(x) for x in re.findall(r"\d+", r)])
     extra = [f"- {r}: {rules[r][1]}" for r in sorted(set(re.findall(r"\b" + RULE_ID + r"\b", text)), key=key)
@@ -412,7 +462,7 @@ def pack(wanted, review):
         # Numbered, so that a finding can name a line.
         body = "\n".join(f"{n:4} {l}" for n, l in enumerate(p.read_text().splitlines(), 1))
         out.append(f"===== db/migrations/{p.name} =====\n\n{body}")
-    if review:
+    if review and with_sql:
         # Statements of other migrations that enforce a rule of the chosen files.
         own = {rid for a in chosen if a.name != "SHARED" for rid, _ in a.rules}
         for s, p in migrations().items():
@@ -424,7 +474,49 @@ def pack(wanted, review):
             if hits:
                 body = "\n\n".join("\n".join(f"{i:4} {l}" for i, l in enumerate(ls, n)) for n, ls in hits)
                 out.append(f"===== db/migrations/{p.name} (extract) =====\n\n{body}")
-    result = "\n\n\n".join(out)
+    return "\n\n\n".join(out)
+
+
+# ---------------------------------------------------------------- review plan
+
+def plan():
+    """Parse REVIEW-PLAN.md: [(group, id, areas, sql?, verify)]."""
+    parts, group, cur = [], "", None
+    for l in PLAN.read_text().splitlines():
+        if l.startswith("## "):
+            group = l[3:].strip()
+        elif l.startswith("### "):
+            cur = {"group": group, "id": l[4:].strip(), "areas": [], "sql": True, "verify": ""}
+            parts.append(cur)
+        elif cur and l.startswith("Areas: "):
+            cur["areas"] = [x.strip() for x in l[7:].split(",")]
+        elif cur and l.startswith("SQL: "):
+            cur["sql"] = l[5:].strip() != "no"
+        elif cur and l.startswith("Verify: "):
+            cur["verify"] = l[8:].strip()
+    return parts
+
+
+def part_text(part):
+    return pack(part["areas"], True, part["verify"], part["sql"])
+
+
+def review(names):
+    parts = plan()
+    by_id = {p["id"]: p for p in parts}
+    if not names:
+        group = None
+        for p in parts:
+            if p["group"] != group:
+                group = p["group"]
+                print(f"\n## {group}")
+            print(f"\n{p['id']}  ({', '.join(p['areas'])})")
+            print(f"  python3 scripts/docs.py review {p['id']} | pbcopy")
+            print(f"  {p['verify']}")
+        return 0
+    if names[0] not in by_id:
+        sys.exit(f"no part named {names[0]}; run: python3 scripts/docs.py review")
+    result = part_text(by_id[names[0]])
     print(result)
     print(f"about {len(result) // 4:,} tokens", file=sys.stderr)
     return 0
@@ -440,7 +532,12 @@ def main(argv):
     if len(argv) >= 2 and argv[0] == "pack":
         names = [a for a in argv[1:] if a != "--review"]
         if names:
-            return pack(names, "--review" in argv)
+            result = pack(names, "--review" in argv)
+            print(result)
+            print(f"about {len(result) // 4:,} tokens", file=sys.stderr)
+            return 0
+    if argv and argv[0] == "review" and len(argv) <= 2:
+        return review(argv[1:])
     print(__doc__.strip())
     return 2
 
