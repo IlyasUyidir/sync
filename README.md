@@ -13,5 +13,7 @@ Double-entry accounting for Moroccan SMEs (CGNC, TVA).
 
 Needs Docker Desktop running.
 
-- `make reset`: deletes the local database and builds it again from `db/migrations/`.
+- `make reset`: deletes the local database and builds it again from `db/migrations/`, then runs the tests.
+- `make test`: runs the database tests on copies of the database; your data is not touched. One file: `make test FILE=c08`.
+- `sh scripts/trace.sh --missing`: lists the test ids that have no test yet.
 - `make psql`: opens it. `make logs`: follows its log.

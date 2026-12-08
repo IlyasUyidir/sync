@@ -1,18 +1,27 @@
-.PHONY: help reset psql logs secrets docker
+.PHONY: help reset test psql logs secrets docker
 .DEFAULT_GOAL := help
 
 SECRETS := postgres_password authenticator_password sync_ops_password sync_backup_password jwt_secret
 
 help:
 	@echo "make reset   delete the local database and build it again (all its data is lost)"
+	@echo "make test    run the database tests, on copies of the database (one file: make test FILE=c08)"
 	@echo "make psql    open the database as superuser"
 	@echo "make logs    follow the database log"
 
-# C14.1 (the scenario and the tests join when they exist)
+# C14.1 (the scenario joins when it exists)
 reset: docker secrets
 	docker compose down --volumes --remove-orphans
 	docker compose up --detach --build --wait db
 	docker compose run --rm migrate
+	@$(MAKE) --no-print-directory test
+
+test: docker secrets
+	@sh scripts/trace.sh
+	@docker compose --progress quiet up --detach --build --wait db
+	@docker compose --progress quiet exec -T db dropdb -U postgres --if-exists --force sync_test
+	@docker compose --progress quiet run --rm -T -e PGDATABASE=sync_test migrate > /dev/null
+	@docker compose --progress quiet run --rm -T test $(FILE)
 
 psql: docker secrets
 	@docker compose up --detach --wait db

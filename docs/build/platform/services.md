@@ -17,7 +17,7 @@
 
 ## P2 Services, configuration, secrets
 
-- P2.1: Compose services: `db` (PostgreSQL 16), `api` (PostgREST), `web` (Caddy + built UI), `jobs` (scheduler), one-shot `migrate`.
+- P2.1: Compose services: `db` (PostgreSQL 16), `api` (PostgREST), `web` (Caddy + built UI), `jobs` (scheduler), one-shot `migrate`, and one-shot `test`, started only by `make test`.
 - P2.2: Every image is pinned by digest.
 - P2.3: Every service has a healthcheck; `api` waits for `db`, `web` waits for `api`.
 - P2.4: Secrets (JWT secret of at least 32 random bytes, database passwords) are Docker secret files under `secrets/`; never in images or git.
@@ -29,7 +29,7 @@
 - P2.10: Postgres: `password_encryption = scram-sha-256`, `logging_collector = on`, `log_destination = jsonlog`, `log_directory` on the shared `logs` volume, `log_min_error_statement = panic`, `log_parameter_max_length_on_error = 0`, `log_connections = on`, `shared_buffers = 512MB`.
 - P2.11: Run order: `migrate` applies every migration on a fresh volume, then `api` and `web` start; `make demo SCENARIO=june` loads data; `jobs` starts its schedule.
 - P2.12: Makefile targets: `reset`, `demo`, `test`, `e2e`, `backup`, `restore`, `restore-test`, `psql`, `logs`.
-- P2.13: Repository layout: `compose.yaml`; `.env.example`; `Makefile`; `caddy/` (`Dockerfile`, `Caddyfile`); `jobs/` (`Dockerfile` with postgres client, dbmate, cron; `crontab`, `backup.sh`, `restore_test.sh`, `integrity.sh`, `ingest_logs.sh`, `purge.sh`); `db/migrations/`; `db/schema.sql`; `db/demo/` (`load.sh`, `june.sql`, `yearend.sql`, `documents/`); `db/tests/`; `web/src/core/`; `web/src/plugins/<name>/`; `e2e/`; `scripts/docs.py`; `scripts/trace.sh`; `.github/workflows/ci.yml`.
+- P2.13: Repository layout: `compose.yaml`; `.env.example`; `Makefile`; `caddy/` (`Dockerfile`, `Caddyfile`); `jobs/` (`Dockerfile` with postgres client, dbmate, cron; `crontab`, `backup.sh`, `restore_test.sh`, `integrity.sh`, `ingest_logs.sh`, `purge.sh`); `db/migrations/`; `db/schema.sql`; `db/demo/` (`load.sh`, `june.sql`, `yearend.sql`, `documents/`); `db/tests/` (`run.sh`, `setup.sql`, test files); `web/src/core/`; `web/src/plugins/<name>/`; `e2e/`; `scripts/docs.py`; `scripts/trace.sh`; `.github/workflows/ci.yml`.
 
 ## Tests
 

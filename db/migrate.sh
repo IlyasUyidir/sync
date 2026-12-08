@@ -1,14 +1,14 @@
 #!/bin/sh
 # Runs in the migrate service: applies the migrations, then writes what comes
-# from the secret files. Safe to run again.
+# from the secret files. Safe to run again. PGDATABASE names another database (make test).
 set -eu
 
-export PGHOST=db PGUSER=postgres PGDATABASE=sync
+export PGHOST=db PGUSER=postgres PGDATABASE="${PGDATABASE:-sync}"
 PGPASSWORD=$(cat /run/secrets/postgres_password)
 export PGPASSWORD
 export DATABASE_URL="postgres://$PGUSER:$PGPASSWORD@$PGHOST:5432/$PGDATABASE?sslmode=disable"
 
-dbmate --migrations-dir /db/migrations --no-dump-schema migrate
+dbmate --migrations-dir /db/migrations --no-dump-schema up
 dbmate --migrations-dir /db/migrations status --exit-code --quiet
 
 psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
@@ -29,7 +29,7 @@ COMMIT;
 SQL
 
 psql -X -At <<'SQL'
-SELECT format('Database ready: %s migrations, %s tables, %s functions',
+SELECT format('Database %s ready: %s migrations, %s tables, %s functions', current_database(),
   (SELECT count(*) FROM public.schema_migrations),
   (SELECT count(*) FROM pg_tables WHERE schemaname = 'core'),
   (SELECT count(*) FROM pg_proc WHERE pronamespace = 'core'::regnamespace));
