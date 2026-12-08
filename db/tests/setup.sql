@@ -9,7 +9,7 @@ CREATE SCHEMA test;
 -- ---------------------------------------------------------------- calling as a user
 
 -- value: first column of the first row. code: null when accepted, else the SYNC code (or the SQLSTATE).
-CREATE TYPE t.result AS (value text, code text, message text);
+CREATE TYPE t.result AS (value text, code text, message text, detail text);
 
 CREATE FUNCTION t.uid(who text) RETURNS uuid
   LANGUAGE sql STABLE
@@ -53,7 +53,7 @@ BEGIN
       EXECUTE statement;
     END IF;
   EXCEPTION WHEN others THEN
-    GET STACKED DIAGNOSTICS r.code = PG_EXCEPTION_HINT, r.message = MESSAGE_TEXT;
+    GET STACKED DIAGNOSTICS r.code = PG_EXCEPTION_HINT, r.message = MESSAGE_TEXT, r.detail = PG_EXCEPTION_DETAIL;
     IF r.code NOT LIKE 'SYNC-%' THEN
       r.code := SQLSTATE;
     END IF;
@@ -62,7 +62,7 @@ BEGIN
   PERFORM set_config('request.jwt.claims', v_claim, true);
   -- A sensitive function returns its refusal (G6.3).
   IF r.value LIKE '{%"hint"%SYNC-%' THEN
-    r := (NULL, r.value::json ->> 'hint', r.value::json ->> 'message');
+    r := (NULL, r.value::json ->> 'hint', r.value::json ->> 'message', NULL);
   END IF;
   RETURN r;
 END
@@ -137,6 +137,63 @@ DECLARE
 BEGIN
   PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
   RETURN t.must('kenza', t.approve(d));
+END
+$$;
+
+-- ---------------------------------------------------------------- templates and documents
+
+CREATE FUNCTION t.party(who text) RETURNS uuid
+  LANGUAGE sql STABLE
+  RETURN (SELECT p.id FROM core.party p WHERE p.name = who);
+
+-- Parameters of a purchase from Atlas; `more` adds or replaces keys.
+CREATE FUNCTION t.purchase(items jsonb, more jsonb DEFAULT '{}') RETURNS jsonb
+  LANGUAGE sql STABLE
+  RETURN jsonb_build_object('date', '2025-06-10', 'party_id', t.party('Atlas'), 'piece_ref', 'F-1', 'items', items) || more;
+
+CREATE FUNCTION t.item(ht numeric, tva_code text DEFAULT 'T20', account text DEFAULT '6131') RETURNS jsonb
+  LANGUAGE sql IMMUTABLE
+  RETURN jsonb_build_object('ht', ht, 'tva_code', tva_code, 'accounts', jsonb_build_object('expense', account));
+
+-- The lines a template gives, as text: `6131 T20 D 2250.00 | 34552 T20 D 450.00 | 4411 C 2700.00`.
+CREATE FUNCTION t.preview(params jsonb, template text DEFAULT 'PUR_EXP') RETURNS t.result
+  LANGUAGE sql
+  RETURN t.run('salma', format(
+    $q$SELECT string_agg(concat_ws(' ', account_no, tax_code, CASE WHEN debit > 0 THEN 'D' ELSE 'C' END, debit + credit), ' | ' ORDER BY line_no)
+         FROM core.template_preview(%L, %L)$q$, template, params));
+
+CREATE FUNCTION t.publish(code text, lines jsonb, journal text DEFAULT 'ACH') RETURNS text
+  LANGUAGE sql IMMUTABLE
+  RETURN format('SELECT core.template_publish(%L, %L, %L, %L)', code, code, journal, lines);
+
+-- One template line; `account` is a number, or `{param:prefix}`.
+CREATE FUNCTION t.line(side text, account text, kind text, with_party boolean DEFAULT false) RETURNS jsonb
+  LANGUAGE sql IMMUTABLE
+  RETURN jsonb_build_object('side', side, 'amount_kind', kind, 'with_party', with_party) ||
+    CASE WHEN account LIKE '{%' THEN jsonb_build_object('account_source', 'param',
+                'account_param', split_part(btrim(account, '{}'), ':', 1), 'allowed_prefix', split_part(btrim(account, '{}'), ':', 2))
+         ELSE jsonb_build_object('account_source', 'fixed', 'account_no', account) END;
+
+-- `body` is an SQL expression; `filename` is the header as the browser sends it.
+CREATE FUNCTION t.upload(body text, filename text DEFAULT 'a.pdf') RETURNS text
+  LANGUAGE sql IMMUTABLE
+  RETURN format('SELECT core.document_upload(%s) FROM set_config(''request.headers'', %L, true)',
+                body, json_build_object('sync-filename', filename));
+
+-- Number of rows of every core table.
+CREATE FUNCTION t.counts() RETURNS text
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  tab text;
+  n   bigint;
+  r   text := '';
+BEGIN
+  FOR tab IN SELECT tablename FROM pg_tables WHERE schemaname = 'core' ORDER BY 1 LOOP
+    EXECUTE format('SELECT count(*) FROM core.%I', tab) INTO n;
+    r := r || tab || '=' || n || ' ';
+  END LOOP;
+  RETURN r;
 END
 $$;
 
@@ -216,8 +273,8 @@ CREATE FUNCTION t.call(who text, statement text) RETURNS text
 CREATE FUNCTION t.on(con text, who text, statement text) RETURNS t.result
   LANGUAGE sql
 BEGIN ATOMIC
-  SELECT (r.value, r.code, r.message)::t.result
-    FROM dblink(con, t.call(who, statement)) r(value text, code text, message text);
+  SELECT (r.value, r.code, r.message, r.detail)::t.result
+    FROM dblink(con, t.call(who, statement)) r(value text, code text, message text, detail text);
 END;
 
 -- Waits until the call running on connection `con` as `who` is blocked by another; false if it ends without waiting.
@@ -245,8 +302,8 @@ $$;
 CREATE FUNCTION t.result_of(con text) RETURNS t.result
   LANGUAGE sql
 BEGIN ATOMIC
-  SELECT (r.value, r.code, r.message)::t.result
-    FROM dblink_get_result(con) r(value text, code text, message text);
+  SELECT (r.value, r.code, r.message, r.detail)::t.result
+    FROM dblink_get_result(con) r(value text, code text, message text, detail text);
 END;
 
 -- `first` acts and has not committed; `second` starts and must wait for it; then `first` commits.
@@ -285,11 +342,28 @@ UPDATE core.company SET mode = 'demo', demo_today = '2025-06-29';
 INSERT INTO core.account (number, label, needs_party)
 SELECT x.* FROM (VALUES ('1111', 'Capital social', false), ('1181', 'Résultat en instance d''affectation', false),
                         ('3421', 'Clients', true), ('4411', 'Fournisseurs', true), ('5141', 'Banques', false),
-                        ('5161', 'Caisse', false), ('6131', 'Locations', false), ('7111', 'Ventes', false)) x(n, l, p)
+                        ('5161', 'Caisse', false), ('3455', 'État, TVA récupérable', false),
+                        ('34552', 'TVA récupérable sur charges', false), ('6125', 'Achats non stockés', false), ('6131', 'Locations', false), ('7111', 'Ventes', false)) x(n, l, p)
  WHERE NOT EXISTS (SELECT 1 FROM core.account a WHERE a.number = x.n);
 
 INSERT INTO core.journal (code, label, kind, account_no, system_only)
-VALUES ('OD', 'General', 'general', NULL, false), ('BQ', 'Bank', 'bank', '5141', false), ('AN', 'Opening', 'opening', NULL, true)
+VALUES ('OD', 'General', 'general', NULL, false), ('ACH', 'Purchases', 'purchases', NULL, false),
+       ('BQ', 'Bank', 'bank', '5141', false), ('AN', 'Opening', 'opening', NULL, true)
 ON CONFLICT DO NOTHING;
 
 SELECT t.must('kenza', $$SELECT core.fiscal_year_open('2025', '2025-01-01', '2025-12-31')$$);
+
+INSERT INTO core.party (kind, name, is_professional, ice)
+VALUES ('supplier', 'Atlas', true, '000000000000097'), ('supplier', 'Hassan', false, NULL);
+
+INSERT INTO core.tva_code (code, label, treatment)
+SELECT x.c, x.c, x.t FROM (VALUES ('T20', 'taxable'), ('T14', 'taxable'), ('T10', 'taxable'), ('EXO', 'exempt_without_deduction')) x(c, t)
+ WHERE NOT EXISTS (SELECT 1 FROM core.tva_code c WHERE c.code = x.c);
+INSERT INTO core.tva_rate (code, rate, valid_from, label)
+SELECT x.c, x.r, '2020-01-01', x.c FROM (VALUES ('T20', 0.20), ('T14', 0.14), ('T10', 0.10), ('EXO', 0)) x(c, r)
+ WHERE NOT EXISTS (SELECT 1 FROM core.tva_rate r WHERE r.code = x.c);
+
+-- C6.19
+SELECT t.must('kenza', t.publish('PUR_EXP', jsonb_build_array(
+         t.line('D', '{expense:6}', 'ht'), t.line('D', '34552', 'tva'), t.line('C', '4411', 'ttc', true))))
+ WHERE NOT EXISTS (SELECT 1 FROM core.template WHERE code = 'PUR_EXP');

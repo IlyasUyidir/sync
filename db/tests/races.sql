@@ -72,3 +72,73 @@ BEGIN
   RETURN NEXT is(late.code, 'SYNC-ECR-06', 'then the validation is refused');
   PERFORM t.disconnect('s', 'a', 'b');
 END $$;
+
+CREATE FUNCTION test."C6-18 a rate waits for the close of its month"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  m date := (SELECT min(starts_on) FROM core.period WHERE status = 'open');
+  r record;
+BEGIN
+  r := t.race('kenza', t.close(m), 'hicham', format('SELECT core.tva_rate_add(''T20'', 0.21, %L, ''x'')', m + 14));
+  RETURN NEXT ok(r.blocked, 'the rate waits for the close');
+  RETURN NEXT is((r.first).code, NULL, 'the close succeeds');
+  RETURN NEXT is((r.second).code, 'SYNC-RULE-03', 'then the rate is refused');
+END $$;
+
+CREATE FUNCTION test."C6-19 two managers add the same rate"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s text := $q$SELECT core.tva_rate_add('T10', 0.11, '2027-01-01', 'x')$q$;
+  r record;
+BEGIN
+  r := t.race('kenza', s, 'hicham', s);
+  RETURN NEXT ok(r.blocked, 'the second waits for the first');
+  RETURN NEXT is((r.first).code, NULL, 'the first adds it');
+  RETURN NEXT is((r.second).code, 'SYNC-REF-02', 'the second is refused');
+END $$;
+
+CREATE FUNCTION test."C6-20 two first publishes give versions 1 and 2"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s text := t.publish('RACE', jsonb_build_array(t.line('D', '6131', 'amount'), t.line('C', '5141', 'amount')));
+  r record;
+BEGIN
+  r := t.race('kenza', s, 'hicham', s);
+  RETURN NEXT ok(r.blocked, 'the second waits for the first');
+  RETURN NEXT is(ARRAY[(r.first).value, (r.second).value], ARRAY['1', '2'], 'versions');
+  RETURN NEXT results_eq($q$SELECT version, active FROM core.template WHERE code = 'RACE' ORDER BY version$q$,
+                         'VALUES (1, false), (2, true)', 'one active');
+END $$;
+
+CREATE FUNCTION test."C7-10 a line edit loses to a submit under way"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d      uuid;
+  before record;
+  r      record;
+BEGIN
+  PERFORM t.connect('s');
+  d := (t.on('s', 'postgres', $q$SELECT t.draft('2025-06-12')$q$)).value;
+  PERFORM t.disconnect('s');
+  SELECT version, core.draft_json(d) -> 'lines' AS lines INTO before FROM core.draft_entry WHERE id = d;
+  r := t.race('salma', format('SELECT core.draft_submit(%L)', d),
+              'salma', format('UPDATE core.draft_line SET debit = debit * 2, credit = credit * 2 WHERE draft_id = %L', d));
+  RETURN NEXT ok(r.blocked, 'the edit waits for the submit');
+  RETURN NEXT is((r.first).code, NULL, 'the submit succeeds');
+  RETURN NEXT is((r.second).code, 'SYNC-ECR-10', 'the edit is refused');
+  RETURN NEXT is(core.draft_json(d) -> 'lines', before.lines, 'the submitted lines stay');
+  RETURN NEXT is((SELECT (status, version)::text FROM core.draft_entry WHERE id = d), format('(submitted,%s)', before.version), 'and the version');
+END $$;
+
+CREATE FUNCTION test."C17-4 two uploads of one file give one document"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  n bigint := (SELECT count(*) FROM core.document);
+  r record;
+BEGIN
+  r := t.race('salma', t.upload($q$'%PDF-race'::bytea$q$), 'youssef', t.upload($q$'%PDF-race'::bytea$q$));
+  RETURN NEXT ok(r.blocked, 'the second waits for the first');
+  RETURN NEXT isnt((r.first).value, NULL, 'the first gets an id');
+  RETURN NEXT is((r.second).value, (r.first).value, 'the second gets the same id');
+  RETURN NEXT is((SELECT count(*) FROM core.document), n + 1, 'one row');
+END $$;

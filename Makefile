@@ -19,7 +19,7 @@ reset: docker secrets
 test: docker secrets
 	@sh scripts/trace.sh
 	@docker compose --progress quiet up --detach --build --wait db
-	@docker compose --progress quiet exec -T db dropdb -U postgres --if-exists --force sync_test
+	@docker compose --progress quiet exec -T -e PGOPTIONS='-c client_min_messages=warning' db dropdb -U postgres --if-exists --force sync_test
 	@docker compose --progress quiet run --rm -T -e PGDATABASE=sync_test migrate > /dev/null
 	@docker compose --progress quiet run --rm -T test $(FILE)
 
