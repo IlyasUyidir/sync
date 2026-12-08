@@ -1,6 +1,6 @@
 # Sync — Personal data inventory (CNDP, loi 09-08)
 
-This file is the personal data inventory behind rule G8 of `docs/build/RULES.md`. Filing the CNDP declaration is the company's duty; Sync supplies this list.
+This file is the personal data inventory behind rule G8 (`docs/build/SHARED.md`). Filing the CNDP declaration is the company's duty; Sync supplies this list.
 
 ## What is kept
 
@@ -18,16 +18,16 @@ This file is the personal data inventory behind rule G8 of `docs/build/RULES.md`
 
 - National ID (CIN), birth date, free notes about individuals.
 - Plain passwords or plain refresh tokens (only bcrypt and SHA-256 hashes).
-- Request query strings, headers other than the user agent, SQL statement text (technical log redaction, RULES P6).
+- Request query strings, headers other than the user agent, SQL statement text (technical log redaction, P6).
 
 ## Rights
 
 | Right | How |
 |---|---|
-| Access | Finance manager exports `party_data` (RULES F11) |
+| Access | Finance manager exports `party_data` (F11) |
 | Rectification | party edit, audited before/after |
 | Erasure | refused while the 10-year accounting retention runs; the message says so |
 
 ## Backups
 
-Dumps contain every table above, including password and refresh-token hashes. They sit on their own volume with files in mode 0600. Off-site copies and encryption are the operator's duty in v1 (RULES P5).
+Dumps contain every table above, including password and refresh-token hashes. They sit on their own volume with files in mode 0600. Off-site copies and encryption are the operator's duty in v1 (P5).

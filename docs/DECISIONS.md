@@ -1,6 +1,6 @@
 # Sync — Decision log
 
-"Where" names sections of `docs/build/RULES.md` (G, R, C, P, F) and changes listed in `docs/CDC.md` (X). A decision changes only with a new entry that names the one it replaces.
+"Where" names sections of `docs/build/INDEX.md` (G, R, C, P, F) and changes listed in `docs/CDC.md` (X). A decision changes only with a new entry that names the one it replaces.
 
 | Id | Decision | Why | Where |
 |---|---|---|---|
@@ -21,3 +21,4 @@
 | D15 | One "Done when" id, one test; CI checks both ways. | Every rule is proven, none silently dropped. | G10, P4 |
 | D16 | Caddy is the only door: TLS, headers, limits. | One place for edge security. | P1 |
 | D17 | Daily backups with a manifest, weekly restore test. | A backup counts only once it has been restored. | P5 |
+| D18 | Build docs and core SQL are split by area, one file each; rule text lives only there, SQL keeps the id. | A builder or reviewer reads one area, not the whole spec; code is compared with a text it does not contain. | G0, P3 |

@@ -4,7 +4,7 @@
 -- missing, then its attributes are set, so a second database in the same
 -- cluster (the test database) migrates the same way.
 
--- N.1: Database roles of users: `accountant`, `finance_manager`, `auditor`, `sysadmin`, and `system` (a non-login user).
+-- N.1
 -- (`system` is a value of core.app_role, never a database role: it cannot log in or be switched to.)
 DO $$
 DECLARE
@@ -40,12 +40,11 @@ ALTER ROLE auditor         NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICA
 ALTER ROLE sysadmin        NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT;
 ALTER ROLE sync_ops        LOGIN   NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT;
 
--- R.22: Database role `authenticator`: login; used by PostgREST; can switch to `anon`, `accountant`, `finance_manager`, `auditor`, `sysadmin`.
+-- R.22
 ALTER ROLE authenticator LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 GRANT anon, accountant, finance_manager, auditor, sysadmin TO authenticator;
 
--- R.25: Database role `sync_backup`: login; used by the jobs service; `pg_read_all_data`, `BYPASSRLS`, `CREATEDB`; no write grant (P5).
--- P5.3: `sync_backup` has `pg_read_all_data` and `BYPASSRLS`, and no write grant. GUARD: row security is forced on every table and `pg_read_all_data` does not bypass it; `pg_dump` fails on tables whose policies hide rows.
+-- R.25, P5.3 GUARD
 ALTER ROLE sync_backup LOGIN BYPASSRLS CREATEDB NOSUPERUSER NOCREATEROLE NOREPLICATION INHERIT;
 GRANT pg_read_all_data TO sync_backup;
 
@@ -60,7 +59,7 @@ ALTER ROLE sysadmin        SET statement_timeout = '15s';
 ALTER ROLE sync_ops        SET statement_timeout = '60s';
 ALTER ROLE sync_backup     SET statement_timeout = '60s';
 
--- R.28: The first migration runs `ALTER DEFAULT PRIVILEGES FOR ROLE <r> REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` for `sync_owner`, `sync_engine` and every plugin owner role.
+-- R.28
 ALTER DEFAULT PRIVILEGES FOR ROLE sync_owner  REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE sync_engine REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE sync_inbox  REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;

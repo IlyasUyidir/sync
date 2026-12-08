@@ -1,6 +1,6 @@
 # Sync — Stack
 
-One item per line. Versions are exact. Rules: RULES.md.
+One item per line. Versions are exact. Rules: INDEX.md.
 
 ## S Policy
 

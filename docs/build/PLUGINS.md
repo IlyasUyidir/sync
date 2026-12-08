@@ -1,0 +1,32 @@
+# Plugin contract
+
+SQL: `core_plugins`
+
+## C16 Plugin contract (studs)
+
+- C16.1: Each plugin owns one schema through its own owner role and reaches core only through studs 1–7.
+- C16.2: Stud 1, read: SELECT on core views and on the core tables listed in its migration.
+- C16.3: Stud 2, create drafts: EXECUTE `core.draft_from_template`, `core.draft_regenerate`, `core.draft_create_lines`, `core.template_preview`; drafts are made as the calling user (`core.me()`).
+- C16.4: Stud 3, attach data: EXECUTE `core.draft_set_meta`, writing only `meta -> <its meta key>`; meta is copied to the entry at validation.
+- C16.5: Stud 4, react: a deferred constraint trigger `AFTER INSERT ON core.entry` named `m_<nn>_<plugin>`, reading `NEW.meta`; its function is `SECURITY DEFINER` owned by the plugin; it runs after all lines exist and may use line ids.
+- C16.6: Reaction order: `m_10_inv`, `m_20_bank`, `m_30_tva`; `core.plugin.reaction_order` holds the number; a catalog test checks each trigger name against it. GUARD: deferred triggers fire in name order; TVA reads the matches the invoice reaction creates.
+- C16.7: Stud 5, refuse: a `BEFORE INSERT` trigger on `core.entry_line` or `core.entry` raising a `SYNC-…` code.
+- C16.8: Stud 6, check a draft: a row in `core.draft_check (code, plugin, fn)`; `fn(draft_id uuid, mode text) returns table(severity text, message text)`; mode `submit`, `approve` or `reverse`; severity `block` or `warn`.
+- C16.9: Stud 7, block a close: a row in `core.close_check (code, plugin, fn, label)`; `fn(period_id int) returns setof text` (blocker messages).
+- C16.10: `core.plugin (code, db_role, meta_key, reaction_order)` registers each plugin.
+- C16.11: A plugin never adds columns to core tables, never writes core rows directly, never stores a total computable from `core.entry_line`, never writes another plugin's schema.
+- C16.12: Allowed reads and calls between plugins (all others refused): `inbox` → `inv` (calls `inv.invoice_create`); `bank` → `inv` (open invoices for suggestions); `tva` → `inv` (invoices, matches); `close` → `tva`, `bank` (only through `core.close_check`), `rep` (bilan check); `home` → views of `inv`, `tva`, `bank`, `rep`; `cmd` → `inv` (open invoices), core search views.
+- C16.13: A plugin's records are append-only like core records (G7.4).
+- C16.14: Core migrations alone build a working database.
+- C16.15: A plugin's migration grants EXECUTE on its `core.draft_check` and `core.close_check` functions to `sync_engine`, which calls them.
+- C16.16: A plugin's migration grants EXECUTE on the stud 2 functions it calls (`core.draft_from_template`, `core.draft_regenerate`, `core.template_preview`) to its own role.
+- C16.17: The `tva` migration also grants SELECT on `tva.nondeductible_prefix` to `sync_engine` (C6.39).
+- C16.18: `core.draft_create_lines` and `core.draft_set_meta` find the calling plugin from its proof: the row of `core.plugin_secret` that only its role can read.
+
+## Tests
+
+- [C16-1] no plugin role has INSERT, UPDATE, DELETE or TRUNCATE on any core table (catalog test).
+- [C16-2] a plugin writing `meta` under another plugin's key → refused.
+- [C16-3] core migrations alone build a working database: all C tests pass with no plugin installed.
+- [C16-4] no function in an app schema is executable by `PUBLIC`; each function's grants equal the callers its rule names.
+- [C16-5] plugin reactions run in their declared order (invoice, bank, then TVA), whatever their names.

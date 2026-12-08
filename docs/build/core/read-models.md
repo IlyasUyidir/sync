@@ -1,0 +1,53 @@
+# Read models and export log
+
+Touches: `features/exports.md`
+
+SQL: `core_read_models`, `core_views` (to write)
+
+## C13 Read models
+
+- C13.1: `core.v_ledger_line`: validated lines with entry ref, date, journal, label, party name, tax code, maker, checker, `is_reversed`, `is_reversal`, `entry_id`, `seal_id`.
+- C13.2: `core.v_entry`: entries with totals, status (`validated` or `reversed`), `reversed_by_ref`, sealed flag.
+- C13.3: `core.v_draft`: drafts with totals, difference, maker name, `problems[]` (core checks only).
+- C13.4: `core.v_account_tree`: accounts with parent, `is_postable`, `has_lines`.
+- C13.5: `core.v_period_status`: periods with live drafts count and close-check blockers.
+- C13.6: Balances by account and by (account, party) for a date range; opening balance from the start of the fiscal year.
+- C13.7: Trial balance for a date range: per account opening, debit, credit, closing; totals.
+- C13.8: Every report function takes an optional `upto_seal`: only entries whose seal id ≤ it count. GUARD: pin by seal id, not entry id; seal order = commit order, entry ids are not.
+- C13.9: Official figures use validated entries only; "Preview with drafts" exists, is always labelled and is never exported.
+- C13.10: Trial balance for a fiscal year of 50 000 lines returns in under 1 second on the M1 laptop.
+- C13.11: `core.trial_balance(date_from, date_to, with_drafts, upto_seal)`: caller books readers.
+- C13.12: `core.account_balance(account_no, date_from, date_to, upto_seal)`: caller books readers.
+- C13.13: `core.party_balance(party_id, as_of, upto_seal)`: caller books readers; one row per collective account.
+- C13.14: Indexes: `core.entry_line (account_no)`, `(party_id)`, `(entry_id)`; `core.entry (entry_date)`, `(journal_code)`, `(fiscal_year_id, entry_date)`.
+
+## C15 Export log and stamp
+
+- C15.1: Before any file leaves, the browser calls `core.export_log(kind, params jsonb)`.
+- C15.2: `core.export_log` checks the role against `core.export_role (kind, role)` (`SYNC-EXP-01`).
+- C15.3: `core.export_log` checks the parameters: period inside a known fiscal year, layout exists, no drafts (`SYNC-EXP-02`).
+- C15.4: `core.export_log` writes one `export` audit row and one `core.export_log` row, and returns the stamp.
+- C15.5: Stamp: export id, generated at (real time), user name and role, kind, period, `upto_seal` (last seal id now) and its hash, chain head.
+- C15.6: The file is built only from data read with the stamp's `upto_seal` (C13.8).
+- C15.7: The audit row stays even if no file is saved.
+- C15.8: `core.export_log.copy_no`: 1 for the first export of an invoice, 2+ after; 2+ prints "Copy".
+- C15.9: Export kinds: `trial_balance`, `general_ledger`, `journal`, `cpc`, `bilan`, `tva_return`, `aged_balance`, `bank_reconciliation`, `invoice`, `ledger_csv`, `inventory_book`, `party_data`, `audit_extract`, `security_log`.
+- C15.10: `core.export_role` is seeded and read-only.
+- C15.11: `core.export_log(kind, params jsonb)`: caller per `core.export_role`; returns the stamp.
+
+## Error codes
+
+Code · HTTP · message.
+
+- SYNC-EXP-01 · 403 · Your role can't export this
+- SYNC-EXP-02 · 422 · Exports use official figures only (no drafts)
+- SYNC-EXP-03 · 422 · Too many lines for PDF; use Excel or CSV
+
+## Tests
+
+- [C13-1] on demo data, total debit = total credit.
+- [C13-2] C13.10 is met: trial balance for a fiscal year of 50 000 lines in under 1 second.
+- [C13-3] a report with `upto_seal = N` ignores entries sealed above N, including an entry with a lower id that committed after the pin.
+- [C15-1] each export kind is refused for every role outside its row of the export matrix (F11.11–F11.22).
+- [C15-2] the stamp's chain head equals the integrity check's head at that moment.
+- [C15-3] one export call writes exactly one audit row with its parameters, whether or not a file is built.

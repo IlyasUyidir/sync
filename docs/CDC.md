@@ -45,7 +45,7 @@ Web accounting for one small Moroccan company: CGNC double entry, maker-checker,
 
 ## CDC traceability
 
-Section ids are those of `docs/build/RULES.md`.
+Section ids are those of `docs/build/INDEX.md`.
 
 | CDC rule | Sync | Enforced by |
 |---|---|---|
@@ -100,7 +100,7 @@ Added
 
 ## Open questions
 
-Confirm with an accountant before the slice. Until answered, the default is what RULES.md says.
+Confirm with an accountant before the slice. Until answered, the default is what the rule in `docs/build/` says.
 
 | # | Question | Default | Rule | Slice |
 |---|---|---|---|---|
