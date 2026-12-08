@@ -1,0 +1,36 @@
+#!/bin/sh
+# Runs in the migrate service: applies the migrations, then writes what comes
+# from the secret files. Safe to run again.
+set -eu
+
+export PGHOST=db PGUSER=postgres PGDATABASE=sync
+PGPASSWORD=$(cat /run/secrets/postgres_password)
+export PGPASSWORD
+export DATABASE_URL="postgres://$PGUSER:$PGPASSWORD@$PGHOST:5432/$PGDATABASE?sslmode=disable"
+
+dbmate --migrations-dir /db/migrations --no-dump-schema migrate
+dbmate --migrations-dir /db/migrations status --exit-code --quiet
+
+psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
+\set authenticator `cat /run/secrets/authenticator_password`
+\set ops `cat /run/secrets/sync_ops_password`
+\set backup `cat /run/secrets/sync_backup_password`
+\set jwt `cat /run/secrets/jwt_secret`
+
+BEGIN;
+ALTER ROLE authenticator PASSWORD :'authenticator';
+ALTER ROLE sync_ops      PASSWORD :'ops';
+ALTER ROLE sync_backup   PASSWORD :'backup';
+
+-- C1.19
+SET LOCAL ROLE sync_owner;
+INSERT INTO core.jwt_key (id, secret) VALUES (1, convert_to(:'jwt', 'UTF8')) ON CONFLICT DO NOTHING;
+COMMIT;
+SQL
+
+psql -X -At <<'SQL'
+SELECT format('Database ready: %s migrations, %s tables, %s functions',
+  (SELECT count(*) FROM public.schema_migrations),
+  (SELECT count(*) FROM pg_tables WHERE schemaname = 'core'),
+  (SELECT count(*) FROM pg_proc WHERE pronamespace = 'core'::regnamespace));
+SQL

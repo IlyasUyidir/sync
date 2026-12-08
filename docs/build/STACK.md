@@ -22,7 +22,7 @@ One item per line. Versions are exact. Rules: INDEX.md.
 ## I Images
 
 - I.1: `postgres:16.16-trixie@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a`: base of `db/Dockerfile`.
-- I.2: `db/Dockerfile` installs `postgresql-16-pgtap` version 1.3.3 from the PGDG apt repository already configured in I.1.
+- I.2: `db/Dockerfile` installs `postgresql-16-pgtap` version 1.3.4 from the PGDG apt repository already configured in I.1.
 - I.3: The `pgtap` extension is created only by the test runner, in the test database; never by a migration.
 - I.4: `postgrest/postgrest:v16.0@sha256:45674266ef004bc6676f98b12132f1da042de8b5237eff4e7af3c7bf6c510bfb`: service `api`.
 - I.5: `caddy:2.11.9-builder@sha256:cda07fe9d82728c7ac44d844306d435e98131423dc7b114f05a8a8ecfff94707`: stage 1 of `caddy/Dockerfile`, running `xcaddy build v2.11.9 --with github.com/mholt/caddy-ratelimit@v0.1.0`.

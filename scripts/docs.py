@@ -20,6 +20,7 @@ MIGRATIONS = ROOT / "db/migrations"
 API = BUILD / "CORE-API.md"
 NOT_AREAS = {"INDEX", "CORE-API", "STACK", "REVIEW", "REVIEW-PLAN"}
 PLAN = BUILD / "REVIEW-PLAN.md"
+STATUSES = ("next", "optional", "done")
 MAX_PART_TOKENS = 40000
 
 # Change these numbers only when a rule, test or error code is added on purpose.
@@ -386,6 +387,8 @@ def check_plan(all_areas):
         if p["id"] in ids:
             fail(f"REVIEW-PLAN.md: part {p['id']} appears twice")
         ids.add(p["id"])
+        if p["status"] not in STATUSES:
+            fail(f"REVIEW-PLAN.md: part {p['id']} needs a Status: {', '.join(STATUSES)}")
         if not p["verify"]:
             fail(f"REVIEW-PLAN.md: part {p['id']} has no Verify sentence")
         if not p["areas"]:
@@ -480,14 +483,16 @@ def pack(wanted, review, focus=None, with_sql=True):
 # ---------------------------------------------------------------- review plan
 
 def plan():
-    """Parse REVIEW-PLAN.md: [(group, id, areas, sql?, verify)]."""
+    """Parse REVIEW-PLAN.md: a list of {group, id, status, areas, sql, verify}."""
     parts, group, cur = [], "", None
     for l in PLAN.read_text().splitlines():
         if l.startswith("## "):
             group = l[3:].strip()
         elif l.startswith("### "):
-            cur = {"group": group, "id": l[4:].strip(), "areas": [], "sql": True, "verify": ""}
+            cur = {"group": group, "id": l[4:].strip(), "status": "", "areas": [], "sql": True, "verify": ""}
             parts.append(cur)
+        elif cur and l.startswith("Status: "):
+            cur["status"] = l[8:].strip()
         elif cur and l.startswith("Areas: "):
             cur["areas"] = [x.strip() for x in l[7:].split(",")]
         elif cur and l.startswith("SQL: "):
@@ -505,14 +510,14 @@ def review(names):
     parts = plan()
     by_id = {p["id"]: p for p in parts}
     if not names:
-        group = None
         for p in parts:
-            if p["group"] != group:
-                group = p["group"]
-                print(f"\n## {group}")
+            if p["status"] != "next":
+                continue
             print(f"\n{p['id']}  ({', '.join(p['areas'])})")
             print(f"  python3 scripts/docs.py review {p['id']} | pbcopy")
             print(f"  {p['verify']}")
+        for status in STATUSES[1:]:
+            print(f"\n{status}: {', '.join(p['id'] for p in parts if p['status'] == status)}")
         return 0
     if names[0] not in by_id:
         sys.exit(f"no part named {names[0]}; run: python3 scripts/docs.py review")

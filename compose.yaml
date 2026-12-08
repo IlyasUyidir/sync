@@ -1,0 +1,74 @@
+# P2.1: api, web and jobs are added with their own parts.
+name: sync
+
+services:
+  db:
+    build: ./db
+    command:
+      # P2.10
+      - postgres
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - logging_collector=on
+      - -c
+      - log_destination=jsonlog
+      - -c
+      - log_directory=/var/log/sync
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - log_parameter_max_length_on_error=0
+      - -c
+      - log_connections=on
+      - -c
+      - shared_buffers=512MB
+    environment:
+      POSTGRES_DB: sync
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes:
+      - data:/var/lib/postgresql/data
+      - logs:/var/log/sync
+    networks: [internal]
+    mem_limit: 1024m
+    healthcheck:
+      # Over TCP: the temporary server of the first start listens only on its socket.
+      test: [CMD, pg_isready, -q, -h, 127.0.0.1, -U, postgres, -d, sync]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  migrate:
+    image: ghcr.io/amacneil/dbmate:2.38.0@sha256:3937d2826e8189ed1f8cd58331f1f0711721ee10ac4c3d5d5f754fbe37e851ff
+    entrypoint: [sh, /db/migrate.sh]
+    secrets: [postgres_password, authenticator_password, sync_ops_password, sync_backup_password, jwt_secret]
+    volumes:
+      - ./db:/db:ro
+    networks: [internal]
+    mem_limit: 128m
+    depends_on:
+      db:
+        condition: service_healthy
+
+# P1.2
+networks:
+  internal:
+    internal: true
+
+volumes:
+  data:
+  logs:
+
+# P2.4: written by `make secrets`
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  authenticator_password:
+    file: ./secrets/authenticator_password
+  sync_ops_password:
+    file: ./secrets/sync_ops_password
+  sync_backup_password:
+    file: ./secrets/sync_backup_password
+  jwt_secret:
+    file: ./secrets/jwt_secret
