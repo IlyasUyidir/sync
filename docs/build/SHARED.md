@@ -55,7 +55,7 @@ SQL: `roles_extensions`, `core_base`
 - G5.2: A call to the API made by hand gets the same refusals as the UI.
 - G5.3: Every app table has `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`. GUARD: `SECURITY DEFINER` functions run as the table owner, which bypasses policies that are not forced.
 - G5.4: Every `SECURITY DEFINER` function that can be called checks its caller itself with `core.me()`. Trigger functions are exempt: they cannot be called directly. So are `core.audit` and `core.refusal`: no user role holds EXECUTE on them, only the engine and the plugin owner roles, which call them from functions that already checked the caller.
-- G5.5: A catalog test checks every table in an app schema has row security enabled and forced.
+- G5.5: A catalog test checks every table in an app schema has row security enabled and forced ([G5-1]).
 - G6.1: Every refusal has a code (`SYNC-ECR-01`) and one plain English sentence saying what to do (codes: `## Error codes` of the file that owns the prefix). A call that names an id that does not exist raises `no_data_found` (HTTP 404) with a plain message and needs no code.
 - G6.2: The UI shows the sentence as is and the code in small text.
 - G6.3: Refusals are raised with `RAISE EXCEPTION USING ERRCODE = 'PT' || <HTTP status of the code>, MESSAGE = <sentence>, HINT = <code>`. A sensitive function (C11.13) returns the same body instead, and is declared `json`: its value is the JSON of what its rule says it returns.
@@ -133,3 +133,9 @@ Code · HTTP · message.
 
 - SYNC-PERM-01 · 403 · Not allowed for your role
 - SYNC-PERM-02 · 403 · You wrote this draft; someone else must validate it
+
+## Tests
+
+- [G5-1] every table of an app schema has row security enabled and forced.
+- [G5-2] every `SECURITY DEFINER` function of an app schema has `search_path` = its schema, then `pg_temp`, and no superuser owns it.
+- [G7-1] every append-only table of G7.4 that exists has both triggers of G7.6, and no runtime role holds UPDATE, DELETE or TRUNCATE on it.

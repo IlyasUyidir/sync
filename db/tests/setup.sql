@@ -191,7 +191,8 @@ $$;
 -- ---------------------------------------------------------------- drafts and entries
 
 -- A draft written line by line as the accountant; by default rent of 1 000,00 paid from the bank.
-CREATE FUNCTION t.draft(on_date date, who text DEFAULT 'salma', amount numeric DEFAULT 1000, label text DEFAULT 'Rent')
+CREATE FUNCTION t.draft(on_date date, who text DEFAULT 'salma', amount numeric DEFAULT 1000, label text DEFAULT 'Rent',
+                        account text DEFAULT '6131')
   RETURNS uuid
   LANGUAGE plpgsql
 AS $$
@@ -202,17 +203,17 @@ BEGIN
     'INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES (''OD'', %L, %L, ''P-1'') RETURNING id',
     on_date, label));
   PERFORM t.must(who, format(
-    'INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit) VALUES (%1$L, 1, ''6131'', %2$s, 0), (%1$L, 2, ''5141'', 0, %2$s)',
-    d, amount));
+    'INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit) VALUES (%1$L, 1, %3$L, %2$s, 0), (%1$L, 2, ''5141'', 0, %2$s)',
+    d, amount, account));
   RETURN d;
 END
 $$;
 
-CREATE FUNCTION t.submitted(on_date date, who text DEFAULT 'salma', amount numeric DEFAULT 1000) RETURNS uuid
+CREATE FUNCTION t.submitted(on_date date, who text DEFAULT 'salma', amount numeric DEFAULT 1000, account text DEFAULT '6131') RETURNS uuid
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  d uuid := t.draft(on_date, who, amount);
+  d uuid := t.draft(on_date, who, amount, 'Rent', account);
 BEGIN
   PERFORM t.must(who, format('SELECT core.draft_submit(%L)', d));
   RETURN d;
@@ -224,11 +225,11 @@ CREATE FUNCTION t.approve(d uuid) RETURNS text
   LANGUAGE sql
   RETURN (SELECT format('SELECT core.draft_approve(%L, %s)', x.id, x.version) FROM core.draft_entry x WHERE x.id = d);
 
-CREATE FUNCTION t.posted(on_date date, amount numeric DEFAULT 1000) RETURNS bigint
+CREATE FUNCTION t.posted(on_date date, amount numeric DEFAULT 1000, account text DEFAULT '6131') RETURNS bigint
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  d uuid := t.submitted(on_date, 'salma', amount);
+  d uuid := t.submitted(on_date, 'salma', amount, account);
 BEGIN
   RETURN t.must('kenza', t.approve(d));
 END
@@ -240,6 +241,19 @@ CREATE FUNCTION t.reversed(entry bigint) RETURNS bigint
 AS $$
 DECLARE
   d uuid := t.must('salma', format('SELECT core.entry_reverse(%s)', entry));
+BEGIN
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  RETURN t.must('kenza', t.approve(d));
+END
+$$;
+
+-- A purchase of 120,00 from a supplier, posted: the supplier is owed 120,00.
+CREATE FUNCTION t.purchased(supplier text DEFAULT 'Atlas') RETURNS bigint
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  d uuid := t.must('salma', format('SELECT core.draft_from_template(''PUR_EXP'', %L)',
+                     t.purchase(jsonb_build_array(t.item(100)), jsonb_build_object('party_id', t.party(supplier)))));
 BEGIN
   PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
   RETURN t.must('kenza', t.approve(d));
@@ -325,6 +339,14 @@ BEGIN
   END LOOP;
 END
 $$;
+
+-- Removes the fiscal year of this file, for tests that open the first one.
+CREATE FUNCTION t.no_year() RETURNS void
+  LANGUAGE sql
+BEGIN ATOMIC
+  DELETE FROM core.period;
+  DELETE FROM core.fiscal_year;
+END;
 
 -- The close plugin does not exist yet: closes 2025, opens 2026, moves today, and writes the opening
 -- entries draft with the core function that plugin will call.
@@ -473,3 +495,8 @@ SELECT x.c, x.r, '2020-01-01', x.c FROM (VALUES ('T20', 0.20), ('T14', 0.14), ('
 SELECT t.must('kenza', t.publish('PUR_EXP', jsonb_build_array(
          t.line('D', '{expense:6}', 'ht'), t.line('D', '34552', 'tva'), t.line('C', '4411', 'ttc', true))))
  WHERE NOT EXISTS (SELECT 1 FROM core.template WHERE code = 'PUR_EXP');
+
+-- The export matrix comes from a seed migration; until then, what the tests export.
+INSERT INTO core.export_role (kind, role)
+SELECT x.k, x.r::core.app_role FROM (VALUES ('trial_balance', 'auditor'), ('invoice', 'accountant'), ('audit_extract', 'auditor')) x(k, r)
+ WHERE NOT EXISTS (SELECT 1 FROM core.export_role);

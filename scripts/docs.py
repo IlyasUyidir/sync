@@ -25,7 +25,7 @@ MAX_PART_TOKENS = 40000
 
 # Change these numbers only when a rule, test or error code is added on purpose.
 RULE_COUNT = 814
-TEST_COUNT = 315
+TEST_COUNT = 318
 CODE_COUNT = 87
 
 GUARDED = {"G5.3", "C1.12", "C1.19", "C2.17", "C8.4", "C8.23", "C10.2",
@@ -281,7 +281,7 @@ def check():
         for tid in a.tests:
             sec, num = tid.rsplit("-", 1)
             tests[sec].append(int(num))
-            if sec_home.get(sec) != a.name:
+            if sec_home.get("G" if sec.startswith("G") else sec) != a.name:  # G1 to G10 share the heading G
                 fail(f"{a.name}: test {tid} belongs to {sec_home.get(sec)}")
     for sec, nums in tests.items():
         if nums != list(range(1, len(nums) + 1)):

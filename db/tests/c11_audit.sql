@@ -64,7 +64,6 @@ BEGIN
   RETURN NEXT is((SELECT count(*) FROM core.audit_log WHERE action LIKE 'fiscal_year%' OR action = 'period_insert'), 1::bigint, 'fiscal year open, with its 12 periods');
   RETURN NEXT t.one_row('kenza', t.close('2025-01-31'), 'period', 'period_close', '{"status": "open"}', '{"status": "closed"}');
   RETURN NEXT t.one_row('kenza', format('SELECT core.period_reopen(%s, ''r'')', t.month('2025-01-31')), 'period', 'period_reopen', '{"status": "closed"}', '{"status": "open"}');
-  INSERT INTO core.export_role VALUES ('trial_balance', 'auditor') ON CONFLICT DO NOTHING;
   RETURN NEXT t.one_row('omar', $q$SELECT core.export_log('trial_balance', '{"date_from": "2025-01-01", "date_to": "2025-06-30"}')$q$, 'export', 'export_log');
 
   -- own password, then sign-out

@@ -257,3 +257,109 @@ BEGIN
   PERFORM t.disconnect('s', 'a', 'b');
   RETURN NEXT is((a.code, b.code)::text, '(,)', 'two sysadmins reset each other');
 END $$;
+
+CREATE FUNCTION test."C3-9 two accounts added at once see each other"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  add text := 'INSERT INTO core.account (number, label) VALUES (%L, ''x'')';
+  r   record;
+BEGIN
+  r := t.race('salma', format(add, '34211'), 'youssef', format(add, '342111'));
+  RETURN NEXT ok(r.blocked, 'the second waits for the first');
+  RETURN NEXT is((SELECT parent FROM core.account WHERE number = '342111'), '34211', 'its parent is the first');
+  RETURN NEXT is(core.is_postable('34211'), false, 'which is not postable any more');
+  r := t.race('salma', format(add, '34212'), 'youssef', format(add, '34212'));
+  RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-REF-02)', 'the same number twice');
+END $$;
+
+CREATE FUNCTION test."C3-10 no posting on an account going inactive"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  off text := 'UPDATE core.account SET active = false WHERE number = %L';
+  d   uuid;
+  e   uuid;
+  r   record;
+BEGIN
+  PERFORM t.connect('s');
+  PERFORM t.on('s', 'salma', $q$INSERT INTO core.account (number, label) VALUES ('61251', 'a'), ('61252', 'b')$q$);
+  d := (t.on('s', 'postgres', $q$SELECT t.submitted('2025-06-15', 'salma', 10, '61251')$q$)).value;
+  e := (t.on('s', 'postgres', $q$SELECT t.submitted('2025-06-15', 'salma', 10, '61252')$q$)).value;
+  PERFORM t.disconnect('s');
+  r := t.race('kenza', t.approve(d), 'youssef', format(off, '61251'));
+  RETURN NEXT ok(r.blocked, 'the deactivation waits for the posting');
+  RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-REF-04)', 'then is refused');
+  r := t.race('youssef', format(off, '61252'), 'kenza', t.approve(e));
+  RETURN NEXT ok(r.blocked, 'the posting waits for the deactivation');
+  RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-ECR-03)', 'then is refused');
+END $$;
+
+CREATE FUNCTION test."C4-7 two parties with one ICE added at once"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  add text := 'INSERT INTO core.party (kind, name, ice, payment_terms_days, sector_decree_ref) VALUES (''both'', %L, ''000000000000388'', %s, %L)';
+  r   record;
+BEGIN
+  r := t.race('salma', format(add, 'One', 60, NULL), 'youssef', format(add, 'Two', 60, NULL));
+  RETURN NEXT ok(r.blocked, 'the second waits for the first');
+  RETURN NEXT is(((r.second).code, (r.second).message)::text, '(SYNC-REF-02,"Already exists: One has this ICE")', 'then is refused, naming it');
+  RETURN NEXT is((t.run('salma', format(add, 'Three', 150, '  '))).code, 'SYNC-REF-06', '150 days with a blank decree');
+END $$;
+
+-- A reaction trigger holds one validation between its entry and its seal.
+CREATE FUNCTION test."C13-3 a pinned report ignores a later seal"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  q    text := $q$SELECT coalesce(sum(debit), 0) FROM core.trial_balance('2025-06-16', '2025-06-16', false, %s) WHERE account_no = '6131'$q$;
+  slow uuid;
+  fast uuid;
+  e1   bigint;
+  e2   bigint;
+  pin  bigint;
+BEGIN
+  PERFORM t.connect('s', 'a');
+  slow := (t.on('s', 'postgres', $q$SELECT t.submitted('2025-06-16', 'salma', 5)$q$)).value;
+  fast := (t.on('s', 'postgres', $q$SELECT t.draft('2025-06-16', 'salma', 3)$q$)).value;
+  -- Another journal: two validations in one journal take turns on its counter.
+  PERFORM t.on('s', 'salma', format('UPDATE core.draft_entry SET journal_code = ''BQ'' WHERE id = %L', fast));
+  PERFORM t.on('s', 'salma', format('SELECT core.draft_submit(%L)', fast));
+  PERFORM dblink_exec('s', format($q$
+    CREATE FUNCTION t.hold_entry() RETURNS trigger LANGUAGE plpgsql AS
+      $f$BEGIN IF NEW.draft_id = %L THEN PERFORM pg_advisory_xact_lock(4343); END IF; RETURN NULL; END$f$;
+    GRANT USAGE ON SCHEMA t TO sync_engine;
+    CREATE CONSTRAINT TRIGGER m_98_hold AFTER INSERT ON core.entry DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION t.hold_entry()$q$, slow));
+  PERFORM t.on('s', 'postgres', 'SELECT pg_advisory_lock(4343)');
+  PERFORM dblink_send_query('a', t.call('kenza', t.approve(slow)));
+  RETURN NEXT ok(t.waits('a', 'kenza'), 'the first validation has its entry, not its seal');
+  e2 := (t.on('s', 'hicham', t.approve(fast))).value;
+  pin := (SELECT id FROM core.entry_seal WHERE entry_id = e2);
+  PERFORM t.on('s', 'postgres', 'SELECT pg_advisory_unlock(4343)');
+  e1 := (t.result_of('a')).value;
+  PERFORM dblink_exec('s', 'DROP TRIGGER m_98_hold ON core.entry');
+  PERFORM t.disconnect('s', 'a');
+  RETURN NEXT ok(e1 < e2, 'the first entry has the lower id');
+  RETURN NEXT is(t.must('omar', format(q, pin)), '3.00', 'pinned at the second: it alone counts');
+  RETURN NEXT is(t.must('omar', format(q, 'NULL')), '8.00', 'without a pin: both');
+END $$;
+
+CREATE FUNCTION test."C15-5 copies of an invoice are numbered once"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  x text := $q$SELECT core.export_log('invoice', '{"invoice_id": "77"}')$q$;
+  r record;
+  b t.result;
+BEGIN
+  r := t.race('salma', x, 'youssef', x);
+  RETURN NEXT ok(r.blocked, 'the second waits for the first');
+  RETURN NEXT is(((r.first).value::json ->> 'copy_no') || ' ' || ((r.second).value::json ->> 'copy_no'), '1 2', 'copies 1 and 2');
+  -- Two sessions that both read the table before either exports.
+  PERFORM t.connect('s', 'a', 'b');
+  PERFORM t.on('s', 'youssef', 'SELECT 1');
+  PERFORM dblink_exec(c, 'BEGIN ISOLATION LEVEL REPEATABLE READ'), t.on(c, 'postgres', 'SELECT count(*) FROM core.export_log') FROM unnest(ARRAY['a', 'b']) c;
+  PERFORM t.on('a', 'salma', x);
+  PERFORM dblink_exec('a', 'COMMIT');
+  b := t.on('b', 'youssef', x);
+  PERFORM dblink_exec('b', 'COMMIT');
+  PERFORM t.disconnect('s', 'a', 'b');
+  RETURN NEXT is(b.code, '23505', 'the one on an old snapshot fails');
+  RETURN NEXT results_eq($q$SELECT copy_no FROM core.export_log WHERE params ->> 'invoice_id' = '77' ORDER BY 1$q$, 'VALUES (1), (2), (3)', 'no number twice');
+END $$;
