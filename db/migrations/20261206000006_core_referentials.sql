@@ -173,6 +173,9 @@ CREATE POLICY auditor_select         ON core.company FOR SELECT TO auditor USING
 -- R.32
 -- P3.7
 CREATE POLICY sync_owner_insert ON core.account FOR INSERT TO sync_owner WITH CHECK (true);
+-- P3.7
+-- The insert trigger reads the tree to find the parent of each seeded account.
+CREATE POLICY sync_owner_select ON core.account FOR SELECT TO sync_owner USING (true);
 CREATE POLICY sync_engine_select     ON core.account FOR SELECT TO sync_engine USING (true);
 CREATE POLICY sync_engine_update     ON core.account FOR UPDATE TO sync_engine USING (true) WITH CHECK (true);
 CREATE POLICY accountant_select      ON core.account FOR SELECT TO accountant USING (true);

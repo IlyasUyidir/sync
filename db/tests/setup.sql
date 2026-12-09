@@ -459,44 +459,13 @@ SELECT x.name || '@sync.test', initcap(x.name), x.role::core.app_role, '!', fals
   FROM (VALUES ('salma', 'accountant'), ('youssef', 'accountant'), ('kenza', 'finance_manager'),
                ('hicham', 'finance_manager'), ('omar', 'auditor'), ('ilyas', 'sysadmin')) x(name, role);
 
--- The rows below come from seed migrations once those exist: each is added only when missing.
-INSERT INTO core.app_user (email, full_name, role, password_hash, must_change_password)
-SELECT 'system@sync.test', 'System', 'system', '!', false
- WHERE NOT EXISTS (SELECT 1 FROM core.app_user WHERE role = 'system');
+-- Accounts, journals, TVA codes and rates, templates, plugins and the export matrix come from the seed migrations.
 
 INSERT INTO core.company (id, name) VALUES (1, 'Test SARL') ON CONFLICT DO NOTHING;
 UPDATE core.company SET mode = 'demo', demo_today = '2025-06-29';
-
-INSERT INTO core.account (number, label, needs_party)
-SELECT x.* FROM (VALUES ('1111', 'Capital social', false), ('1181', 'Résultat en instance d''affectation', false),
-                        ('3421', 'Clients', true), ('4411', 'Fournisseurs', true), ('5141', 'Banques', false),
-                        ('5161', 'Caisse', false), ('3455', 'État, TVA récupérable', false),
-                        ('34552', 'TVA récupérable sur charges', false), ('6125', 'Achats non stockés', false), ('6131', 'Locations', false), ('7111', 'Ventes', false)) x(n, l, p)
- WHERE NOT EXISTS (SELECT 1 FROM core.account a WHERE a.number = x.n);
-
-INSERT INTO core.journal (code, label, kind, account_no, system_only)
-VALUES ('OD', 'General', 'general', NULL, false), ('ACH', 'Purchases', 'purchases', NULL, false),
-       ('BQ', 'Bank', 'bank', '5141', false), ('AN', 'Opening', 'opening', NULL, true)
-ON CONFLICT DO NOTHING;
 
 SELECT t.must('kenza', $$SELECT core.fiscal_year_open('2025', '2025-01-01', '2025-12-31')$$);
 
 INSERT INTO core.party (kind, name, is_professional, ice)
 VALUES ('supplier', 'Atlas', true, '000000000000097'), ('supplier', 'Hassan', false, NULL);
 
-INSERT INTO core.tva_code (code, label, treatment)
-SELECT x.c, x.c, x.t FROM (VALUES ('T20', 'taxable'), ('T14', 'taxable'), ('T10', 'taxable'), ('EXO', 'exempt_without_deduction')) x(c, t)
- WHERE NOT EXISTS (SELECT 1 FROM core.tva_code c WHERE c.code = x.c);
-INSERT INTO core.tva_rate (code, rate, valid_from, label)
-SELECT x.c, x.r, '2020-01-01', x.c FROM (VALUES ('T20', 0.20), ('T14', 0.14), ('T10', 0.10), ('EXO', 0)) x(c, r)
- WHERE NOT EXISTS (SELECT 1 FROM core.tva_rate r WHERE r.code = x.c);
-
--- C6.19
-SELECT t.must('kenza', t.publish('PUR_EXP', jsonb_build_array(
-         t.line('D', '{expense:6}', 'ht'), t.line('D', '34552', 'tva'), t.line('C', '4411', 'ttc', true))))
- WHERE NOT EXISTS (SELECT 1 FROM core.template WHERE code = 'PUR_EXP');
-
--- The export matrix comes from a seed migration; until then, what the tests export.
-INSERT INTO core.export_role (kind, role)
-SELECT x.k, x.r::core.app_role FROM (VALUES ('trial_balance', 'auditor'), ('invoice', 'accountant'), ('audit_extract', 'auditor')) x(k, r)
- WHERE NOT EXISTS (SELECT 1 FROM core.export_role);

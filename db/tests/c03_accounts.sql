@@ -57,7 +57,7 @@ BEGIN
   r := t.run('salma', format(off, '6131'));
   RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-REF-04 Account still has a balance of 1 250,00', 'a balance');
   r := t.run('salma', format(off, '34552'));
-  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-REF-04 Account is in use by template PUR_EXP', 'a template');
+  RETURN NEXT matches(r.code || ' ' || r.message, '^SYNC-REF-04 Account is in use by template [A-Z_]+$', 'a template');
   r := t.run('salma', format(off, '5161'));
   RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-REF-04 Account is in use by journal BQB', 'a journal');
   RETURN NEXT is((t.run('salma', format(off, '1111'))).code, NULL, 'a free account');

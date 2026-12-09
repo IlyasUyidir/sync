@@ -81,6 +81,9 @@ ALTER TABLE core.template_line   ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECU
 -- R.32
 -- P3.7
 CREATE POLICY sync_owner_insert ON core.tva_code FOR INSERT TO sync_owner WITH CHECK (true);
+-- P3.7
+-- The rate trigger reads the code of each seeded rate.
+CREATE POLICY sync_owner_select ON core.tva_code FOR SELECT TO sync_owner USING (true);
 CREATE POLICY sync_engine_select     ON core.tva_code FOR SELECT TO sync_engine USING (true);
 CREATE POLICY accountant_select      ON core.tva_code FOR SELECT TO accountant USING (true);
 CREATE POLICY finance_manager_select ON core.tva_code FOR SELECT TO finance_manager USING (true);

@@ -2,7 +2,7 @@
 
 Touches: `core/referentials.md`, `core/rules-engine.md`, `features/tva.md`, `features/reports.md`, `features/close.md`, `features/command-bar.md`, `features/exports.md`
 
-SQL: `ref_cgnc` (to write), `ref_rules` (to write)
+SQL: `ref_cgnc`, `ref_rules`
 
 ## P3 Migrations
 
@@ -12,9 +12,10 @@ SQL: `ref_cgnc` (to write), `ref_rules` (to write)
 - P3.4: Reference data are migrations: CGNC accounts, journals, TVA codes and rates, templates, statement layouts, command words, TVA settings, checklist items. Demo data never is.
 - P3.5: Seeded CGNC subset, classes 1–7: every account the templates, layouts, demo and statements need, plus the main 4-digit accounts of each class, with official French labels; includes 1181, 3455, 3456, 34551, 34552, 4421, 4455, 4456, 4481, 6147; `needs_party` on 3421, 4411, 4421, 4481.
 - P3.6: Seeded TVA rates: `valid_from 2020-01-01`, plus the LF 2024–2026 steps for the seeded codes that changed.
-- P3.7: Other seeds: journals (C5.7), templates (C6.19–C6.31), `system` user, `core.plugin`, `core.export_role` (F11.10–F11.22), TVA account roles (F6.7), default deadline rule (F6.4), cash limits 5 000 / 50 000 from 2020-01-01 with `over_limit = whole` (F6.5), 106-I prefixes (F6.6), CPC and bilan layouts (F7.7), command words (F10.3), default checklist items (F8.3). Seed migrations run as `sync_owner`, which holds an INSERT policy on each seeded table (row security stays forced).
+- P3.7: Other seeds: the `system` user (in `ref_cgnc`, the first seed, as it signs P3.10), journals (C5.7), templates (C6.19–C6.31), `core.plugin`, `core.export_role` (F11.10–F11.22), TVA account roles (F6.7), default deadline rule (F6.4), cash limits 5 000 / 50 000 from 2020-01-01 with `over_limit = whole` (F6.5), 106-I prefixes (F6.6), CPC and bilan layouts (F7.7), command words (F10.3), default checklist items (F8.3). Seed migrations run as `sync_owner`, which holds an INSERT policy on each seeded table (row security stays forced).
 - P3.8: After migrating, `db/schema.sql` is dumped and committed; CI checks it matches a fresh migrate.
 - P3.9: Lint refuses a migration that DROPs, UPDATEs, DELETEs or TRUNCATEs an append-only table (G7.4).
+- P3.10: A seed migration turns row audit off while it inserts, then writes one audit row as the `system` user: action `seed`, object the migration's name, `after` the row counts. No seeded row has its own audit row.
 
 ## Tests
 
@@ -22,3 +23,6 @@ SQL: `ref_cgnc` (to write), `ref_rules` (to write)
 - [P3-2] the committed `schema.sql` equals the dump of a fresh migrate.
 - [P3-3] a migration with a DELETE on `core.entry_line` fails the lint.
 - [P3-4] after the migrations, `sync_backup` and the four user roles cannot execute any function of schema `ext`; the owner roles can.
+- [P3-5] after the migrations the audit trail starts with exactly one `seed` row per seed migration, by the `system` user, and holds no row per seeded row.
+- [P3-6] every seeded template, republished unchanged by a Finance manager, is accepted; a preview of each gives balanced lines.
+- [P3-7] the seeded journals and TVA rates are exactly those of C5.7 and P3.6; an accountant's draft in `AN` is refused.

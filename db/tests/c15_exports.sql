@@ -61,3 +61,23 @@ BEGIN
   RETURN NEXT is(t.must('omar', format(q, s ->> 'upto_seal')), '0', 'regenerated: no account');
   RETURN NEXT is(t.must('omar', format(q, 'NULL')), '2', 'without the stamp: two');
 END $$;
+
+-- The matrix of F11.11–F11.22, written out here rather than read from the table it checks.
+CREATE FUNCTION test."C15-1 each export kind is refused outside its roles"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  books  text[] := ARRAY['salma', 'kenza', 'omar'];
+  x      record;
+  who    text;
+  code   text;
+BEGIN
+  FOR x IN SELECT k, CASE k WHEN 'party_data' THEN ARRAY['kenza'] WHEN 'audit_extract' THEN ARRAY['omar']
+                            WHEN 'security_log' THEN ARRAY['ilyas'] ELSE books END AS allowed
+             FROM unnest(ARRAY['trial_balance', 'general_ledger', 'journal', 'cpc', 'bilan', 'tva_return', 'aged_balance', 'bank_reconciliation',
+                         'invoice', 'ledger_csv', 'inventory_book', 'party_data', 'audit_extract', 'security_log']) k LOOP
+    FOREACH who IN ARRAY ARRAY['salma', 'kenza', 'omar', 'ilyas'] LOOP
+      code := (t.run(who, t.export(x.k, '{"date_from": "2025-01-01", "date_to": "2025-06-30", "invoice_id": "1"}'))).code;
+      RETURN NEXT is(code, CASE WHEN who = ANY (x.allowed) THEN NULL ELSE 'SYNC-EXP-01' END, x.k || ' by ' || who);
+    END LOOP;
+  END LOOP;
+END $$;
