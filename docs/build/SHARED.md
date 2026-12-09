@@ -123,7 +123,7 @@ SQL: `roles_extensions`, `core_base`
 - R.39: `core.session` is read only by `sysadmin`, through `core.session_list`.
 - R.40: `core.party` and sub-accounts of `core.account`: INSERT and UPDATE by `accountant` and `finance_manager`.
 - R.41: `ops` views: read by `sysadmin` only.
-- R.42: Each row-security grant is one named policy per role and command, written in that table's migration.
+- R.42: Each row-security grant is one named policy per role and command, written in that table's migration; a plugin's read of a core table is written in the plugin's migration (C16.2).
 - R.43: Views that must respect row security are created `with (security_invoker = true)`.
 - R.44: Only `sync_engine` (and `sync_backup`, whose dump P5.3 must read every table) reads `password_hash`, `refresh_hash`, `prev_refresh_hash` and every other `*_hash` column of `core.app_user` and `core.session`.
 

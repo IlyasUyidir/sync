@@ -2,7 +2,7 @@
 
 Touches: `core/ledger.md`, `core/referentials.md`, `features/tva.md`
 
-SQL: `core_rules`, `core_engine`
+SQL: `core_rules`, `core_engine`, `core_engine_dates`
 
 ## C6 TVA codes, rates, templates, engine
 
@@ -38,7 +38,7 @@ SQL: `core_rules`, `core_engine`
 - C6.30: `CUST_ADVANCE` BQ: D {journal} amount · C 4421 amount party, the 4421 line carrying the TVA code.
 - C6.31: `ADVANCE_APPLY` OD: D 4421 amount party · C 3421 amount party.
 - C6.32: Engine = `core.engine_lines(template, version, params) returns setof draft line`.
-- C6.33: Engine input: template, date, party, label, piece ref, document, and either `items` (HT, TVA code, chosen accounts) or one `amount`.
+- C6.33: Engine input: template, date, document date (default the date; it picks the rates, C6.7), party, label, piece ref, document, and either `items` (HT, TVA code, chosen accounts) or one `amount`.
 - C6.34: Engine step 1: load the template version; every account the user chooses (`param`) is postable and under its prefix (`SYNC-RULE-02`). Fixed and journal accounts are checked at publish (C6.17) and again when the draft is submitted (C8.10).
 - C6.35: Engine step 2: per item, HT ≥ 0,01; rate for (code, date) or `SYNC-RULE-01`.
 - C6.36: Engine step 3: `ht` lines: one line per (resolved account, TVA code), HT summed over items, carrying the code.

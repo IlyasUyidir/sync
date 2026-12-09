@@ -1,161 +1,79 @@
 # Invoices, payments, matching
 
-Touches: `core/rules-engine.md`, `features/tva.md`
+Touches: `core/ledger.md`, `core/rules-engine.md`, `features/tva.md`
 
-SQL: `inv` (to write)
+SQL: `inv`
 
 ## F4 Invoices, payments, matching
 
 - F4.1: Invoice kinds: `sale`, `sale_credit` (credit note we issue), `purchase`, `purchase_credit`.
 - F4.2: Header: party; invoice date (the document's date); due date; posting date (the entry date); supplier number; notes.
-- F4.3: Due date default = invoice date + the party's payment terms; editable 0–120 days after the invoice date, up to 180 with the party's `sector_decree_ref`.
-- F4.4: Posting date default = invoice date; if that date is in a closed period or a locked TVA period: the first day that is in an open period and on or after `tva.first_unlocked_day()`.
-- F4.5: Supplier number: required for `purchase` and `purchase_credit`, absent otherwise; unique per supplier among invoices not `cancelled` (`SYNC-INV-02`), checked under an advisory lock on the party.
-- F4.6: Items: description, quantity (> 0, 3 decimals), unit price (≥ 0), discount % (0–100), TVA code, account (sales under `71`, purchases under `6`).
+- F4.3: Due date default = invoice date + the party's payment terms; editable 0–120 days after the invoice date, up to 180 with the party's `sector_decree_ref` (`SYNC-INV-16`).
+- F4.4: Posting date default = invoice date; if that date is in no open period (a closed one, or outside every fiscal year) or in a locked TVA period: the first day on or after it that is in an open period and on or after `tva.first_unlocked_day()`; no such day → the invoice date stays and submit refuses it. No TVA lock is read while the `tva` plugin is not installed.
+- F4.5: Supplier number: required for `purchase` and `purchase_credit`, absent otherwise; unique per supplier among invoices neither `cancelled` nor with a discarded draft (`SYNC-INV-02`), checked under an advisory lock on the party.
+- F4.6: Items: description, quantity (> 0, 3 decimals), unit price (≥ 0), discount % (0–100), TVA code, account (sales under `71`, purchases under `6`) (`SYNC-INV-17`).
 - F4.7: Item HT = `round(quantity × unit_price × (1 − discount_pct / 100), 2)` per item.
 - F4.8: Invoice total must be above 0 (`SYNC-INV-11`).
 - F4.9: Asset purchases: a `PUR_ASSET` draft (4481 with the party) from the Inbox, matched like any party line.
 - F4.10: A document mixing supplies and an asset gives a purchase invoice plus a `PUR_ASSET` draft; the duplicate-piece warning is expected.
-- F4.11: Writing or changing an invoice regenerates its draft with the engine: journal `VTE` or `ACH`, base line per (account, code), tax line per code, one TTC line on 3421 or 4411 with the party; `meta.inv`.
-- F4.12: Invoice draft lines edited by hand → submit refused (`SYNC-INV-05`).
+- F4.11: Writing or changing an invoice regenerates its draft with the engine, dated on the posting date, at the TVA rates of the invoice date (a credit note: of the credited invoice's date): journal `VTE` or `ACH`, base line per (account, code), tax line per code, one TTC line on 3421 or 4411 with the party; `meta.inv`.
+- F4.12: Invoice draft lines, journal or date edited by hand → submit refused (`SYNC-INV-05`).
 - F4.13: Purchases: a code's tax may be the printed amount (`inv.tax_override`, purchase kinds only, C6.38).
-- F4.14: Supplier without ICE → not deductible: TTC on the expense, no 34552 line, badge.
+- F4.14: Supplier without ICE → not deductible, whatever the `deductible` flag: TTC on the expense, no 34552 line, badge.
 - F4.15: A purchase or purchase credit has a `deductible` flag (default true; always true on sales); false → not deductible as F4.14.
-- F4.16: An invoice and its items cannot change once its draft is submitted (`SYNC-INV-01`); editable again only after reject or withdraw.
+- F4.16: An invoice and its items cannot change once its draft is submitted (`SYNC-INV-01`); editable again only after reject or withdraw; never once posted.
 - F4.17: A sale validates only if `core.company_ready_for_sales()` returns nothing (`SYNC-INV-06`) and a professional customer has an ICE (`SYNC-INV-07`).
 - F4.18: An individual customer needs no ICE; none is printed.
-- F4.19: Sale numbering: `FAC-2025-0006`; credit notes `AV-2025-0001`; per series and fiscal year, gapless, given at validation from `inv.number_counter`.
+- F4.19: Sale numbering: `FAC-2025-0006`; sale credit notes (`sale_credit`) `AV-2025-0001`; per series and fiscal year of the posting date (the year shown is that fiscal year's label), gapless, given at validation from `inv.number_counter`. Purchases and purchase credit notes get no number of ours: the supplier number is their reference.
 - F4.20: A sale or credit note dated before the last numbered one of its series → warning `inv_date_order` at submit, never a refusal.
-- F4.21: At numbering, seller and customer details are snapshotted in `inv.invoice_snapshot`; reprints use the snapshot.
-- F4.22: A credit note references one posted invoice of the same party; items copied and may be reduced; total credited never exceeds the invoice TTC (`SYNC-INV-03`, with the remaining amount).
+- F4.21: At numbering, seller and customer details are snapshotted in `inv.invoice_snapshot`: seller = the company's `name`, `legal_form`, `address`, `city`, `ice`, `if_number`, `rc_number`, `tp_number`, `cnss_number`, `capital`, `phone`, `email`; customer = the party's `name`, `is_professional`, `ice`, `if_number`, `rc_number`, `address`, `city`. Reprints use the snapshot.
+- F4.22: A credit note references one posted invoice of the same party that is not `cancelled`: a `sale_credit` a `sale`, a `purchase_credit` a `purchase`, never a credit note (`SYNC-INV-15`). Each item names a line of the credited invoice and copies its description, TVA code, account and discount; its quantity and unit price are at most that line's (`SYNC-INV-17`). Total credited never exceeds the invoice TTC (`SYNC-INV-03`, with the remaining amount): when made and at submit, counting credit notes posted or submitted; at validation, counting those posted, under an advisory lock on the credited invoice.
 - F4.23: A sale or credit note entry is never reversed: it is cancelled by a credit note (`SYNC-INV-04`).
-- F4.24: A purchase invoice entry can be reversed; the invoice becomes `cancelled`.
-- F4.25: "Record payment" from one or more invoices of one party: `CUST_PAY` / `SUPP_PAY` (bank) or `CUST_PAY_CASH` / `SUPP_PAY_CASH`; amount defaults to the open amount; planned allocation in `meta.inv.allocate`; matches created when the payment entry is validated.
+- F4.24: A purchase or purchase credit entry can be reversed; the invoice becomes `cancelled`.
+- F4.25: "Record payment" from one or more `sale` or `purchase` invoices of one party: `CUST_PAY` / `SUPP_PAY` (bank) or `CUST_PAY_CASH` / `SUPP_PAY_CASH`; each planned allocation defaults to its invoice's open amount; the amount defaults to their sum and may exceed it (F4.40) but not fall below it (`SYNC-INV-19`); planned allocation in `meta.inv.allocate`; matches created when the payment entry is validated.
 - F4.26: Payment evidence: method `transfer`, `cheque`, `card`, `bill`, `compensation` or `cash`, stored in `inv.payment`.
-- F4.27: Proof: cheque number, transfer reference or bill number in `reference`; `compensation` needs the signed agreement attached (`offset_doc_id`).
-- F4.28: `cash` only on a cash journal; bank journals need a non-cash method.
+- F4.27: Proof: cheque number, transfer reference, bill number or card authorisation number in `reference` (`SYNC-INV-13`); `compensation` needs the signed agreement attached (`offset_doc_id`).
+- F4.28: A cash journal takes only `cash`; a bank journal takes any other method (`SYNC-INV-14`).
 - F4.29: TVA reads the payment method from `inv.payment`, never from the journal.
-- F4.30: A payment posted by hand gets its record through `inv.payment_evidence_add` (same checks as `inv_payment_evidence`; audited, category `plugin`; refused if a row exists).
+- F4.30: A payment posted by hand gets its record through `inv.payment_evidence_add` (same checks as `inv_payment_evidence`; audited, category `plugin`; refused if a row exists, `SYNC-INV-12`).
 - F4.31: Manual matching: a debit line and a credit line of the same party on the same collective account, with an amount (`SYNC-INV-08`).
 - F4.32: Partial matching is allowed; never beyond a line's remaining amount (`SYNC-INV-09`), checked under an advisory lock on the party.
 - F4.33: Unmatching adds an `unmatch` row pointing at the match, with a reason; nothing is edited.
 - F4.34: Matching writes no ledger line and never changes a balance.
-- F4.35: Not matchable: lines in journal `AN`, lines of reversed entries, lines of reversals.
-- F4.36: An allocation's date = the later `entry_date` of its two lines.
-- F4.37: Advance: "Record advance" posts `CUST_ADVANCE` (bank → 4421, full amount, with its TVA code).
-- F4.38: When the invoice exists, "Apply advance" posts `ADVANCE_APPLY` (4421 → 3421, same party); that line is matched to the invoice like a payment.
+- F4.35: Not matchable: lines in journal `AN`, lines of reversed entries, lines of reversals (`SYNC-INV-20`).
+- F4.36: An allocation's date (`on_date`): a match's = the later `entry_date` of its two lines; an unmatch's = `core.today()` when written; set by the BEFORE INSERT trigger.
+- F4.37: Advance: "Record advance" (`inv.advance_draft`) posts `CUST_ADVANCE` (bank → 4421, full amount, with its TVA code), with payment evidence as F4.26–F4.28.
+- F4.38: When the invoice exists, "Apply advance" (`inv.advance_apply`) posts `ADVANCE_APPLY` (4421 → 3421, same party); at validation its 4421 line is matched to the advance's line and its 3421 line to the invoice, as F4.49 does for a payment.
 - F4.39: Cash to one supplier above the `tva.cash_limit` per day or per month → warning on the payment draft that TVA above the limit will not be deductible.
 - F4.40: An overpayment stays unapplied on the party, shows in the aged balance and can be matched later.
-- F4.41: Statuses are computed, never stored: before posting from the draft (`draft`, `submitted`, `rejected`, `discarded`); after posting `open`, `partly_paid`, `paid`, `overdue`, `credited`, `cancelled`.
-- F4.42: `overdue` = open and due date before `core.today()`, with days late.
-- F4.43: Aged balance as of a date, customers (3421) or suppliers (4411, 4481), per party: not due, 1–30, 31–60, 61–90, 91–120, over 120 days past due, plus unapplied payments or credits.
-- F4.44: Each party's aged-balance total = its balance on the collective account at that date.
+- F4.41: Statuses are computed, never stored: before posting from the draft (`draft`, `submitted`, `rejected`, `discarded`); after posting the first that applies, in this order: `cancelled` (entry reversed, or credit notes posted for its whole TTC), `paid` (open amount 0), `overdue` (F4.42), `partly_paid` (open amount below its TTC minus its posted credit notes), `credited` (a posted credit note), `open`.
+- F4.42: `overdue` = a `sale` or `purchase` with an open amount above 0 and a due date before `core.today()`, with days late.
+- F4.43: Aged balance as of a date, customers (3421, 4421) or suppliers (4411, 4481), per party: not due, 1–30, 31–60, 61–90, 91–120, over 120 days past due, plus unapplied payments, advances or credits.
+- F4.44: Each party's aged-balance total = its balance on its side's collective accounts at that date (customers debit minus credit, suppliers credit minus debit).
 - F4.45: Open items live across fiscal years; AN lines never take part.
-- F4.46: Party history: invoices, payments, open amount, average days to pay over 12 months, templates used.
+- F4.46: Party history: invoices, payments, open amount, average days to pay (from the invoice date to the match that paid it, over invoices paid in the 12 months up to `core.today()`), templates used.
 - F4.47: Reaction `m_10_inv`: `meta.inv.invoice_id` on a `sale` or `sale_credit` → next number, `inv.invoice_number` row, `inv.invoice_snapshot` row.
-- F4.48: Reaction `m_10_inv`: `meta.inv.payment` → one `inv.payment` row; the method is `cash` exactly when the entry's journal kind is `cash`.
-- F4.49: Reaction `m_10_inv`: `meta.inv.allocate` → `inv.allocation` rows (source `payment`) from the entry's collective line to each planned invoice line.
+- F4.48: Reaction `m_10_inv`: `meta.inv.payment` → one `inv.payment` row; the method is `cash` exactly when the entry's journal kind is `cash` (`SYNC-INV-14`).
+- F4.49: Reaction `m_10_inv`: `meta.inv.allocate` → `inv.allocation` rows (source `payment`): for each planned line, the entry's own line on the same account and party, on the other side, matched for the planned amount.
 - F4.50: `inv.allocation` BEFORE INSERT for a match: both lines on the same collective account and party; debit line has a debit, credit line a credit; neither in journal `AN`; neither entry reversed nor a reversal; amount ≤ what remains on each line.
-- F4.51: `inv.allocation` BEFORE INSERT for an unmatch: target is an active match; same lines and amount; reason required.
-- F4.52: Draft check `inv_consistency` (block): invoice draft lines equal `core.engine_lines` for its items; credit note total ≤ remaining; sale needs `core.company_ready_for_sales()` and a professional customer's ICE; supplier number free.
-- F4.53: Draft check `inv_payment_evidence` (block): payment draft on a bank journal needs a non-cash method and its reference; `compensation` needs the signed agreement; `cash` only on a cash journal.
+- F4.51: `inv.allocation` BEFORE INSERT for an unmatch: target is an active match (`SYNC-INV-18`); same lines and amount; reason required (`SYNC-PER-04`).
+- F4.52: Draft check `inv_consistency` (block, modes `submit` and `approve`): invoice draft lines, journal and date equal what F4.11 gives for its items; credit note as F4.22; sale needs `core.company_ready_for_sales()` and a professional customer's ICE; supplier number free.
+- F4.53: Draft check `inv_payment_evidence` (block): a payment draft with `meta.inv.payment` follows F4.27 and F4.28.
 - F4.54: Draft check `inv_cash_limit` (warn): F4.39.
-- F4.55: Draft check `inv_reverse` (block, mode `reverse`): target entry belongs to a `sale` or `sale_credit`, or a line of it is in an active match.
+- F4.55: Draft check `inv_reverse` (block, mode `reverse`): target entry belongs to a `sale` or `sale_credit` (`SYNC-INV-04`), or a line of it is in an active match (`SYNC-INV-10`).
 - F4.56: `inv.v_allocation_active`: match rows with no unmatch row.
 - F4.57: `inv.v_invoice`: invoice with number, HT, TVA, TTC (from draft or entry lines), open amount, status, `days_late`.
 - F4.58: `inv.v_open_item`: lines on collective accounts across all years, excluding journal `AN`, reversed entries and reversals; with matched amount, open amount, due date (the invoice's, else entry date + party terms).
-- F4.59: `inv.invoice_create(invoice jsonb)`: caller `accountant`; invoice, items and draft.
-- F4.60: `inv.invoice_update(id, draft_version, invoice jsonb)`: caller `accountant` (maker); replaces items and calls `core.draft_regenerate`.
-- F4.61: `inv.credit_note_create(invoice_id, items jsonb)`: caller `accountant`.
-- F4.62: `inv.payment_draft(party_id, allocate jsonb, method, reference, instrument_date, offset_doc_id, date, journal)`: caller `accountant`.
+- F4.59: `inv.invoice_create(invoice jsonb)`: caller `accountant`; invoice, items and draft; `sale` or `purchase` only.
+- F4.60: `inv.invoice_update(id, draft_version, invoice jsonb)`: caller `accountant` (maker); replaces header and items and calls `core.draft_regenerate`.
+- F4.61: `inv.credit_note_create(invoice_id, note jsonb)`: caller `accountant`; `note` holds the header (invoice date, due date, posting date, supplier number of a purchase credit, notes, document) and `items` (credited line, quantity, unit price; every line in full when absent).
+- F4.62: `inv.payment_draft(party_id, allocate jsonb, method, reference, instrument_date, offset_doc_id, date, journal, amount)`: caller `accountant`; `allocate` = `[{invoice_id, amount}]`.
 - F4.63: `inv.payment_evidence_add(entry_id, method, reference, instrument_date, offset_doc_id)`: caller `accountant`.
 - F4.64: `inv.allocate(debit_line_id, credit_line_id, amount)` and `inv.unmatch(allocation_id, reason)`: caller `accountant`.
 - F4.65: `inv.aged_balance(as_of, side, upto_seal)` and `inv.party_history(party_id)`: caller books readers.
-
-## Tables
-
-Columns of the schema, until its migration exists (G0.2).
-
-```sql
-inv.invoice
-  id                 uuid pk default gen_random_uuid()
-  kind               text not null check (kind in ('sale','sale_credit','purchase','purchase_credit'))
-  party_id           uuid → core.party not null
-  invoice_date       date not null
-  due_date           date not null
-  posting_date       date not null
-  supplier_number    text null
-  credits_invoice_id uuid → inv.invoice null
-  deductible         bool not null default true
-  notes              text null
-  draft_id           uuid → core.draft_entry not null unique
-  check (due_date between invoice_date and invoice_date + 180)   -- > 120 needs the party's sector_decree_ref (trigger)
-  check ((kind in ('purchase','purchase_credit')) = (supplier_number is not null))
-  check ((kind in ('sale_credit','purchase_credit')) = (credits_invoice_id is not null))
-  check (kind in ('purchase','purchase_credit') or deductible)
-
-inv.invoice_item
-  invoice_id    uuid → inv.invoice not null on delete cascade
-  line_no       smallint not null
-  description   text not null
-  quantity      numeric(12,3) not null check (quantity > 0)
-  unit_price    numeric(14,2) not null check (unit_price >= 0)
-  discount_pct  numeric(5,2) not null default 0 check (discount_pct between 0 and 100)
-  tva_code      text not null
-  account_no    text → core.account not null
-  ht            numeric(14,2) generated always as
-                (round(quantity * unit_price * (1 - discount_pct / 100), 2)) stored
-  pk (invoice_id, line_no)
-
-inv.tax_override                                   -- purchases only (trigger: invoice kind purchase or purchase_credit)
-  invoice_id  uuid → inv.invoice on delete cascade
-  tva_code    text → core.tva_code
-  amount      numeric(14,2) not null check (amount >= 0)
-  pk (invoice_id, tva_code)
-
-inv.number_counter
-  fiscal_year_id  int → core.fiscal_year
-  series          text check (series in ('FAC','AV'))
-  last_number     int not null default 0
-  pk (fiscal_year_id, series)
-
-inv.invoice_number                                 -- append-only
-  invoice_id      uuid pk → inv.invoice
-  series          text not null
-  fiscal_year_id  int not null
-  number          int not null
-  entry_id        bigint → core.entry not null unique
-  ref             text not null                    -- 'FAC-2025-0006'
-  unique (series, fiscal_year_id, number)
-
-inv.invoice_snapshot                               -- append-only, written with the number
-  invoice_id  uuid pk → inv.invoice
-  seller      jsonb not null                       -- company fields at numbering time
-  customer    jsonb not null                       -- party fields at numbering time
-
-inv.payment                                        -- append-only, written by m_10_inv
-  entry_id        bigint pk → core.entry           -- the payment entry
-  method          text not null check (method in
-                  ('transfer','cheque','card','bill','compensation','cash'))
-  reference       text null                        -- cheque no., transfer ref., bill no.
-  instrument_date date null                        -- cheque or bill date, if different
-  offset_doc_id   uuid → core.document null        -- signed offset agreement (compensation)
-  check (method = 'cash' or reference is not null or method = 'compensation')
-  check (method <> 'compensation' or offset_doc_id is not null)
-  check ((method = 'cash') = (entry journal kind is 'cash'))      -- enforced by the reaction
-
-inv.allocation                                     -- append-only (matching)
-  id              bigint generated always as identity pk
-  kind            text not null check (kind in ('match','unmatch'))
-  debit_line_id   bigint → core.entry_line not null
-  credit_line_id  bigint → core.entry_line not null
-  amount          numeric(14,2) not null check (amount > 0)
-  unmatches_id    bigint → inv.allocation null unique
-  source          text not null check (source in ('payment','manual'))
-  reason          text null
-  check ((kind = 'unmatch') = (unmatches_id is not null))
-  check (kind = 'match' or reason is not null)
-```
+- F4.66: Reaction `m_10_inv`: a posted credit note is matched to the credited invoice's party line (source `credit`) up to what remains on it; the rest stays unapplied on the party.
+- F4.67: In modes `approve` and `reverse` a check raises its blocker's own code; in mode `submit` each blocker is listed (`SYNC-ECR-15`), its message ending with its code.
+- F4.68: `inv.advance_draft(party_id, amount, tva_code, method, reference, instrument_date, offset_doc_id, date, journal)` and `inv.advance_apply(invoice_id, advance_line_id, amount, date)`: caller `accountant`.
 
 ## Error codes
 
@@ -172,17 +90,26 @@ Code · HTTP · message.
 - SYNC-INV-09 · 422 · Amount is more than what remains to match (x)
 - SYNC-INV-10 · 409 · Line is matched (allocation x); unmatch it first
 - SYNC-INV-11 · 422 · Invoice total must be above 0
+- SYNC-INV-12 · 409 · This payment already has its evidence
+- SYNC-INV-13 · 422 · Add the payment proof: x
+- SYNC-INV-14 · 422 · Method x doesn't fit journal y
+- SYNC-INV-15 · 422 · A credit note needs a posted x of the same party, not cancelled
+- SYNC-INV-16 · 422 · Due date must be within x days of the invoice date
+- SYNC-INV-17 · 422 · Item x: y
+- SYNC-INV-18 · 409 · Allocation x is not an active match
+- SYNC-INV-19 · 422 · Allocations exceed the payment amount (x)
+- SYNC-INV-20 · 422 · Line x can't be matched: opening entry, reversed entry or reversal
 
 ## Tests
 
 - [F4-1] a sale with T20 and T10 items → one base line per (account, code), one 4455 line per code, one 3421 TTC line with the party.
 - [F4-2] invoice numbers are given at validation; a rejected invoice validated later leaves no gap.
-- [F4-3] an invoice cannot change once its draft is submitted.
+- [F4-3] an invoice cannot change once its draft is submitted, nor once it is posted.
 - [F4-4] a payment with a planned allocation creates the matches at validation; the invoice becomes `paid`.
 - [F4-5] a partial payment → `partly_paid` with the right open amount.
 - [F4-6] an overpayment shows as unapplied in the aged balance.
-- [F4-7] aged balance per party = party balance on 3421 (and 4411) at the same date.
-- [F4-8] reversing a sale invoice's entry → refused, naming the credit note path.
+- [F4-7] aged balance per party = party balance on its side's collective accounts at the same date, customers and suppliers.
+- [F4-8] reversing a sale or a sale credit note entry → refused with `SYNC-INV-04`.
 - [F4-9] a credit note above the remaining amount → refused, with the remaining amount.
 - [F4-10] a supplier without ICE → no 34552 line; TTC on the expense.
 - [F4-11] a duplicate supplier number for one supplier → refused.
@@ -197,8 +124,22 @@ Code · HTTP · message.
 - [F4-20] one transfer paying two invoices, the second partly → one payment entry, two matches; statuses `paid` and `partly_paid`.
 - [F4-21] an invoice dated in a closed month or a locked TVA period → posting date = first day in an open month after the last TVA lock; invoice date unchanged.
 - [F4-22] a sale to an individual validates without ICE; its PDF prints no customer ICE.
-- [F4-23] a supplier number reused after the earlier invoice was cancelled → allowed.
+- [F4-23] a supplier number reused after the earlier invoice was cancelled, or its draft discarded → allowed.
 - [F4-24] matching lines of two different parties → `SYNC-INV-08`.
 - [F4-25] an invoice with total 0 → `SYNC-INV-11`.
 - [F4-26] one document giving a purchase invoice and a `PUR_ASSET` draft → both submit; the duplicate-piece warning is shown.
 - [F4-27] quantity 0,333 at 3,00 → item HT 1,00.
+- [F4-28] a second payment on a paid invoice, or a manual match above a line's remaining amount → `SYNC-INV-09`.
+- [F4-29] two credit notes of 600,00 on an invoice of 1 000,00 validated at the same moment → one posts, the other gets `SYNC-INV-03`.
+- [F4-30] two payments each planning 700,00 on an invoice of 1 000,00 validated at the same moment → one posts, the other gets `SYNC-INV-09`.
+- [F4-31] matching an AN line, a line of a reversed entry or a line of a reversal → refused.
+- [F4-32] reversing a purchase → `cancelled`, its supplier number free again; reversing a matched purchase → `SYNC-INV-10`.
+- [F4-33] evidence added to a hand-posted payment → one `inv.payment` row and one `plugin` audit row; a second add → `SYNC-INV-12`.
+- [F4-34] a due date 150 days after the invoice date → `SYNC-INV-16` without the party's `sector_decree_ref`, accepted with it.
+- [F4-35] cash to one supplier above the daily limit → warning on the draft, never a refusal.
+- [F4-36] a credit note item above its credited line → `SYNC-INV-17`; a credit note on an unposted invoice, on a credit note or on a cancelled purchase → `SYNC-INV-15`.
+- [F4-37] a credit note of 200,00 on a sale of 1 000,00 → open 800,00, `credited`; a payment of 300,00 then → `partly_paid`, open 500,00.
+- [F4-38] a sale dated 31/12/2025 posted on 01/01/2026 → `FAC-2026-0001`, at the T14 rate of 31/12/2025.
+- [F4-39] a cheque on a cash journal → refused at submit with `SYNC-INV-14`.
+- [F4-40] a purchase credit note keeps its own supplier number and gets no `AV` number.
+- [F4-41] party history: an invoice dated 10/01 paid 200,00 on 10/02 and 800,00 on 10/05 → 120 days to pay.

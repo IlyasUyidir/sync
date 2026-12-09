@@ -66,7 +66,7 @@ Verify: A plugin reaches the core only through its studs, cannot write core tabl
 No SQL yet, so the reviewer looks for rules that contradict each other, cannot be built, or leave a case undecided.
 
 ### invoices
-Status: next
+Status: done
 Areas: invoices
 Verify: Numbering, snapshot, credit notes, payments and matching in F4 never contradict each other, and an invoice cannot be paid twice or altered after numbering.
 
@@ -159,6 +159,7 @@ Verify: The hand-over from a submitted draft to a posted entry: who may post, wh
 ### invoice-posting
 Status: optional
 Areas: ledger, invoices, journal
+SQL: no
 Verify: Posting an invoice, a credit note, a payment or a journal entry gives the numbers, accounts and `meta` keys the invoice and journal rules expect.
 
 ### calendar
@@ -176,6 +177,7 @@ Verify: The TVA code chosen on an invoice, and the accounts and periods it uses,
 ### intake
 Status: optional
 Areas: inbox, drafts, invoices
+SQL: no
 Verify: The path from an uploaded document to a draft invoice loses nothing and duplicates nothing.
 
 ### cash
@@ -193,6 +195,7 @@ Verify: Returns, locks and filing in F6 use the invoice data of F4 and the stamp
 ### command
 Status: optional
 Areas: command-bar, drafts, invoices
+SQL: no
 Verify: Each typed command creates the same draft or invoice a screen would, with the same checks.
 
 ### closing
