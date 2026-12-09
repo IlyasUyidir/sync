@@ -66,6 +66,7 @@ CREATE TABLE core.jwt_key (
 
 -- C2.1, R.44
 GRANT SELECT, INSERT, UPDATE ON core.app_user, core.session TO sync_engine;
+GRANT DELETE ON core.session TO sync_engine;
 GRANT SELECT, INSERT, UPDATE, DELETE ON core.login_guard TO sync_engine;
 GRANT SELECT ON core.jwt_key TO sync_engine;
 
@@ -86,6 +87,9 @@ CREATE POLICY sync_engine_update ON core.app_user FOR UPDATE TO sync_engine USIN
 CREATE POLICY sync_engine_select ON core.session FOR SELECT TO sync_engine USING (true);
 CREATE POLICY sync_engine_insert ON core.session FOR INSERT TO sync_engine WITH CHECK (true);
 CREATE POLICY sync_engine_update ON core.session FOR UPDATE TO sync_engine USING (true) WITH CHECK (true);
+-- P6.8
+-- ops.purge() deletes only sessions that ended.
+CREATE POLICY sync_engine_delete ON core.session FOR DELETE TO sync_engine USING (revoked_at IS NOT NULL OR expires_at < now());
 
 CREATE POLICY sync_engine_select ON core.login_guard FOR SELECT TO sync_engine USING (true);
 CREATE POLICY sync_engine_insert ON core.login_guard FOR INSERT TO sync_engine WITH CHECK (true);

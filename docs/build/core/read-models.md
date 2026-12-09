@@ -2,7 +2,7 @@
 
 Touches: `features/exports.md`, `features/reports.md`
 
-SQL: `core_read_models`, `core_views` (to write)
+SQL: `core_read_models`, `core_views`
 
 ## C13 Read models
 
@@ -49,6 +49,7 @@ Code · HTTP · message.
 - [C13-1] on demo data, total debit = total credit.
 - [C13-2] C13.10 is met: trial balance for a fiscal year of 50 000 lines in under 1 second.
 - [C13-3] a report with `upto_seal = N` ignores entries sealed above N, including an entry with a lower id that committed after the pin.
+- [C13-4] the views: an entry and its reversal show as `reversed` / `is_reversal` with the refs and names of maker and checker; a draft shows its totals, difference and core problems; an account with a sub-account is not postable; an open month shows its live drafts and plugin blockers; the Sysadmin reads none of them.
 - [C15-1] each export kind is refused for every role outside its row of the export matrix (F11.11–F11.22).
 - [C15-2] the stamp's chain head equals the integrity check's head at that moment.
 - [C15-3] one export call writes exactly one audit row with its parameters, whether or not a file is built.

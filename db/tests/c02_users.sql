@@ -100,3 +100,42 @@ BEGIN
   RETURN NEXT is((t.run('ilyas', format('SELECT core.user_set_role(%L, ''auditor'', ''x'')', t.uid('ilyas')))).code, 'SYNC-USR-01', 'role');
   RETURN NEXT is((t.run('ilyas', format('SELECT core.user_set_active(%L, false, ''x'')', t.uid('ilyas')))).code, 'SYNC-USR-01', 'deactivation');
 END $$;
+
+CREATE FUNCTION test."C2-13 the security log flags what is suspicious"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s t.signed_in;
+  q text := $q$SELECT string_agg(event || '=' || suspicious, ' ' ORDER BY at, id) FROM core.v_security_log WHERE user_email = %L$q$;
+  who text;
+BEGIN
+  PERFORM t.password('salma', 'right password');
+  PERFORM t.run('anon', t.login('salma', 'wrong password'));
+  PERFORM t.run('anon', t.login('salma', 'wrong password', '10.0.0.2'));
+  RETURN NEXT is(t.must('ilyas', format(q, 'salma@sync.test')), 'login_failure=false login_failure=false', 'two failures');
+  PERFORM t.run('anon', t.login('salma', 'wrong password', '10.0.0.3'));
+  RETURN NEXT is(t.must('ilyas', format(q, 'salma@sync.test')), 'login_failure=false login_failure=false login_failure=true', 'the third');
+  s := t.sign_in('youssef');
+  PERFORM t.must('anon', t.refresh(s.cookie));
+  UPDATE core.session SET rotated_at = clock_timestamp() - interval '11 seconds' WHERE id = s.sid;
+  PERFORM t.run('anon', t.refresh(s.cookie));
+  RETURN NEXT is(t.must('ilyas', format(q, 'youssef@sync.test')), 'login_success=false refresh_reuse=true', 'a refresh reuse');
+  INSERT INTO ops.tech_log (at, source, level, message, sqlstate, user_id, db_role)
+  VALUES (now(), 'postgres', 'ERROR', 'permission denied for table entry', '42501', t.uid('omar'), 'auditor');
+  RETURN NEXT is(t.must('ilyas', format(q, 'omar@sync.test')), 'permission_denied=true', 'a permission denial');
+  FOREACH who IN ARRAY ARRAY['salma', 'kenza', 'omar'] LOOP
+    RETURN NEXT is((t.run(who, 'SELECT count(*) FROM core.v_security_log')).code, '42501', who);
+  END LOOP;
+END $$;
+
+CREATE FUNCTION test."C2-14 every user reads the user directory"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  who text;
+BEGIN
+  FOREACH who IN ARRAY ARRAY['salma', 'kenza', 'omar', 'ilyas'] LOOP
+    RETURN NEXT is(t.must(who, 'SELECT count(*) FROM core.user_directory'), (SELECT count(*)::text FROM core.app_user), who);
+  END LOOP;
+  RETURN NEXT is((SELECT array_agg(attname::text ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'core.user_directory'::regclass AND attnum > 0),
+                 ARRAY['id', 'full_name', 'role', 'active'], 'four columns');
+  RETURN NEXT is((t.run('salma', 'SELECT count(*) FROM core.app_user')).code, '42501', 'not the table');
+END $$;

@@ -46,6 +46,7 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.template_retire(code text)` → `json` · finance_manager
 - `core.document_upload(bytea)` → `uuid` · accountant · C17.4
 - `core.document_file(id uuid)` → `core."*/*"` · accountant, finance_manager, auditor · C17.5
+- `core.draft_core_messages(id uuid)` → `text[]` · accountant, finance_manager, auditor · C13.3
 - `core.draft_problems(id uuid)` → `rows (source text, severity text, code text, message text)` · accountant, finance_manager, auditor · C7.16
 - `core.draft_from_template(code text, params jsonb)` → `uuid` · accountant · C7.17
 - `core.draft_regenerate(id uuid, version int, params jsonb)` → `int` · accountant · C7.18
@@ -56,7 +57,8 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.draft_approve(id uuid, version int)` → `json` · finance_manager · C8.3, C8.4, C8.26
 - `core.draft_reject(id uuid, version int, reason text)` → `json` · finance_manager · C8.27
 - `core.entry_reverse(entry_id bigint)` → `json` · accountant · C9.12, C9.1
-- `core.period_close(period_id int)` → `json` · finance_manager · C10.10, C10.1
+- `core.period_blockers(period_id int)` → `text[]` · accountant, finance_manager, auditor · C10.10, C10.1, C10.5, C13.5
+- `core.period_close(period_id int)` → `json` · finance_manager
 - `core.period_reopen(period_id int, reason text)` → `json` · finance_manager · C10.7
 - `core.verify_integrity()` → `rows (chain text, ok boolean, first_bad_id bigint, head_id bigint, head_hash bytea)` · auditor, sync_ops · C12.14, C12.17
 - `core.chain_head()` → `(seal_id bigint, hash bytea)` · accountant, finance_manager, auditor · C12.12

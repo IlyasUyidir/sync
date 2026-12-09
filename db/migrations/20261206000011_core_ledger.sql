@@ -458,6 +458,32 @@ $$;
 -- C10.10
 -- Both lock the fiscal year row first, so closes and reopens of one year run one at a time.
 -- C10.1
+-- C10.5, C13.5
+-- The messages of every plugin close check for the period, in check code order. Each check function
+-- is executed by sync_engine: its plugin grants EXECUTE.
+CREATE FUNCTION core.period_blockers(period_id int) RETURNS text[]
+  LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = core, pg_temp
+AS $$
+#variable_conflict use_column
+DECLARE
+  v_c record;
+  v_m text;
+  r   text[] := '{}';
+BEGIN
+  FOR v_c IN SELECT n.nspname, p.proname
+               FROM core.close_check c
+               JOIN pg_catalog.pg_proc p ON p.oid = c.fn
+               JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+              ORDER BY c.code LOOP
+    FOR v_m IN EXECUTE format('SELECT x FROM %I.%I($1) x', v_c.nspname, v_c.proname) USING period_blockers.period_id LOOP
+      r := r || v_m;
+    END LOOP;
+  END LOOP;
+  RETURN r;
+END
+$$;
+
 CREATE FUNCTION core.period_close(period_id int) RETURNS json
   LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = core, pg_temp
@@ -469,9 +495,7 @@ DECLARE
   v_p      core.period;
   v_list   text;
   v_more   boolean;
-  v_c      record;
-  v_m      text;
-  v_blocks text[] := '{}';
+  v_blocks text[];
   v_st     text;
   v_msg    text;
   v_hint   text;
@@ -512,16 +536,7 @@ BEGIN
       RAISE EXCEPTION USING ERRCODE = 'PT409', MESSAGE = 'Close earlier months first', HINT = 'SYNC-PER-02';
     END IF;
     -- C10.5
-    -- Each check function is executed by sync_engine: its plugin grants EXECUTE.
-    FOR v_c IN SELECT c.code, n.nspname, p.proname
-                 FROM core.close_check c
-                 JOIN pg_catalog.pg_proc p ON p.oid = c.fn
-                 JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
-                ORDER BY c.code LOOP
-      FOR v_m IN EXECUTE format('SELECT x FROM %I.%I($1) x', v_c.nspname, v_c.proname) USING v_p.id LOOP
-        v_blocks := v_blocks || v_m;
-      END LOOP;
-    END LOOP;
+    v_blocks := core.period_blockers(v_p.id);
     IF cardinality(v_blocks) > 0 THEN
       RAISE EXCEPTION USING ERRCODE = 'PT409',
         MESSAGE = 'Blocked by: ' || array_to_string(v_blocks, '; '), HINT = 'SYNC-PER-05';
@@ -603,6 +618,7 @@ ALTER FUNCTION core.entry_json(bigint) OWNER TO sync_engine;
 ALTER FUNCTION core.draft_approve(uuid, int) OWNER TO sync_engine;
 ALTER FUNCTION core.draft_reject(uuid, int, text) OWNER TO sync_engine;
 ALTER FUNCTION core.entry_reverse(bigint) OWNER TO sync_engine;
+ALTER FUNCTION core.period_blockers(int) OWNER TO sync_engine;
 ALTER FUNCTION core.period_close(int) OWNER TO sync_engine;
 ALTER FUNCTION core.period_reopen(int, text) OWNER TO sync_engine;
 
@@ -612,5 +628,6 @@ REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA core FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION core.draft_approve(uuid, int), core.draft_reject(uuid, int, text) TO finance_manager;
 GRANT EXECUTE ON FUNCTION core.entry_reverse(bigint) TO accountant;
 GRANT EXECUTE ON FUNCTION core.period_close(int), core.period_reopen(int, text) TO finance_manager;
+GRANT EXECUTE ON FUNCTION core.period_blockers(int) TO accountant, finance_manager, auditor;
 
 -- migrate:down

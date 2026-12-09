@@ -394,6 +394,13 @@ BEGIN
 END
 $$;
 
+-- C13.3
+-- The messages of the core problems of a draft, in their order.
+CREATE FUNCTION core.draft_core_messages(id uuid) RETURNS text[]
+  LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = core, pg_temp
+  RETURN (SELECT coalesce(array_agg(p.message ORDER BY p.ord), '{}') FROM core.draft_core_problems(draft_core_messages.id) p);
+
 -- Core problems, then plugin checks in mode `submit`; a plugin `block` carries SYNC-ECR-15.
 CREATE FUNCTION core.draft_all_problems(id uuid)
   RETURNS TABLE (source text, severity text, code text, state text, message text)
@@ -654,6 +661,7 @@ ALTER FUNCTION core.draft_core_problems(uuid) OWNER TO sync_engine;
 ALTER FUNCTION core.draft_plugin_checks(uuid, text, boolean) OWNER TO sync_engine;
 ALTER FUNCTION core.draft_all_problems(uuid) OWNER TO sync_engine;
 ALTER FUNCTION core.draft_problems(uuid) OWNER TO sync_engine;
+ALTER FUNCTION core.draft_core_messages(uuid) OWNER TO sync_engine;
 ALTER FUNCTION core.draft_from_template(text, jsonb) OWNER TO sync_engine;
 ALTER FUNCTION core.draft_regenerate(uuid, int, jsonb) OWNER TO sync_engine;
 ALTER FUNCTION core.draft_submit(uuid) OWNER TO sync_engine;
@@ -666,7 +674,7 @@ CREATE TRIGGER y_audit AFTER INSERT OR UPDATE ON core.draft_entry FOR EACH ROW E
 -- R.29
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA core FROM PUBLIC;
 
-GRANT EXECUTE ON FUNCTION core.draft_problems(uuid) TO accountant, finance_manager, auditor;
+GRANT EXECUTE ON FUNCTION core.draft_problems(uuid), core.draft_core_messages(uuid) TO accountant, finance_manager, auditor;
 GRANT EXECUTE ON FUNCTION core.draft_from_template(text, jsonb), core.draft_regenerate(uuid, int, jsonb),
   core.draft_submit(uuid), core.draft_withdraw(uuid), core.draft_discard(uuid, text)
   TO accountant;

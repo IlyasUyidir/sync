@@ -154,3 +154,21 @@ BEGIN
   RETURN NEXT ok((SELECT s.sealed_at < a.at FROM core.entry_seal s, core.audit_log a
                    WHERE s.entry_id = e AND a.action = 'entry_validate' AND a.object_id = e::text), 'seal first, then audit');
 END $$;
+
+CREATE FUNCTION test."C12-11 the sysadmin sees only ok or broken, and when"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  heads jsonb := '{"heads": {"ledger": [4, "ab"], "audit": [9, "cd"]}, "rows": 12}';
+BEGIN
+  INSERT INTO ops.job_run (job, started_at, finished_at, status, detail) VALUES
+    ('integrity', '2025-06-27 02:00', '2025-06-27 02:01', 'ok', heads),
+    ('integrity', '2025-06-28 02:00', '2025-06-28 02:01', 'failed', heads),
+    ('integrity', '2025-06-29 02:00', NULL, 'running', '{}');
+  RETURN NEXT is(t.must('ilyas', $q$SELECT ok || ' ' || to_char(checked_at AT TIME ZONE 'UTC', 'DD HH24:MI') FROM core.v_chain_status$q$),
+                 'false 28 02:01', 'the last finished check');
+  RETURN NEXT is((SELECT array_agg(attname::text ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'core.v_chain_status'::regclass AND attnum > 0),
+                 ARRAY['ok', 'checked_at'], 'nothing else');
+  INSERT INTO ops.job_run (job, started_at, finished_at, status, detail) VALUES ('backup', now(), now(), 'ok', heads);
+  RETURN NEXT is(t.must('ilyas', $q$SELECT string_agg(job || ' ' || status || ' ' || detail::text, ', ' ORDER BY job) FROM ops.v_job_last$q$),
+                 'backup ok {"rows": 12}, integrity running {}', 'no head in the job list');
+END $$;

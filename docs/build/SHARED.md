@@ -101,7 +101,7 @@ SQL: `roles_extensions`, `core_base`
 - R.17: Users, sessions: `sysadmin`.
 - R.18: Technical logs, job status: `sysadmin`.
 - R.19: Database role `sync_owner`: no login; runs migrations; owns core and ops objects.
-- R.20: Database role `sync_engine`: no login; owns core write functions; INSERT and SELECT on ledger tables, `core.audit_log`, `core.export_log`, `core.document`; UPDATE on drafts, periods, fiscal years, users, sessions; INSERT and UPDATE on counters.
+- R.20: Database role `sync_engine`: no login; owns core write functions; INSERT and SELECT on ledger tables, `core.audit_log`, `core.export_log`, `core.document`; UPDATE on drafts, periods, fiscal years, users, sessions; INSERT and UPDATE on counters; SELECT on `ops.tech_log` for `core.v_security_log`; DELETE on ended sessions and old technical logs for `ops.purge()`.
 - R.21: Database roles `sync_inbox`, `sync_inv`, `sync_bank`, `sync_tva`, `sync_rep`, `sync_close`, `sync_home`, `sync_cmd`: no login; each owns its plugin schema; studs only (C16).
 - R.22: Database role `authenticator`: login; used by PostgREST; can switch to `anon`, `accountant`, `finance_manager`, `auditor`, `sysadmin`.
 - R.23: Database role `anon`: no login; may call only `core.login`, `core.refresh`, `core.logout`.

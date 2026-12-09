@@ -2,7 +2,7 @@
 
 Touches: `core/audit.md`
 
-SQL: `ops` (to write)
+SQL: `ops`
 
 ## P5 Backups and restore test
 
@@ -19,7 +19,7 @@ SQL: `ops` (to write)
 ## P6 Jobs and technical logs
 
 - P6.1: The `jobs` service runs: backup and restore test (P5), nightly integrity check (C12.16), log ingest every minute, purge.
-- P6.2: Each job run writes one `ops.job_run` row: job (`backup`, `restore_test`, `integrity`, `log_ingest`, `purge`), start, end, status (`running`, `ok`, `failed`), detail (sizes, counts, heads; never book data).
+- P6.2: Each job run writes one `ops.job_run` row: job (`backup`, `restore_test`, `integrity`, `log_ingest`, `purge`), start, end, status (`running`, `ok`, `failed`), detail (sizes, counts, heads; never book data). Chain heads go under the key `heads`, which `ops.v_job_last` leaves out (C12.15).
 - P6.3: Ingested into `ops.tech_log`: Caddy access and error log (JSON), Postgres log (JSON, user id from `application_name` `u:<uuid>`), the jobs' own output.
 - P6.4: Redaction at ingest: path without query string; no header except user agent.
 - P6.5: Redaction at ingest for Postgres: only time, severity, SQL state, message, role, user id; never statement text or parameters.
@@ -29,41 +29,6 @@ SQL: `ops` (to write)
 - P6.9: Audit rows are never purged.
 - P6.10: `sync_ops`: INSERT on `ops.tech_log` and `ops.job_run`; UPDATE on `ops.log_cursor` and on `ops.job_run` columns `finished_at`, `status`, `detail`; EXECUTE `ops.purge()`.
 - P6.11: `sysadmin` reads `ops.v_tech_log` and `ops.v_job_last`; nobody writes technical logs or job runs through the API.
-
-## Tables
-
-Columns of the schema, until its migration exists (G0.2).
-
-```sql
-ops.tech_log                                        -- purged after 90 days by ops.purge()
-  id           bigint generated always as identity pk
-  at           timestamptz not null
-  source       text not null check (source in ('caddy','postgres','jobs'))
-  level        text not null
-  message      text not null check (length(message) <= 2000)
-  http_method  text null
-  http_path    text null                            -- query string removed at ingest
-  http_status  smallint null
-  duration_ms  int null
-  user_id      uuid null                            -- from application_name 'u:<uuid>'
-  ip           inet null
-  sqlstate     text null
-  db_role      text null
-index on tech_log (at), (source, level)
-
-ops.log_cursor
-  file    text pk
-  inode   bigint not null
-  offset  bigint not null
-
-ops.job_run
-  id           bigint generated always as identity pk
-  job          text not null check (job in ('backup','restore_test','integrity','log_ingest','purge'))
-  started_at   timestamptz not null
-  finished_at  timestamptz null
-  status       text not null check (status in ('running','ok','failed'))
-  detail       jsonb not null default '{}'          -- sizes, counts, chain heads; never book data
-```
 
 ## Tests
 
@@ -76,3 +41,4 @@ ops.job_run
 - [P6-2] a permission-denied call appears with the caller's user id.
 - [P6-3] every job run writes one row with its status.
 - [P6-4] the purge removes technical logs older than 90 days and touches no audit row.
+- [P6-5] `sync_ops` can write only what P6.10 lists; the Sysadmin reads the `ops` views and writes nothing; user roles read no `ops` table.

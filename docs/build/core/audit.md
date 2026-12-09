@@ -64,3 +64,4 @@ SQL: `core_audit`, `core_integrity`
 - [C12-8] a superuser deletes the last entry and its seal → the in-database check passes; the comparison with a previously stored head fails.
 - [C12-9] the Sysadmin calls `core.chain_head()` → permission denied; the Auditor, Accountant and Finance manager get the head.
 - [C12-10] inside a validating transaction, once `core.draft_approve` has returned and before COMMIT, the entry's seal exists (seal first, then audit).
+- [C12-11] the Sysadmin reads the result and time of the last nightly check in `core.v_chain_status` and no chain head, there or in `ops.v_job_last`.
