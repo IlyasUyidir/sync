@@ -89,10 +89,10 @@ SQL: `roles_extensions`, `core_base`
 - R.5: Submit, withdraw, discard drafts: `accountant`, own only (exception: C2.10).
 - R.6: Validate, reject drafts: `finance_manager`, never own.
 - R.7: Request a reversal, issue a credit note: `accountant`.
-- R.8: Match payments, import statements, match bank: `accountant`.
+- R.8: Match payments, import and void statements, match and unmatch bank lines: `accountant`.
 - R.9: Parties, sub-accounts: `accountant`, `finance_manager`.
 - R.10: Rules (TVA rates, templates, TVA settings, bank rules, close checklist items): `finance_manager`.
-- R.11: Company profile, journals, bank accounts: `finance_manager`.
+- R.11: Company profile, journals, bank accounts and their import profiles: `finance_manager`.
 - R.12: Open the first fiscal year, close and reopen a month, close a year: `finance_manager`.
 - R.13: Tick close checklist items: `accountant`, `finance_manager`.
 - R.14: Export books: `accountant`, `finance_manager`, `auditor`.

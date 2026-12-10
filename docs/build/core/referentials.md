@@ -1,6 +1,6 @@
 # Accounts, parties, company, periods
 
-Touches: `core/rules-engine.md`, `core/ledger.md`, `platform/migrations.md`, `features/tva.md`, `features/close.md`
+Touches: `core/rules-engine.md`, `core/ledger.md`, `platform/migrations.md`, `features/tva.md`, `features/close.md`, `features/bank.md`
 
 SQL: `core_referentials`
 
@@ -17,7 +17,7 @@ SQL: `core_referentials`
 - C3.9: Only postable accounts take lines (`SYNC-ECR-03`).
 - C3.10: Every line on a collective account names a party (`SYNC-ECR-04`).
 - C3.11: Reports roll accounts up by number prefix.
-- C3.12: Deactivation is refused while the account has a non-zero balance in the open fiscal year, or is used by an active template line, a journal default or an active bank account (`SYNC-REF-04`). The balance is read after any posting in flight has committed.
+- C3.12: Deactivation is refused while the account has a non-zero balance in the open fiscal year, or is used by an active template line, or a journal default, which covers bank accounts (F5.1) (`SYNC-REF-04`). The balance is read after any posting in flight has committed.
 
 ## C4 Parties
 

@@ -76,7 +76,7 @@ Areas: tva
 Verify: The settings, returns, locks and deadlines of F6 can all be followed, including the switch to débits and the deduction limits.
 
 ### bank
-Status: next
+Status: done
 Areas: bank
 Verify: Statement import, matching and reconciliation in F5 cannot match one line twice, lose a line, or end in a reconciliation that does not add up.
 
@@ -182,7 +182,7 @@ Verify: The path from an uploaded document to a draft invoice loses nothing and 
 
 ### cash
 Status: optional
-Areas: bank, invoices, referentials
+Areas: bank, invoices, referentials, ledger, read-models, audit
 SQL: no
 Verify: A bank line is matched to an invoice once, and the match changes the invoice and the accounts exactly as F4 and F5 say.
 

@@ -545,7 +545,7 @@ $$;
 
 -- ---------------------------------------------------------------- deactivation checks
 
--- C3.12 (balance, template lines and journal defaults; the bank plugin checks its own accounts).
+-- C3.12 (balance, template lines and journal defaults; a bank account is its journal's default, F5.35).
 -- Sub-accounts count with the account: their balance rolls up by number prefix.
 CREATE FUNCTION core.t_account_deactivate() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER
