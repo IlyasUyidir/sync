@@ -1,7 +1,6 @@
 -- Bank (features/bank.md). [F5-13] is a Vitest test of the CSV parser.
 
--- The BQ journal (5141) exists since the start of the year; today is after July.
-UPDATE core.journal SET created_at = '2025-01-01' WHERE code = 'BQ';
+-- Today is after July.
 UPDATE core.company SET demo_today = '2025-08-10';
 
 -- ---------------------------------------------------------------- helpers of this file
@@ -243,6 +242,7 @@ DECLARE
   s bigint := t.stmt('2025-06-01', '2025-06-30', 0, -45, jsonb_build_array(t.ln('2025-06-30', -45, 'FRAIS', 'F-06')));
   r t.result;
 BEGIN
+  PERFORM t.bq('2025-06-02', 100);
   PERFORM t.close_upto('2025-05-01');
   RETURN NEXT is(t.blockers('2025-06-15'), '1 bank line(s) of BMCE (5141) up to 30/06/2025 not matched', 'listed');
   r := t.run('kenza', t.close('2025-06-15'));
@@ -318,6 +318,7 @@ END $$;
 CREATE FUNCTION test."F5-12 a statement from 15/06 to 15/07 covers June"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
+  PERFORM t.bq('2025-05-20', 100);
   PERFORM t.stmt('2025-05-15', '2025-06-14', 0, 0, '[]');
   RETURN NEXT is(t.blockers('2025-06-15'), 'Bank statement of BMCE (5141) missing up to 30/06/2025', 'up to 14/06: missing');
   PERFORM t.stmt('2025-06-15', '2025-07-15', 0, 0, '[]');
@@ -466,17 +467,20 @@ BEGIN
   RETURN NEXT is((t.run('salma', format('SELECT core.entry_reverse(%s)', e))).code, NULL, 'once unmatched it reverses');
 END $$;
 
-CREATE FUNCTION test."F5-21 an unmatched line of an earlier month blocks the close; a newer journal is exempt"() RETURNS SETOF text
+CREATE FUNCTION test."F5-21 an unmatched line of an earlier month blocks the close; an account with no ledger line yet is exempt"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM t.stmt('2025-05-01', '2025-05-31', 0, -45, jsonb_build_array(t.ln('2025-05-31', -45, 'FRAIS')));
   PERFORM t.stmt('2025-06-01', '2025-06-30', -45, -45, '[]');
-  RETURN NEXT is(t.blockers('2025-06-15'), '1 bank line(s) of BMCE (5141) up to 30/06/2025 not matched', 'May''s line blocks June');
+  PERFORM t.bq('2025-06-10', -50, 'OD', '7111');
+  RETURN NEXT is(t.blockers('2025-06-15'), '', 'no ledger line on the account up to June (only on others): exempt');
+  PERFORM t.bq('2025-07-01', 100);
+  RETURN NEXT is(t.blockers('2025-06-15'), '', 'a first ledger line after June: still exempt for June');
+  RETURN NEXT is(t.blockers('2025-07-15'), 'Bank statement of BMCE (5141) missing up to 31/07/2025 | 1 bank line(s) of BMCE (5141) up to 31/07/2025 not matched',
+                 'July is checked');
+  PERFORM t.bq('2025-06-30', 100);
+  RETURN NEXT is(t.blockers('2025-06-15'), '1 bank line(s) of BMCE (5141) up to 30/06/2025 not matched', 'a ledger line on June''s last day: May''s line blocks June');
   RETURN NEXT is(t.blockers('2025-04-15'), '', 'not April');
-  UPDATE core.journal SET created_at = '2025-07-01 00:30+01' WHERE code = 'BQ';
-  RETURN NEXT is(t.blockers('2025-06-15'), '', 'a journal created after June: exempt');
-  UPDATE core.journal SET created_at = '2025-06-30 23:30+01' WHERE code = 'BQ';
-  RETURN NEXT isnt(t.blockers('2025-06-15'), '', 'created on its last day, Casablanca time: not exempt');
   UPDATE bank.account SET active = false;
   RETURN NEXT is(t.blockers('2025-06-15'), '', 'an inactive account: exempt');
 END $$;
