@@ -169,7 +169,7 @@ SQL: no
 Verify: The periods, journals, fiscal years and TVA codes that posting uses are the ones the referentials create, lock and seed.
 
 ### tva-engine
-Status: next
+Status: done
 Areas: referentials, rules-engine, invoices, tva
 SQL: no
 Verify: The TVA code chosen on an invoice, and the accounts and periods it uses, give lines that the TVA returns, deduction limits and locks read the same way.

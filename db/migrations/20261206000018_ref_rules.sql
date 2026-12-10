@@ -78,7 +78,7 @@ SELECT x.code, 1, x.n, x.side, x.src, x.acc, x.par, x.pre, x.kind, x.party FROM 
   ('PUR_ASSET', 3, 'C', 'fixed', '4481', NULL, NULL, 'ttc', true),
   ('PUR_CASH', 1, 'D', 'param', NULL, 'expense', '6', 'ht', false),
   ('PUR_CASH', 2, 'D', 'fixed', '34552', NULL, NULL, 'tva', false),
-  ('PUR_CASH', 3, 'C', 'journal', NULL, NULL, NULL, 'ttc', false),
+  ('PUR_CASH', 3, 'C', 'journal', NULL, NULL, NULL, 'ttc', true),
   ('PUR_CREDIT', 1, 'D', 'fixed', '4411', NULL, NULL, 'ttc', true),
   ('PUR_CREDIT', 2, 'C', 'param', NULL, 'expense', '6', 'ht', false),
   ('PUR_CREDIT', 3, 'C', 'fixed', '34552', NULL, NULL, 'tva', false),

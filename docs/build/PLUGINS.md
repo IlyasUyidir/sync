@@ -15,7 +15,7 @@ SQL: `core_plugins`
 - C16.9: Stud 7, block a close: a row in `core.close_check (code, plugin, fn, label)`; `fn(period_id int) returns setof text` (blocker messages).
 - C16.10: `core.plugin (code, db_role, meta_key, reaction_order)` registers each plugin.
 - C16.11: A plugin never adds columns to core tables, never writes core rows directly, never stores a total computable from `core.entry_line` (a record its rules freeze, such as `tva.return_item`, is not a total), never writes another plugin's schema.
-- C16.12: Allowed reads and calls between plugins (all others refused): `inbox` → `inv` (calls `inv.invoice_create`); `inv` → `tva` (`tva.first_unlocked_day()`, `tva.cash_limit`, read only once `tva` exists); `bank` → `inv` (open invoices for suggestions); `tva` → `inv` (invoices, matches); `close` → `tva`, `bank` (only through `core.close_check`), `rep` (bilan check); `home` → views of `inv`, `tva`, `bank`, `rep`; `cmd` → `inv` (open invoices), core search views.
+- C16.12: Allowed reads and calls between plugins (all others refused): `inbox` → `inv` (calls `inv.invoice_create`); `inv` → `tva` (`tva.first_unlocked_day()`, `tva.cash_limit`, read only once `tva` exists); `bank` → `inv` (open invoices for suggestions); `tva` → `inv` (invoices, matches, payment evidence, open payments); `close` → `tva`, `bank` (only through `core.close_check`), `rep` (bilan check); `home` → views of `inv`, `tva`, `bank`, `rep`; `cmd` → `inv` (open invoices), core search views.
 - C16.13: A plugin's records are append-only like core records (G7.4).
 - C16.14: Core migrations alone build a working database.
 - C16.15: A plugin's migration grants EXECUTE on its `core.draft_check` and `core.close_check` functions to `sync_engine`, which calls them.

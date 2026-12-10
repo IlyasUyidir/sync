@@ -9,9 +9,9 @@ SQL: `inv`
 - F4.1: Invoice kinds: `sale`, `sale_credit` (credit note we issue), `purchase`, `purchase_credit`.
 - F4.2: Header: party; invoice date (the document's date); due date; posting date (the entry date); supplier number; notes.
 - F4.3: Due date default = invoice date + the party's payment terms; editable 0–120 days after the invoice date, up to 180 with the party's `sector_decree_ref` (`SYNC-INV-16`).
-- F4.4: Posting date default = invoice date; if that date is in no open period (a closed one, or outside every fiscal year) or in a locked TVA period: the first day on or after it that is in an open period and on or after `tva.first_unlocked_day()`; no such day → the invoice date stays and submit refuses it. No TVA lock is read while the `tva` plugin is not installed.
+- F4.4: Posting date default = invoice date; if that date is in no open period (a closed one, or outside every fiscal year) or in a locked TVA period: the first day on or after it that is in an open period and on or after `tva.first_unlocked_day()` (null: no TVA lock, no limit); no such day → the invoice date stays and submit refuses it. No TVA lock is read while the `tva` plugin is not installed.
 - F4.5: Supplier number: required for `purchase` and `purchase_credit`, absent otherwise; unique per supplier among invoices neither `cancelled` nor with a discarded draft (`SYNC-INV-02`), checked under an advisory lock on the party.
-- F4.6: Items: description, quantity (> 0, 3 decimals), unit price (≥ 0), discount % (0–100), TVA code, account (sales under `71`, purchases under `6`) (`SYNC-INV-17`).
+- F4.6: Items: description, quantity (> 0, 3 decimals), unit price (≥ 0), discount % (0–100), an active TVA code (a credit note keeps its invoice's, F4.22), account (sales under `71`, purchases under `6`) (`SYNC-INV-17`).
 - F4.7: Item HT = `round(quantity × unit_price × (1 − discount_pct / 100), 2)` per item.
 - F4.8: Invoice total must be above 0 (`SYNC-INV-11`).
 - F4.9: Asset purchases: a `PUR_ASSET` draft (4481 with the party) from the Inbox, matched like any party line.
@@ -34,7 +34,7 @@ SQL: `inv`
 - F4.26: Payment evidence: method `transfer`, `cheque`, `card`, `bill`, `compensation` or `cash`, stored in `inv.payment`.
 - F4.27: Proof: cheque number, transfer reference, bill number or card authorisation number in `reference` (`SYNC-INV-13`); `compensation` needs the signed agreement attached (`offset_doc_id`).
 - F4.28: A cash journal takes only `cash`; a bank journal takes any other method (`SYNC-INV-14`).
-- F4.29: TVA reads the payment method from `inv.payment`, never from the journal.
+- F4.29: TVA reads payment evidence from `inv.payment`; a payment counts as cash for the cash limits when its journal is a cash journal, so with or without its row (F4.28, F4.48).
 - F4.30: A payment posted by hand gets its record through `inv.payment_evidence_add` (same checks as `inv_payment_evidence`; audited, category `plugin`; refused if a row exists, `SYNC-INV-12`).
 - F4.31: Manual matching: a debit line and a credit line of the same party on the same collective account, with an amount (`SYNC-INV-08`).
 - F4.32: Partial matching is allowed; never beyond a line's remaining amount (`SYNC-INV-09`), checked under an advisory lock on the party.
@@ -143,3 +143,4 @@ Code · HTTP · message.
 - [F4-39] a cheque on a cash journal → refused at submit with `SYNC-INV-14`.
 - [F4-40] a purchase credit note keeps its own supplier number and gets no `AV` number.
 - [F4-41] party history: an invoice dated 10/01 paid 200,00 on 10/02 and 800,00 on 10/05 → 120 days to pay.
+- [F4-42] a deactivated TVA code → refused on a new invoice (`SYNC-INV-17`); a credit note of an invoice made before keeps it.

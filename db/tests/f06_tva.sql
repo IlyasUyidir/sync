@@ -226,23 +226,25 @@ BEGIN
   RETURN NEXT is(t.its(jul), 'deductible_goods T20 500.00/100.00', 'July: paid under débits');
 END $$;
 
-CREATE FUNCTION test."F6-4 a supplier without ICE gives no deduction"() RETURNS SETOF text
+CREATE FUNCTION test."F6-4 a supplier without ICE gives no deduction, decided when the lines are made"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE
-  i uuid := t.buy('Hassan', 'H-1', jsonb_build_array(t.pitem(1000)));
-  e bigint;
-  p bigint;
-  r uuid;
+  h uuid := t.buy('Hassan', 'H-1', jsonb_build_array(t.pitem(1000)));
+  a uuid := t.buy('Atlas', 'A-4', jsonb_build_array(t.pitem(500)));
+  d uuid;
+  r t.result;
+  jun uuid;
 BEGIN
-  PERFORM t.pay(i, '2025-06-15');
-  -- booked by hand with a 34552 line all the same
-  e := t.hand('ACH', '2025-06-06', '[["6111", 500, 0, "T20"], ["34552", 100, 0, "T20"], ["4411", 0, 600, null, "Hassan"]]');
-  p := t.hand('BQ', '2025-06-16', '[["4411", 600, 0, null, "Hassan"], ["5141", 0, 600]]');
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 600)', t.line_of(p, '4411'), t.line_of(e, '4411')));
-  PERFORM t.must('salma', format('SELECT inv.payment_evidence_add(%s, ''transfer'', ''VIR-H'')', p));
-  r := t.prep('2025-06-01', '2025-06-30');
-  RETURN NEXT is(t.its(r), NULL, 'no item');
-  RETURN NEXT is(t.r(r, 'deductible_goods'), '0.00', 'nothing deducted');
+  PERFORM t.pay(h, '2025-06-15');
+  -- by hand with a 34552 line: refused
+  d := t.hand_draft('ACH', '2025-06-06', '[["6111", 500, 0, "T20"], ["34552", 100, 0, "T20"], ["4411", 0, 600, null, "Hassan"]]');
+  r := t.run('salma', format('SELECT core.draft_submit(%L)', d));
+  RETURN NEXT is(r.code || ' ' || (r.message LIKE '%(SYNC-TVA-14)%'), 'SYNC-ECR-15 true', 'a hand deduction for him is refused');
+  -- Atlas loses its ICE after its invoice: its lines decided
+  UPDATE core.party SET ice = NULL, is_professional = false WHERE name = 'Atlas';
+  PERFORM t.pay(a, '2025-06-16');
+  jun := t.prep('2025-06-01', '2025-06-30');
+  RETURN NEXT is(t.its(jun), 'deductible_goods T20 500.00/100.00', 'only the Atlas invoice, deducted');
 END $$;
 
 CREATE FUNCTION test."F6-5 cash of 7 000,00 in a day, whole: all its TVA lost and listed, TVA_NONDED proposed"() RETURNS SETOF text
@@ -926,4 +928,102 @@ BEGIN
   RETURN NEXT is(t.r(r, 'status || '' '' || due || '' '' || new_credit'), 'validated 0.00 0.00', 'validated');
   RETURN NEXT is(t.its(r), 'exempt_without_deduction EXO 1000.00/0.00', 'its items stored');
   RETURN NEXT is(t.must('salma', 'SELECT tva.first_unlocked_day()', 'sync_inv'), '2025-07-01', 'and locked');
+END $$;
+
+CREATE FUNCTION test."F6-46 the regime follows the invoice date when posting moves past a regime change"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i   uuid;
+  jun uuid;
+  jul uuid;
+BEGIN
+  PERFORM t.setting('2025-06-01', 'debits');
+  PERFORM t.close_upto('2025-05-31');
+  PERFORM t.today('2025-08-10');
+  i := t.sale(jsonb_build_array(t.sitem(1000)), '2025-05-31');
+  RETURN NEXT is((SELECT posting_date FROM inv.invoice WHERE id = i), '2025-06-01'::date, 'posted in June');
+  PERFORM t.pay(i, '2025-07-05');
+  PERFORM t.vmonth('2025-05-01');
+  jun := t.vmonth('2025-06-01');
+  jul := t.prep('2025-07-01', '2025-07-31');
+  RETURN NEXT is(t.r(jun, 'collected'), '0.00', 'not in June under débits');
+  RETURN NEXT is(t.its(jul), 'collected T20 1000.00/200.00', 'in July, paid, under encaissements');
+END $$;
+
+CREATE FUNCTION test."F6-47 sub-accounts of a TVA account have its role and are settled each on their own"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e bigint;
+  s bigint;
+  p bigint;
+  r uuid;
+  res t.result;
+BEGIN
+  INSERT INTO core.account (number, label, parent, needs_party) VALUES ('44551', 'TVA facturée 20 %', '4455', false),
+                                                                      ('44552', 'TVA facturée 10 %', '4455', false);
+  res := t.run('salma', format('SELECT core.draft_submit(%L)', t.hand_draft('OD', '2025-06-15', '[["44551", 100, 0], ["7111", 0, 100]]')));
+  RETURN NEXT is(res.code || ' ' || (res.message LIKE '%(SYNC-TVA-02)%'), 'SYNC-ECR-15 true', 'a code is needed on 44551');
+  PERFORM t.today('2025-05-31');
+  -- a cash sale on 44551, a hand sale on 44552 paid, an advance (no TVA account of its own)
+  e := t.hand('CAI', '2025-05-10', '[["5161", 1200, 0], ["7111", 0, 1000, "T20"], ["44551", 0, 200, "T20"]]');
+  s := t.hand('VTE', '2025-05-12', '[["3421", 600, 0, null, "Souk"], ["7111", 0, 500, "T20"], ["44552", 0, 100, "T20"]]');
+  p := t.hand('BQ', '2025-05-15', '[["5141", 600, 0], ["3421", 0, 600, null, "Souk"]]');
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 600)', t.line_of(s, '3421'), t.line_of(p, '3421')));
+  PERFORM t.post_draft(t.must('salma', format('SELECT inv.advance_draft(%L, 1200, ''T20'', ''transfer'', ''VIR-47'', NULL, NULL, ''2025-05-18'')',
+            t.party('Souk')))::uuid);
+  PERFORM t.today('2025-07-10');
+  r := t.prep('2025-05-01', '2025-05-31');
+  RETURN NEXT is(t.lines(t.settle(r)), '44551 D 400.00 | 44552 D 100.00 | 4456 C 500.00', 'each on its own; the advance on the first');
+  PERFORM t.validate(r);
+  RETURN NEXT is((t.run('postgres', format(
+    'INSERT INTO core.entry_line (entry_id, line_no, account_no, debit, credit) VALUES (%s, 9, ''44551'', 0, 1)', e))).code,
+    'SYNC-TVA-01', 'walled');
+END $$;
+
+CREATE FUNCTION test."F6-48 an asset purchase paid is a deduction on assets"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  a bigint;
+  p bigint;
+  r uuid;
+BEGIN
+  a := t.post_draft(t.must('salma', format('SELECT core.draft_from_template(''PUR_ASSET'', %L)', jsonb_build_object('date', '2025-06-10', 'piece_ref', 'IMMO-1',
+         'party_id', t.party('Atlas'), 'items', jsonb_build_array(jsonb_build_object('ht', 10000, 'tva_code', 'T20', 'accounts', '{"asset": "2332"}'::jsonb)))))::uuid);
+  p := t.hand('BQ', '2025-06-20', '[["4481", 12000, 0, null, "Atlas"], ["5141", 0, 12000]]');
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 12000)', t.line_of(p, '4481'), t.line_of(a, '4481')));
+  PERFORM t.must('salma', format('SELECT inv.payment_evidence_add(%s, ''transfer'', ''VIR-AS'')', p));
+  r := t.prep('2025-06-01', '2025-06-30');
+  RETURN NEXT is(t.its(r), 'deductible_assets T20 10000.00/2000.00', 'on assets');
+  RETURN NEXT is(t.lines(t.settle(r)), '34551 C 2000.00 | 3456 D 2000.00', 'settled on 34551');
+END $$;
+
+CREATE FUNCTION test."F6-49 a compensation settles an invoice like a payment"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.sale(jsonb_build_array(t.sitem(1000)));
+  o bigint := t.hand('OD', '2025-06-25', '[["4411", 1200, 0, null, "Souk"], ["3421", 0, 1200, null, "Souk"]]');
+  r uuid;
+BEGIN
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 1200)', t.party_line(i), t.line_of(o, '3421')));
+  r := t.prep('2025-06-01', '2025-06-30');
+  RETURN NEXT is(t.its(r), 'collected T20 1000.00/200.00', 'collected at its date');
+END $$;
+
+CREATE FUNCTION test."F6-50 cash limits count every cash entry to the supplier, with or without its record"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.buy('Atlas', 'K-50', jsonb_build_array(t.pitem(3333.33)));
+  r uuid;
+BEGIN
+  -- 4 000,00 cash by hand, no record yet, then 4 000,00 through an invoice payment the same day: the second loses
+  PERFORM t.hand('CAI', '2025-06-10', '[["4411", 4000, 0, null, "Atlas"], ["5161", 0, 4000]]');
+  PERFORM t.pay(i, '2025-06-10', NULL, 'cash');
+  -- a cash purchase of 6 000,00 TTC from Atlas on 20/06: above the day limit by itself
+  PERFORM t.post_draft(t.must('salma', format('SELECT core.draft_from_template(''PUR_CASH'', %L)', jsonb_build_object('date', '2025-06-20', 'piece_ref', 'TK-1',
+            'party_id', t.party('Atlas'), 'items', jsonb_build_array(jsonb_build_object('ht', 5000, 'tva_code', 'T20', 'accounts', '{"expense": "6111"}'::jsonb)))))::uuid);
+  r := t.prep('2025-06-01', '2025-06-30');
+  RETURN NEXT is(t.its(r), 'deductible_goods T20 3333.33/666.67 refused 666.67 | deductible_goods T20 5000.00/0.00 | deductible_goods T20 0.00/1000.00 refused 1000.00',
+                 'both lose their TVA');
+  RETURN NEXT is(t.must('salma', format($q$SELECT supplier || ' ' || ht || ' ' || tva || ' ' || payment_method FROM tva.v_releve_deductions
+                                          WHERE return_id = %L AND invoice_ref = 'TK-1'$q$, r)), 'Atlas 5000.00 0.00 cash', 'the cash purchase names its supplier');
 END $$;

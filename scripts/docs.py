@@ -25,8 +25,8 @@ MAX_PART_TOKENS = 40000
 
 # Change these numbers only when a rule, test or error code is added on purpose.
 RULE_COUNT = 820
-TEST_COUNT = 359
-CODE_COUNT = 102
+TEST_COUNT = 366
+CODE_COUNT = 103
 
 GUARDED = {"G5.3", "C1.12", "C1.19", "C2.17", "C8.4", "C8.23", "C10.2",
            "C12.2", "C12.10", "C13.8", "C16.6", "P5.3", "F6.10", "F6.39"}

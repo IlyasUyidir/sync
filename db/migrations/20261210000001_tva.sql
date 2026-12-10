@@ -27,7 +27,7 @@ CREATE POLICY sync_tva_select ON core.period      FOR SELECT TO sync_tva USING (
 CREATE POLICY sync_tva_select ON core.account     FOR SELECT TO sync_tva USING (true);
 CREATE POLICY sync_tva_select ON core.tva_code    FOR SELECT TO sync_tva USING (true);
 CREATE POLICY sync_tva_select ON core.tva_rate    FOR SELECT TO sync_tva USING (true);
-GRANT EXECUTE ON FUNCTION core.today() TO sync_tva;
+GRANT EXECUTE ON FUNCTION core.today(), core.is_postable(text) TO sync_tva;
 -- C16.16
 GRANT EXECUTE ON FUNCTION core.draft_from_template(text, jsonb), core.draft_discard(uuid, text) TO sync_tva;
 
@@ -229,6 +229,14 @@ CREATE FUNCTION tva.role_of(account_no text) RETURNS text
   RETURN (SELECT r.role FROM tva.account_role r WHERE role_of.account_no LIKE r.account_no || '%'
            ORDER BY length(r.account_no) DESC LIMIT 1);
 
+-- F6.33 (the account a settlement posts a role on: the role's account, else its first postable sub-account)
+CREATE FUNCTION tva.role_account(role text) RETURNS text
+  LANGUAGE sql STABLE
+  SET search_path = tva, pg_temp
+  RETURN (SELECT a.number FROM tva.account_role r JOIN core.account a ON a.number LIKE r.account_no || '%'
+           WHERE r.role = role_account.role AND core.is_postable(a.number)
+           ORDER BY a.number <> r.account_no, a.number LIMIT 1);
+
 -- N.11
 CREATE FUNCTION tva.is_tva_account(account_no text) RETURNS boolean
   LANGUAGE sql STABLE
@@ -365,6 +373,24 @@ BEGIN
 END
 $$;
 
+-- F6.17 (the supplier a cash journal entry pays: the party of its 4411 or 4481 line, else of its cash line)
+CREATE FUNCTION tva.cash_supplier(entry_id bigint) RETURNS uuid
+  LANGUAGE sql STABLE
+  SET search_path = tva, pg_temp
+  RETURN (SELECT l.party_id FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id
+            JOIN core.journal j ON j.code = e.journal_code AND j.kind = 'cash'
+           WHERE l.entry_id = cash_supplier.entry_id AND l.party_id IS NOT NULL
+             AND (left(l.account_no, 4) IN ('4411', '4481') OR (l.account_no = j.account_no AND l.credit > 0))
+           ORDER BY l.line_no LIMIT 1);
+
+-- F6.17 (the cash a cash journal entry pays out: the credit on its journal's account)
+CREATE FUNCTION tva.cash_out(entry_id bigint) RETURNS numeric
+  LANGUAGE sql STABLE
+  SET search_path = tva, pg_temp
+  RETURN (SELECT coalesce(sum(l.credit), 0) FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id
+            JOIN core.journal j ON j.code = e.journal_code
+           WHERE l.entry_id = cash_out.entry_id AND l.account_no = j.account_no);
+
 -- F6.17, F6.18 (a cash payment to a supplier: its amount, what the limits leave for it, and the over_limit rule)
 CREATE FUNCTION tva.cash_allowance(payment_entry_id bigint, OUT amount numeric, OUT allowance numeric, OUT over_limit text)
   LANGUAGE plpgsql STABLE
@@ -372,29 +398,26 @@ CREATE FUNCTION tva.cash_allowance(payment_entry_id bigint, OUT amount numeric, 
 AS $$
 DECLARE
   v_e     core.entry;
-  v_party uuid;
+  v_party uuid := tva.cash_supplier(cash_allowance.payment_entry_id);
   v_lim   tva.cash_limit;
   v_day   numeric;
   v_month numeric;
 BEGIN
   SELECT x.* INTO v_e FROM core.entry x WHERE x.id = cash_allowance.payment_entry_id;
-  SELECT l.party_id, sum(l.debit) INTO v_party, amount FROM core.entry_line l
-   WHERE l.entry_id = v_e.id AND left(l.account_no, 4) IN ('4411', '4481') AND l.debit > 0 AND l.party_id IS NOT NULL
-   GROUP BY l.party_id ORDER BY 2 DESC LIMIT 1;
+  amount := tva.cash_out(v_e.id);
   SELECT x.* INTO v_lim FROM tva.cash_limit x WHERE x.valid_from <= v_e.entry_date ORDER BY x.valid_from DESC LIMIT 1;
   over_limit := v_lim.over_limit;
   IF v_party IS NULL OR v_lim.valid_from IS NULL THEN
     allowance := amount;
     RETURN;
   END IF;
-  -- The cash paid to the supplier before this payment, in (entry date, id) order, on its day and in its month.
-  SELECT coalesce(sum(l.debit) FILTER (WHERE e.entry_date = v_e.entry_date), 0),
-         coalesce(sum(l.debit), 0)
+  -- The cash paid to the supplier before this entry, in (entry date, id) order, on its day and in its month,
+  -- with or without its payment record.
+  SELECT coalesce(sum(tva.cash_out(e.id)) FILTER (WHERE e.entry_date = v_e.entry_date), 0), coalesce(sum(tva.cash_out(e.id)), 0)
     INTO v_day, v_month
-    FROM inv.payment p JOIN core.entry e ON e.id = p.entry_id JOIN core.entry_line l ON l.entry_id = e.id
-   WHERE p.method = 'cash' AND l.party_id = v_party AND left(l.account_no, 4) IN ('4411', '4481') AND l.debit > 0
-     AND date_trunc('month', e.entry_date) = date_trunc('month', v_e.entry_date)
-     AND (e.entry_date, e.id) < (v_e.entry_date, v_e.id)
+    FROM core.entry e JOIN core.journal j ON j.code = e.journal_code AND j.kind = 'cash'
+   WHERE date_trunc('month', e.entry_date) = date_trunc('month', v_e.entry_date)
+     AND (e.entry_date, e.id) < (v_e.entry_date, v_e.id) AND tva.cash_supplier(e.id) = v_party
      AND e.reverses_entry_id IS NULL AND NOT EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = e.id);
   allowance := greatest(least(v_lim.per_day - v_day, v_lim.per_month - v_month), 0);
 END
@@ -415,7 +438,8 @@ CREATE TYPE tva.candidate AS (
   base             numeric,
   tax              numeric,
   refused_tax      numeric,
-  status           text        -- counted, no_evidence, expired
+  status           text,       -- counted, no_evidence, expired
+  account_no       text        -- the TVA account its tax sits on (null: the role's account, F6.33)
 );
 
 -- Per (section, code) of an invoice entry: signed base and tax of its lines, and its TTC (the collective lines).
@@ -429,8 +453,9 @@ DECLARE
 BEGIN
   SELECT abs(sum(l.debit - l.credit)) INTO ttc FROM core.entry_line l
    WHERE l.entry_id = invoice_figures.entry_id AND tva.is_collective(l.account_no) AND l.party_id IS NOT NULL;
-  SELECT coalesce(jsonb_object_agg(k.key, jsonb_build_object('base', k.base, 'tax', k.tax)), '{}'::jsonb) INTO keys
+  SELECT coalesce(jsonb_object_agg(k.key, jsonb_build_object('base', k.base, 'tax', k.tax, 'acc', k.acc)), '{}'::jsonb) INTO keys
     FROM (SELECT tva.section_of(l.account_no, l.tax_code) || '|' || l.tax_code AS key,
+                 max(CASE WHEN tva.is_tva_account(l.account_no) THEN l.account_no END) AS acc,
                  sum(CASE WHEN tva.is_tva_account(l.account_no) THEN 0 ELSE v_sign * (l.credit - l.debit) END) AS base,
                  sum(CASE WHEN tva.is_tva_account(l.account_no) THEN v_sign * (l.credit - l.debit) ELSE 0 END) AS tax
             FROM core.entry_line l
@@ -464,7 +489,6 @@ DECLARE
   v_regime  text;
   v_f       record;
   v_party   uuid;
-  v_ice     boolean;
   v_credit  boolean;
   v_ttc     numeric;
   v_keys    jsonb;
@@ -501,11 +525,6 @@ BEGIN
   SELECT l.party_id INTO v_party FROM core.entry_line l
    WHERE l.entry_id = invoice_items.entry_id AND tva.is_collective(l.account_no) AND l.party_id IS NOT NULL
    ORDER BY l.line_no LIMIT 1;
-  SELECT p.ice IS NOT NULL INTO v_ice FROM core.party p WHERE p.id = v_party;
-  -- F6.24
-  IF v_kind = 'purchase' AND v_ice IS NOT TRUE THEN
-    RETURN;
-  END IF;
 
   -- F6.10 (net of credit notes matched to the invoice: each active match between an invoice and a credit note of its
   -- side takes the credit note's share of the matched amount off the invoice, and the same share off the credit note)
@@ -536,8 +555,8 @@ BEGIN
     RETURN;
   END IF;
 
-  -- What settles it, in id order: payments (F6.10, F6.12; a refund of a credit note, F6.11), advances applied (F6.15),
-  -- other matches (no item), and unmatches (F6.11).
+  -- What settles it, in id order: payments and compensations (F6.10, F6.12, F6.13; a refund of a credit note, F6.11),
+  -- advances applied (F6.15), and unmatches (F6.11).
   FOR v_a IN
     SELECT a.*, CASE WHEN s.id = a.debit_line_id THEN a.credit_line_id ELSE a.debit_line_id END AS other_line
       FROM inv.allocation a
@@ -564,7 +583,8 @@ BEGIN
       v_items := '{}'::jsonb;
       SELECT j.kind INTO v_jk FROM core.entry e JOIN core.journal j ON j.code = e.journal_code WHERE e.id = v_other.entry_id;
       v_adv := CASE WHEN v_kind = 'sale' AND v_jk NOT IN ('bank', 'cash') THEN tva.applied_advance(v_other.entry_id) END;
-      IF v_jk IN ('bank', 'cash') THEN
+      IF v_adv IS NULL THEN
+        -- F6.13 (a payment, or a settlement without money: a compensation)
         v_cat := 'payment';
         FOR v_k, v_v IN SELECT * FROM jsonb_each(v_keys) LOOP
           v_base := round(least(v_p, v_ttc) * (v_v ->> 'base')::numeric / v_ttc, 2) - coalesce((v_done -> v_k ->> 0)::numeric, 0);
@@ -575,7 +595,7 @@ BEGIN
         END LOOP;
         v_counts := true;
         v_emit := v_kind = 'purchase' OR v_regime = 'encaissements';
-      ELSIF v_adv IS NOT NULL THEN
+      ELSE
         v_cat := 'apply';
         -- F6.15 (the share of the advance's tax this application uses)
         SELECT x.* INTO v_at FROM tva.advance_tax(v_adv) x;
@@ -587,10 +607,6 @@ BEGIN
         END IF;
         v_counts := v_regime = 'encaissements';
         v_emit := v_regime = 'debits';
-      ELSE
-        v_cat := 'other';
-        v_counts := false;
-        v_emit := false;
       END IF;
       v_comp := v_comp || jsonb_build_object(v_a.id::text, jsonb_build_object(
         'items', v_items, 'payment', CASE WHEN v_cat = 'payment' THEN v_other.entry_id END,
@@ -615,11 +631,37 @@ BEGIN
         RETURN NEXT ('allocation', NULL, v_a.id, invoice_items.entry_id,
                      CASE WHEN v_cat = 'payment' THEN coalesce((v_m ->> 'payment')::bigint, v_other.entry_id) END, v_party,
                      split_part(v_k, '|', 1), split_part(v_k, '|', 2), v_a.on_date, (v_v ->> 0)::numeric, (v_v ->> 1)::numeric,
-                     0, 'counted')::tva.candidate;
+                     0, 'counted', v_f.keys -> v_k ->> 'acc')::tva.candidate;
       END LOOP;
     END IF;
     v_m := NULL;
   END LOOP;
+END
+$$;
+
+-- F6.17, F6.18, F6.19 (the status and refused tax of a deductible item paid by `payment_entry_id`)
+CREATE FUNCTION tva.finish(c tva.candidate) RETURNS tva.candidate
+  LANGUAGE plpgsql STABLE
+  SET search_path = tva, pg_temp
+AS $$
+DECLARE
+  v_jk   text;
+  v_cash record;
+BEGIN
+  IF NOT tva.is_deductible(c.section) OR c.payment_entry_id IS NULL THEN
+    RETURN c;
+  END IF;
+  SELECT j.kind INTO v_jk FROM core.entry e JOIN core.journal j ON j.code = e.journal_code WHERE e.id = c.payment_entry_id;
+  IF c.source = 'allocation' AND v_jk IN ('bank', 'cash') AND NOT EXISTS (SELECT 1 FROM inv.payment p WHERE p.entry_id = c.payment_entry_id) THEN
+    c.status := 'no_evidence';
+  ELSIF v_jk = 'cash' AND c.tax > 0 THEN
+    SELECT x.* INTO v_cash FROM tva.cash_allowance(c.payment_entry_id) x;
+    IF v_cash.amount > v_cash.allowance THEN
+      c.refused_tax := CASE v_cash.over_limit WHEN 'excess' THEN round(c.tax * (v_cash.amount - v_cash.allowance) / v_cash.amount, 2)
+                            ELSE c.tax END;
+    END IF;
+  END IF;
+  RETURN c;
 END
 $$;
 
@@ -632,15 +674,15 @@ AS $$
 DECLARE
   v_c   tva.candidate;
   v_e   bigint;
-  v_cash record;
-  v_pm  text;
 BEGIN
   -- Line items: F6.9 (sales under débits), F6.16 (no collective line), F6.14 (advances).
   FOR v_c IN
-    SELECT 'line', l.id, NULL::bigint, e.id, NULL::bigint, NULL::uuid, x.section, l.tax_code, e.entry_date,
+    SELECT 'line', l.id, NULL::bigint, e.id, CASE WHEN j.kind = 'cash' THEN e.id END, tva.cash_supplier(e.id), x.section, l.tax_code, e.entry_date,
            CASE WHEN tva.is_tva_account(l.account_no) THEN 0 ELSE x.amount END,
-           CASE WHEN tva.is_tva_account(l.account_no) THEN x.amount ELSE 0 END, 0, 'counted'
+           CASE WHEN tva.is_tva_account(l.account_no) THEN x.amount ELSE 0 END, 0, 'counted',
+           CASE WHEN tva.is_tva_account(l.account_no) THEN l.account_no END
       FROM core.entry e
+      JOIN core.journal j ON j.code = e.journal_code
       JOIN core.entry_line l ON l.entry_id = e.id
       CROSS JOIN LATERAL (SELECT tva.section_of(l.account_no, l.tax_code) AS section) s
       CROSS JOIN LATERAL (SELECT s.section,
@@ -654,10 +696,11 @@ BEGIN
                          AND tva.section_of(t.account_no, t.tax_code) = x.section AND t.debit - t.credit <> 0))
        AND NOT EXISTS (SELECT 1 FROM tva.return_item r WHERE r.entry_line_id = l.id AND r.section = x.section)
      ORDER BY e.entry_date, l.id LOOP
-    RETURN NEXT v_c;
+    RETURN NEXT tva.finish(v_c);
   END LOOP;
   FOR v_c IN
-    SELECT 'line', l.id, NULL::bigint, e.id, NULL::bigint, l.party_id, a.section, a.tax_code, e.entry_date, a.base, a.tax, 0, 'counted'
+    SELECT 'line', l.id, NULL::bigint, e.id, NULL::bigint, l.party_id, a.section, a.tax_code, e.entry_date, a.base, a.tax, 0, 'counted',
+           NULL::text
       FROM core.entry e
       JOIN core.entry_line l ON l.entry_id = e.id
       CROSS JOIN LATERAL tva.advance_tax(l.id) a
@@ -676,19 +719,7 @@ BEGIN
       CONTINUE WHEN v_c.item_date > candidates.period_to
                  OR EXISTS (SELECT 1 FROM tva.return_item r WHERE r.allocation_id = v_c.allocation_id
                               AND r.section = v_c.section AND r.tax_code = v_c.tax_code);
-      IF tva.is_deductible(v_c.section) AND v_c.payment_entry_id IS NOT NULL THEN
-        SELECT p.method INTO v_pm FROM inv.payment p WHERE p.entry_id = v_c.payment_entry_id;
-        IF v_pm IS NULL THEN
-          v_c.status := 'no_evidence';
-        ELSIF v_pm = 'cash' AND v_c.tax > 0 THEN
-          SELECT x.* INTO v_cash FROM tva.cash_allowance(v_c.payment_entry_id) x;
-          IF v_cash.amount > v_cash.allowance THEN
-            v_c.refused_tax := CASE v_cash.over_limit WHEN 'excess' THEN round(v_c.tax * (v_cash.amount - v_cash.allowance) / v_cash.amount, 2)
-                                    ELSE v_c.tax END;
-          END IF;
-        END IF;
-      END IF;
-      RETURN NEXT v_c;
+      RETURN NEXT tva.finish(v_c);
     END LOOP;
   END LOOP;
 END
@@ -697,7 +728,8 @@ $$;
 -- F6.20, F6.29: the candidates of a return, with `late` and expired items.
 CREATE FUNCTION tva.return_candidates(period_from date, period_to date)
   RETURNS TABLE (source text, entry_line_id bigint, allocation_id bigint, entry_id bigint, payment_entry_id bigint, party_id uuid,
-                 section text, tax_code text, item_date date, base numeric, tax numeric, refused_tax numeric, late boolean, status text)
+                 section text, tax_code text, item_date date, base numeric, tax numeric, refused_tax numeric, late boolean, status text,
+                 account_no text)
   LANGUAGE sql STABLE
   SET search_path = tva, pg_temp
 BEGIN ATOMIC
@@ -705,7 +737,7 @@ BEGIN ATOMIC
          c.item_date, c.base, c.tax, c.refused_tax, c.item_date < return_candidates.period_from,
          CASE WHEN c.status = 'counted' AND tva.is_deductible(c.section) AND c.tax > 0
                    AND return_candidates.period_to > (date_trunc('month', c.item_date) + interval '13 months - 1 day')::date
-              THEN 'expired' ELSE c.status END
+              THEN 'expired' ELSE c.status END, c.account_no
     FROM tva.candidates(return_candidates.period_to) c;
 END;
 
@@ -723,13 +755,22 @@ CREATE FUNCTION tva.credit_before(period_from date) RETURNS numeric
 -- The figures of a period from its candidates: what a settlement for it would hold.
 CREATE FUNCTION tva.figures(period_from date, period_to date,
                             OUT collected numeric, OUT deductible_goods numeric, OUT deductible_assets numeric,
-                            OUT credit_in numeric, OUT due numeric, OUT new_credit numeric)
+                            OUT credit_in numeric, OUT due numeric, OUT new_credit numeric, OUT accounts jsonb)
   LANGUAGE plpgsql STABLE
   SET search_path = tva, pg_temp
 AS $$
 DECLARE
   v_net numeric;
 BEGIN
+  -- F6.33 (per section, the amount on each TVA account)
+  SELECT coalesce(jsonb_agg(jsonb_build_object('section', a.section, 'account_no', a.acc, 'amount', a.amt) ORDER BY a.section, a.acc), '[]'::jsonb)
+    INTO accounts
+    FROM (SELECT c.section, coalesce(c.account_no, tva.role_account(c.section)) AS acc,
+                 sum(CASE WHEN c.section = 'collected' THEN c.tax ELSE c.tax - c.refused_tax END) AS amt
+            FROM tva.return_candidates(figures.period_from, figures.period_to) c
+           WHERE c.status = 'counted' AND c.section IN ('collected', 'deductible_goods', 'deductible_assets')
+           GROUP BY 1, 2) a
+   WHERE a.amt <> 0;
   SELECT coalesce(sum(c.tax) FILTER (WHERE c.section = 'collected'), 0),
          coalesce(sum(c.tax - c.refused_tax) FILTER (WHERE c.section = 'deductible_goods'), 0),
          coalesce(sum(c.tax - c.refused_tax) FILTER (WHERE c.section = 'deductible_assets'), 0)
@@ -743,7 +784,7 @@ BEGIN
 END
 $$;
 
--- F6.33 (settlement lines; a negative figure flips its line's side; zero lines are left out)
+-- F6.33 (settlement lines; one per TVA account; a negative figure flips its line's side; zero lines are left out)
 CREATE FUNCTION tva.settlement_lines(f record) RETURNS jsonb
   LANGUAGE plpgsql STABLE
   SET search_path = tva, pg_temp
@@ -752,14 +793,18 @@ DECLARE
   v_out jsonb := '[]'::jsonb;
   v_l   record;
 BEGIN
-  FOR v_l IN SELECT * FROM (VALUES
-      (1, '4455', 'TVA collected', f.collected),
-      (2, '34552', 'TVA deductible on goods and services', -f.deductible_goods),
-      (3, '34551', 'TVA deductible on fixed assets', -f.deductible_assets),
-      (4, '3456', 'TVA credit carried in', -f.credit_in),
-      (5, '4456', 'TVA due', -f.due),
-      (6, '3456', 'New TVA credit', f.new_credit)) x(n, acc, label, amt)
-    WHERE x.amt <> 0 ORDER BY x.n LOOP
+  FOR v_l IN
+    SELECT * FROM (
+      SELECT CASE a ->> 'section' WHEN 'collected' THEN 1 WHEN 'deductible_goods' THEN 2 ELSE 3 END AS n, a ->> 'account_no' AS acc,
+             CASE a ->> 'section' WHEN 'collected' THEN 'TVA collected' WHEN 'deductible_goods' THEN 'TVA deductible on goods and services'
+                  ELSE 'TVA deductible on fixed assets' END AS label,
+             CASE WHEN a ->> 'section' = 'collected' THEN 1 ELSE -1 END * (a ->> 'amount')::numeric AS amt
+        FROM jsonb_array_elements(f.accounts) a
+      UNION ALL VALUES
+        (4, tva.role_account('credit'), 'TVA credit carried in', -f.credit_in),
+        (5, tva.role_account('due'), 'TVA due', -f.due),
+        (6, tva.role_account('credit'), 'New TVA credit', f.new_credit)) x
+    WHERE x.amt <> 0 ORDER BY x.n, x.acc LOOP
     v_out := v_out || jsonb_build_array(jsonb_build_object('account_no', v_l.acc, 'label', v_l.label,
                'debit', greatest(v_l.amt, 0), 'credit', greatest(-v_l.amt, 0)));
   END LOOP;
@@ -1294,6 +1339,12 @@ BEGIN
   IF EXISTS (SELECT 1 FROM core.draft_line l WHERE l.draft_id = v_d.id AND l.tax_code IS NULL AND tva.is_tva_account(l.account_no)) THEN
     RETURN QUERY SELECT x.severity, x.message FROM tva.emit(check_codes.mode, 'SYNC-TVA-02', 'TVA line needs a TVA code') x;
   END IF;
+  -- F6.24 (the deduction is decided when the lines are made)
+  IF EXISTS (SELECT 1 FROM core.draft_line l WHERE l.draft_id = v_d.id AND tva.role_of(l.account_no) IN ('deductible_goods', 'deductible_assets')
+                AND l.debit > 0)
+     AND EXISTS (SELECT 1 FROM core.draft_line l JOIN core.party p ON p.id = l.party_id WHERE l.draft_id = v_d.id AND p.ice IS NULL) THEN
+    RETURN QUERY SELECT x.severity, x.message FROM tva.emit(check_codes.mode, 'SYNC-TVA-14', 'A supplier without ICE gives no TVA deduction') x;
+  END IF;
 END
 $$;
 
@@ -1390,9 +1441,12 @@ BEGIN
     SELECT i.return_id, i.source, i.entry_line_id, i.allocation_id,
            coalesce(l.entry_id, (SELECT s.entry_id FROM core.entry_line s WHERE s.id IN (a.debit_line_id, a.credit_line_id)
                                     AND tva.entry_kind(s.entry_id) IN ('sale', 'purchase') LIMIT 1)),
-           (SELECT s.entry_id FROM core.entry_line s JOIN core.entry e ON e.id = s.entry_id JOIN core.journal j ON j.code = e.journal_code
-             WHERE s.id IN (a.debit_line_id, a.credit_line_id) AND j.kind IN ('bank', 'cash') LIMIT 1),
-           coalesce(l.party_id, (SELECT s.party_id FROM core.entry_line s WHERE s.id = a.debit_line_id)),
+           coalesce((SELECT s.entry_id FROM core.entry_line s
+                      WHERE s.id IN (a.debit_line_id, a.credit_line_id) AND tva.entry_kind(s.entry_id) IS DISTINCT FROM tva.entry_kind(
+                        (SELECT x.entry_id FROM core.entry_line x WHERE x.id IN (a.debit_line_id, a.credit_line_id)
+                            AND tva.entry_kind(x.entry_id) IN ('sale', 'purchase') LIMIT 1)) LIMIT 1),
+                    (SELECT e.id FROM core.entry e JOIN core.journal j ON j.code = e.journal_code WHERE e.id = l.entry_id AND j.kind = 'cash')),
+           coalesce(l.party_id, tva.cash_supplier(l.entry_id), (SELECT s.party_id FROM core.entry_line s WHERE s.id = a.debit_line_id)),
            i.section, i.tax_code, i.item_date, i.base, i.tax, i.refused_tax, i.late, 'counted'::text
       FROM tva.return_item i LEFT JOIN core.entry_line l ON l.id = i.entry_line_id LEFT JOIN inv.allocation a ON a.id = i.allocation_id
      WHERE i.return_id = v_r.id ORDER BY i.id;
@@ -1484,19 +1538,21 @@ AS $$
 BEGIN
   PERFORM tva.check_reader();
   RETURN QUERY
-  SELECT i.return_id, p.name, p.if_number, p.ice::text, coalesce(v.supplier_number, e.piece_ref), coalesce(v.invoice_date, e.entry_date),
+  SELECT g.return_id, p.name, p.if_number, p.ice::text, coalesce(v.supplier_number, e.piece_ref), coalesce(v.invoice_date, e.entry_date),
          coalesce((SELECT string_agg(it.description, ', ' ORDER BY it.line_no) FROM inv.invoice_item it WHERE it.invoice_id = v.id), e.label),
-         i.base, i.tax - i.refused_tax, tva.rate_on(i.tax_code, coalesce(v.invoice_date, e.entry_date)),
-         coalesce(pm.method, CASE WHEN j.kind = 'cash' THEN 'cash' END), pm.reference, coalesce(pe.entry_date, e.entry_date)
-    FROM tva.items(releve_deductions.id) i
-    JOIN core.entry e ON e.id = i.entry_id
-    LEFT JOIN core.journal j ON j.code = e.journal_code
+         g.base, g.tax, tva.rate_on(g.tax_code, coalesce(v.invoice_date, e.entry_date)),
+         coalesce(pm.method, CASE WHEN pj.kind = 'cash' THEN 'cash' END), pm.reference, coalesce(pe.entry_date, e.entry_date)
+    FROM (SELECT i.return_id, i.entry_id, i.payment_entry_id, i.party_id, i.tax_code, sum(i.base) AS base, sum(i.tax - i.refused_tax) AS tax
+            FROM tva.items(releve_deductions.id) i
+           WHERE tva.is_deductible(i.section) AND i.status = 'counted'
+           GROUP BY 1, 2, 3, 4, 5) g
+    JOIN core.entry e ON e.id = g.entry_id
     LEFT JOIN inv.invoice v ON v.draft_id = e.draft_id
-    LEFT JOIN core.party p ON p.id = coalesce(i.party_id, v.party_id)
-    LEFT JOIN inv.payment pm ON pm.entry_id = i.payment_entry_id
-    LEFT JOIN core.entry pe ON pe.id = i.payment_entry_id
-   WHERE tva.is_deductible(i.section) AND i.status = 'counted'
-   ORDER BY coalesce(pe.entry_date, e.entry_date), i.entry_id;
+    LEFT JOIN core.party p ON p.id = coalesce(g.party_id, v.party_id)
+    LEFT JOIN inv.payment pm ON pm.entry_id = g.payment_entry_id
+    LEFT JOIN core.entry pe ON pe.id = coalesce(g.payment_entry_id, e.id)
+    LEFT JOIN core.journal pj ON pj.code = pe.journal_code
+   ORDER BY coalesce(pe.entry_date, e.entry_date), g.entry_id, g.tax_code;
 END
 $$;
 

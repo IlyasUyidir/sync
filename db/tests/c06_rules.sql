@@ -203,3 +203,14 @@ BEGIN
   RETURN NEXT is((t.run('kenza', t.publish('TPL', jsonb_build_array(t.line('D', '3455', 'amount'), t.line('C', '5141', 'amount'))))).code,
                  'SYNC-ECR-03', 'an account with sub-accounts');
 END $$;
+
+CREATE FUNCTION test."C6-22 a template's tva line sits on 4455 for sales, under 3455 otherwise"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN NEXT is((t.run('kenza', t.publish('TPL', jsonb_build_array(
+    t.line('D', '{expense:6}', 'ht'), t.line('D', '4455', 'tva'), t.line('C', '4411', 'ttc', true))))).code, 'SYNC-RULE-02', 'a purchase on 4455');
+  RETURN NEXT is((t.run('kenza', t.publish('TPL', jsonb_build_array(
+    t.line('D', '3421', 'ttc', true), t.line('C', '{revenue:71}', 'ht'), t.line('C', '34552', 'tva'))))).code, 'SYNC-RULE-02', 'a sale on 34552');
+  RETURN NEXT is((t.run('kenza', t.publish('TPL', jsonb_build_array(
+    t.line('D', '{asset:2}', 'ht'), t.line('D', '34551', 'tva'), t.line('C', '4481', 'ttc', true))))).code, NULL, 'an asset purchase on 34551');
+END $$;

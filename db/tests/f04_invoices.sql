@@ -711,3 +711,16 @@ BEGIN
   RETURN NEXT is(h ->> 'open_amount', '0.00', 'nothing open');
   RETURN NEXT is((t.run('ilyas', format('SELECT inv.party_history(%L)', t.party('Souk')))).code, '42501', 'not for the sysadmin');
 END $$;
+
+CREATE FUNCTION test."F4-42 a deactivated TVA code is refused on a new invoice, kept by a credit note of an older one"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.sale('Souk', jsonb_build_array(t.sitem(100, 'T10')));
+BEGIN
+  PERFORM t.post(i);
+  UPDATE core.tva_code SET active = false WHERE code = 'T10';
+  RETURN NEXT is((t.run('salma', format('SELECT inv.invoice_create(%L)', t.sale_json('Souk', jsonb_build_array(t.sitem(100, 'T10')))))).code,
+                 'SYNC-INV-17', 'new invoice refused');
+  RETURN NEXT is((t.run('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"items": [{"line_no": 1}]}'))).code, NULL,
+                 'the credit note keeps T10');
+END $$;
