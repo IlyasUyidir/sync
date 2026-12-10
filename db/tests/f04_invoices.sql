@@ -597,6 +597,19 @@ BEGIN
   RETURN NEXT is((t.run('salma', format('SELECT inv.invoice_create(%L)', j || '{"due_date": "2025-12-08"}'))).code, 'SYNC-INV-16', 'never beyond 180');
 END $$;
 
+CREATE FUNCTION test."F4-35 cash above the daily limit to one supplier is a warning, never a refusal"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.buy('Atlas', 'CL-1', jsonb_build_array(t.pitem(5833.33)));
+  r t.result;
+BEGIN
+  PERFORM t.post(i);
+  r := t.pay_draft('Atlas', ARRAY[i], 'cash', NULL, '2025-06-20', NULL, 'CAI');
+  r := t.run('salma', format('SELECT core.draft_submit(%L)', btrim(r.value, '"')));
+  RETURN NEXT is(r.code, NULL, 'submitted');
+  RETURN NEXT ok(r.value LIKE '%inv_cash_limit: cash to this supplier reaches 7 000,00 this day%', 'with the warning');
+END $$;
+
 CREATE FUNCTION test."F4-36 a credit note copies and only reduces lines of a posted invoice"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE

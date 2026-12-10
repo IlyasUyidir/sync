@@ -71,7 +71,7 @@ Areas: invoices
 Verify: Numbering, snapshot, credit notes, payments and matching in F4 never contradict each other, and an invoice cannot be paid twice or altered after numbering.
 
 ### tva
-Status: next
+Status: done
 Areas: tva
 Verify: The settings, returns, locks and deadlines of F6 can all be followed, including the switch to débits and the deduction limits.
 
