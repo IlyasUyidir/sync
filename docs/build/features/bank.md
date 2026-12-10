@@ -2,7 +2,7 @@
 
 Touches: `core/referentials.md`, `core/audit.md`, `core/ledger.md`, `core/read-models.md`, `features/invoices.md`
 
-SQL: `bank` (to write)
+SQL: `bank`
 
 ## F5 Bank
 
@@ -45,88 +45,6 @@ SQL: `bank` (to write)
 - F5.37: Deactivating a bank account is refused while one of its non-voided statements has a line in no active group (`SYNC-BNK-16`).
 - F5.38: Start difference = the account's ledger balance before S0's `date_from` − S0's opening; fixed, 0 when the books and the bank agreed at the start. Ledger lines dated before S0's `date_from` are outside the reconciliation and cannot join a group.
 - F5.39: In the reconciliation, a line dated ≤ as_of is unmatched unless every line of its active group is dated ≤ as_of and, with `upto_seal`, every entry line of the group is sealed ≤ it. GUARD: this makes groups straddling as_of add up (a June cheque cashed in July): lines of groups wholly ≤ as_of cancel out, every other line counts on its own side.
-
-## Tables
-
-Columns of the schema, until its migration exists (G0.2).
-
-```sql
-bank.account
-  account_no    text pk → core.account            -- 5141 or a sub-account of it
-  journal_code  text → core.journal not null unique
-  bank_name     text not null
-  rib           char(24) not null check (rib ~ '^[0-9]{24}$' and bank.rib_key_ok(rib))
-  check (account_no like '5141%')                  -- + trigger: core.is_postable(account_no), journal kind bank with this default account
-  active        bool not null default true
-
-bank.import_profile
-  id             serial pk
-  account_no     text → bank.account not null
-  name           text not null
-  delimiter      text not null check (delimiter in (',',';','\t'))
-  encoding       text not null check (encoding in ('utf-8','windows-1252'))
-  date_format    text not null check (date_format in ('dd/mm/yyyy','yyyy-mm-dd','dd-mm-yyyy'))
-  decimal_sep    text not null check (decimal_sep in (',','.'))
-  header_rows    smallint not null default 1
-  col_date, col_label           smallint not null
-  col_ref                       smallint null
-  col_amount                    smallint null      -- signed amount …
-  col_debit, col_credit         smallint null      -- … or two columns
-  check ((col_debit is null) = (col_credit is null))
-  check ((col_amount is null) <> (col_debit is null))
-
-bank.statement
-  id               bigint generated always as identity pk
-  account_no       text → bank.account not null
-  date_from, date_to  date not null
-  opening_balance, closing_balance  numeric(14,2) not null
-  filename         text not null
-  file_sha256      bytea not null
-  voided_at        timestamptz null                -- only these three columns ever change
-  voided_by        uuid null
-  void_reason      text null
-  exclude using gist (account_no with =, daterange(date_from, date_to, '[]') with &&)
-          where (voided_at is null)
-
-bank.statement_line                                -- append-only
-  id            bigint generated always as identity pk
-  statement_id  bigint → bank.statement not null
-  line_no       int not null
-  op_date       date not null
-  label         text not null
-  ref           text null
-  amount        numeric(14,2) not null check (amount <> 0)   -- + money in, − money out
-  unique (statement_id, line_no)
-
-bank.match_group                                   -- append-only
-  id          bigint generated always as identity pk
-  account_no  text → bank.account not null
-  note        text null
-  created_at  timestamptz not null default clock_timestamp()
-  created_by  uuid not null
-
-bank.match_member                                  -- append-only
-  group_id           bigint → bank.match_group not null
-  statement_line_id  bigint → bank.statement_line null
-  entry_line_id      bigint → core.entry_line null
-  check ((statement_line_id is null) <> (entry_line_id is null))
-  unique (group_id, statement_line_id)
-  unique (group_id, entry_line_id)
-
-bank.unmatch                                       -- append-only
-  group_id    bigint pk → bank.match_group
-  reason      text not null
-  created_at  timestamptz not null default clock_timestamp()
-  created_by  uuid not null
-
-bank.rule
-  id            serial pk
-  pattern       text not null                     -- case-insensitive substring of the label
-  template_code text not null
-  account_no    text → core.account null          -- for the template's param
-  priority      int not null default 100
-  active        bool not null default true
-```
 
 ## Error codes
 
