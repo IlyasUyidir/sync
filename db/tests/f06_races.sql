@@ -125,3 +125,90 @@ BEGIN
   RETURN NEXT ok((r.second).value::json ->> 'draft_id' IS NOT NULL, 'a return with its settlement, not a nil one');
   RETURN NEXT is((SELECT count(*) FROM tva.lock WHERE period_from = '2025-09-01'), 0::bigint, 'not validated');
 END $$;
+
+-- A second connection holding the `tva` lock as `mode`, until COMMIT on it.
+CREATE FUNCTION t.hold_tva(con text, mode text) RETURNS void
+  LANGUAGE plpgsql
+AS $$
+BEGIN
+  PERFORM t.connect(con);
+  PERFORM dblink_exec(con, 'BEGIN');
+  PERFORM * FROM dblink(con, format('SELECT 1 FROM %s(hashtext(%L))', mode, 'tva')) x(v int);
+END
+$$;
+
+-- The locks a waiting call holds: `kind` advisory (classid.objid) or a relation name.
+CREATE FUNCTION t.holds(con text, who text, what text) RETURNS boolean
+  LANGUAGE sql
+  RETURN EXISTS (SELECT 1 FROM pg_locks k JOIN pg_stat_activity s ON s.pid = k.pid
+                  WHERE s.application_name IN ('race_' || con, 'u:' || t.uid(who)) AND k.granted
+                    AND CASE WHEN what LIKE 'advisory %' THEN k.locktype = 'advisory' AND k.classid || '.' || k.objid = split_part(what, ' ', 2)
+                             ELSE k.relation = what::regclass AND k.mode = 'RowExclusiveLock' END);
+
+CREATE FUNCTION test."F6-80 payment evidence waits for a return being stored"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e text;
+BEGIN
+  PERFORM t.connect('s');
+  e := (t.on('s', 'postgres', format('SELECT t.post_draft(t.must(%L, %L)::uuid)', 'salma', format('SELECT core.draft_from_template(%L, %L)', 'SUPP_PAY',
+         jsonb_build_object('date', '2025-10-03', 'party_id', t.party('Atlas'), 'piece_ref', 'CHQ-80', 'amount', 100))))).value;
+  PERFORM t.disconnect('s');
+  PERFORM t.hold_tva('a', 'pg_advisory_xact_lock');
+  PERFORM t.connect('b');
+  PERFORM dblink_send_query('b', t.call('salma', format($q$SELECT inv.payment_evidence_add(%s, 'cheque', 'CHQ-80')$q$, e)));
+  RETURN NEXT ok(t.waits('b', 'salma'), 'it waits');
+  RETURN NEXT ok(NOT t.holds('b', 'salma', 'inv.payment'), 'before writing its record');
+  PERFORM dblink_exec('a', 'COMMIT');
+  RETURN NEXT is((t.result_of('b')).code, NULL, 'then adds it');
+  PERFORM t.disconnect('a', 'b');
+END $$;
+
+CREATE FUNCTION test."F6-81 a TVA line waits for a settlement before it takes its entry number"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d text;
+BEGIN
+  PERFORM t.connect('s');
+  d := (t.on('s', 'salma', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES ('OD', '2025-10-05', 'By hand', 'H-81') RETURNING id$q$)).value;
+  PERFORM t.on('s', 'salma', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code) VALUES
+    (%1$L, 1, '5161', 120, 0, NULL), (%1$L, 2, '7111', 0, 100, 'T20'), (%1$L, 3, '4455', 0, 20, 'T20')$q$, d));
+  PERFORM t.on('s', 'salma', format('SELECT core.draft_submit(%L)', d));
+  PERFORM t.disconnect('s');
+  PERFORM t.hold_tva('a', 'pg_advisory_xact_lock');
+  PERFORM t.connect('b');
+  PERFORM dblink_send_query('b', t.call('kenza', t.approve(d::uuid)));
+  RETURN NEXT ok(t.waits('b', 'kenza'), 'it waits');
+  RETURN NEXT ok(NOT t.holds('b', 'kenza', 'core.entry'), 'before numbering its entry');
+  PERFORM dblink_exec('a', 'COMMIT');
+  RETURN NEXT is((t.result_of('b')).code, NULL, 'then posts');
+  PERFORM t.disconnect('a', 'b');
+END $$;
+
+CREATE FUNCTION test."F6-82 refresh waits for the TVA lock before it discards"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  r uuid := (SELECT id FROM tva.return WHERE period_from = '2025-09-01');   -- prepared by Youssef in F6-56
+BEGIN
+  PERFORM t.hold_tva('a', 'pg_advisory_xact_lock_shared');
+  PERFORM t.connect('b');
+  PERFORM dblink_send_query('b', t.call('youssef', format('SELECT tva.refresh(%L)', r)));
+  RETURN NEXT ok(t.waits('b', 'youssef'), 'it waits');
+  RETURN NEXT ok(NOT t.holds('b', 'youssef', 'advisory 1.2'), 'before it takes the audit chain');
+  PERFORM dblink_exec('a', 'COMMIT');
+  RETURN NEXT is((t.result_of('b')).code, NULL, 'then refreshes');
+  PERFORM t.disconnect('a', 'b');
+END $$;
+
+CREATE FUNCTION test."F6-83 closing a month waits for a return being prepared"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.connect('a', 'b');
+  PERFORM dblink_exec('a', 'BEGIN');
+  PERFORM * FROM dblink('a', $q$SELECT 1 FROM pg_advisory_xact_lock(hashtext('tva_return'))$q$) x(v int);
+  PERFORM dblink_send_query('b', t.call('kenza', t.close('2025-01-31')));
+  RETURN NEXT ok(t.waits('b', 'kenza'), 'the close check waits');
+  PERFORM dblink_exec('a', 'COMMIT');
+  RETURN NEXT is((t.result_of('b')).code, NULL, 'then closes');
+  PERFORM t.disconnect('a', 'b');
+END $$;

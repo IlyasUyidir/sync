@@ -1038,12 +1038,15 @@ BEGIN
   IF v_j.kind IS DISTINCT FROM 'cash' THEN
     RETURN;
   END IF;
-  -- as F6.17: the supplier of its 4411 or 4481 line, else of its cash line; the cash it pays out
+  -- as F6.17: the supplier of its 4411 or 4481 line, else of its cash line (or a sub-account of it); the cash it pays that supplier
   SELECT l.party_id INTO v_party FROM core.draft_line l
    WHERE l.draft_id = v_d.id AND l.party_id IS NOT NULL
-     AND (left(l.account_no, 4) IN ('4411', '4481') OR (l.account_no = v_j.account_no AND l.credit > 0))
+     AND (left(l.account_no, 4) IN ('4411', '4481') OR (l.account_no LIKE v_j.account_no || '%' AND l.credit > 0))
    ORDER BY l.line_no LIMIT 1;
-  SELECT coalesce(sum(l.credit), 0) INTO v_amt FROM core.draft_line l WHERE l.draft_id = v_d.id AND l.account_no = v_j.account_no;
+  SELECT CASE WHEN bool_or(left(l.account_no, 4) IN ('4411', '4481'))
+              THEN coalesce(sum(l.debit) FILTER (WHERE left(l.account_no, 4) IN ('4411', '4481') AND l.party_id = v_party), 0)
+              ELSE coalesce(sum(l.credit) FILTER (WHERE l.account_no LIKE v_j.account_no || '%' AND l.party_id = v_party), 0) END
+    INTO v_amt FROM core.draft_line l WHERE l.draft_id = v_d.id;
   IF v_party IS NULL OR v_amt = 0 THEN
     RETURN;
   END IF;
@@ -1057,15 +1060,13 @@ BEGIN
          coalesce(sum(x.paid) FILTER (WHERE date_trunc('month', x.entry_date) = date_trunc('month', v_d.entry_date)), 0)
     INTO v_day, v_month
     FROM (SELECT e.entry_date,
-                 (SELECT coalesce(sum(c.credit), 0) FROM core.entry_line c WHERE c.entry_id = e.id AND c.account_no = j.account_no) AS paid,
-                 (SELECT l.party_id FROM core.entry_line l
-                   WHERE l.entry_id = e.id AND l.party_id IS NOT NULL
-                     AND (left(l.account_no, 4) IN ('4411', '4481') OR (l.account_no = j.account_no AND l.credit > 0))
-                   ORDER BY l.line_no LIMIT 1) AS party_id
+                 (SELECT CASE WHEN bool_or(left(l.account_no, 4) IN ('4411', '4481'))
+                              THEN coalesce(sum(l.debit) FILTER (WHERE left(l.account_no, 4) IN ('4411', '4481') AND l.party_id = v_party), 0)
+                              ELSE coalesce(sum(l.credit) FILTER (WHERE l.account_no LIKE j.account_no || '%' AND l.party_id = v_party), 0) END
+                    FROM core.entry_line l WHERE l.entry_id = e.id) AS paid
             FROM core.entry e JOIN core.journal j ON j.code = e.journal_code AND j.kind = 'cash'
            WHERE date_trunc('month', e.entry_date) = date_trunc('month', v_d.entry_date)
-             AND e.reverses_entry_id IS NULL AND NOT EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = e.id)) x
-   WHERE x.party_id = v_party;
+             AND e.reverses_entry_id IS NULL AND NOT EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = e.id)) x;
   IF v_day + v_amt > v_lim.per_day OR v_month + v_amt > v_lim.per_month THEN
     severity := 'warn';
     message := format('inv_cash_limit: cash to this supplier reaches %s this day and %s this month, above the limits %s and %s; TVA above the limit will not be deductible',
@@ -1632,6 +1633,10 @@ BEGIN
   SELECT x.* INTO v_e FROM core.entry x WHERE x.id = payment_evidence_add.entry_id;
   IF v_e.id IS NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'no_data_found', MESSAGE = 'No such entry';
+  END IF;
+  -- F6.39 (once the tva plugin exists, C16.12: evidence changes what a return counts, so it waits for one being stored)
+  IF to_regclass('tva.lock') IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock_shared(hashtext('tva'));
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('inv_payment:' || v_e.id));
   IF EXISTS (SELECT 1 FROM inv.payment p WHERE p.entry_id = v_e.id) THEN

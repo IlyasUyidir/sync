@@ -1128,3 +1128,320 @@ BEGIN
   PERFORM t.today('2025-08-10');
   RETURN NEXT is(t.its(t.prep('2025-07-01', '2025-07-31')), NULL, 'July: nothing to correct');
 END $$;
+
+CREATE FUNCTION test."F6-57 a setting never makes a later row a change off a year start; any deadline offset"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.must('kenza', $q$SELECT tva.setting_add('2026-02-01', 'encaissements', 'monthly')$q$);
+  RETURN NEXT is((t.run('kenza', $q$SELECT tva.setting_add('2026-01-01', 'encaissements', 'quarterly')$q$)).code, 'SYNC-TVA-05',
+                 'a quarterly January would make February a change off a year start');
+  RETURN NEXT is((t.run('kenza', $q$SELECT tva.deadline_rule_add('2025-08-01', 13::smallint, NULL)$q$)).code, NULL, 'a deadline 13 months after');
+END $$;
+
+CREATE FUNCTION test."F6-58 quarterly lapses for a year whose year before reached 1 000 000 MAD"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.must('kenza', $q$SELECT tva.setting_add('2026-01-01', 'encaissements', 'quarterly')$q$);
+  PERFORM t.sale(jsonb_build_array(t.sitem(1000000)));
+  PERFORM t.opening_draft();
+  PERFORM t.today('2026-04-10');
+  RETURN NEXT is((t.prep_run('2026-01-01', '2026-03-31')).code, 'SYNC-TVA-08', '2025 reached 1 000 000: no quarter in 2026');
+  RETURN NEXT is((t.prep_run('2026-01-01', '2026-01-31')).code, NULL, 'months instead');
+END $$;
+
+CREATE FUNCTION test."F6-59 an excluded expense on a mixed invoice adds nothing to the deduction"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.buy('Atlas', 'MIX-6', jsonb_build_array(t.pitem(1000), t.pitem(1000, 'T20', '6143')));
+BEGIN
+  PERFORM t.pay(i, '2025-06-20');
+  RETURN NEXT is(t.its(t.prep('2025-06-01', '2025-06-30')), 'deductible_goods T20 1000.00/200.00', 'the 6143 line is no base');
+END $$;
+
+CREATE FUNCTION test."F6-60 draft checks: one side per entry, a dated rate, no deduction from a supplier without ICE either way"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid;
+BEGIN
+  d := t.hand_draft('OD', '2025-06-10', '[["3421", 1200, 0, null, "Souk"], ["7111", 0, 1000, "T20"], ["4455", 0, 200, "T20"],
+                                         ["6111", 500, 0, "T20"], ["34552", 100, 0, "T20"], ["4411", 0, 600, null, "Atlas"]]');
+  RETURN NEXT ok((t.run('salma', format('SELECT core.draft_submit(%L)', d))).message LIKE '%(SYNC-TVA-15)%', 'a sale and a purchase in one entry');
+  INSERT INTO core.tva_code (code, label, treatment) VALUES ('TX', 'New taxable code', 'taxable');
+  d := t.hand_draft('BQ', '2025-06-05', '[["5141", 1200, 0], ["4421", 0, 1200, "TX", "Souk"]]');
+  RETURN NEXT ok((t.run('salma', format('SELECT core.draft_submit(%L)', d))).message LIKE '%No TVA rate TX on date 05/06/2025 (SYNC-RULE-01)%', 'a code with no rate');
+  d := t.hand_draft('ACH', '2025-06-06', '[["4411", 600, 0, null, "Hassan"], ["6111", 0, 500, "T20"], ["34552", 0, 100, "T20"]]');
+  RETURN NEXT ok((t.run('salma', format('SELECT core.draft_submit(%L)', d))).message LIKE '%(SYNC-TVA-14)%', 'a deduction given back by a supplier without ICE');
+END $$;
+
+CREATE FUNCTION test."F6-61 a credit note matched in parts takes its tax off once"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.sale(jsonb_build_array(t.sitem(1000)));
+  c uuid;
+BEGIN
+  c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"invoice_date": "2025-06-12", "items": [{"line_no": 1, "unit_price": 83.33}]}'))::uuid;
+  PERFORM t.post_draft(t.draft_of(c));
+  PERFORM t.today('2025-06-17');
+  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.party_line(c)), 'Split credit'));
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 50)', t.party_line(i), t.party_line(c)));
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 50)', t.party_line(i), t.party_line(c)));
+  PERFORM t.today('2025-07-10');
+  PERFORM t.pay(i, '2025-06-20');
+  RETURN NEXT is(t.its(t.prep('2025-06-01', '2025-06-30')), 'collected T20 916.67/183.33', 'as one match of 100,00');
+END $$;
+
+CREATE FUNCTION test."F6-62 a credit note that completes a settlement declares what is left"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.sale(jsonb_build_array(t.sitem(1000), t.sitem(1000, 'T10')));
+  c uuid;
+  jun uuid;
+  jul uuid;
+BEGIN
+  PERFORM t.pay(i, '2025-06-20', 1200);
+  jun := t.vmonth('2025-06-01');
+  RETURN NEXT is(t.r(jun, 'collected'), '156.52', 'June: 1 200,00 of 2 300,00 paid');
+  c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"invoice_date": "2025-07-05", "items": [{"line_no": 2}]}'))::uuid;
+  PERFORM t.post_draft(t.draft_of(c));
+  PERFORM t.today('2025-08-10');
+  jul := t.prep('2025-07-01', '2025-07-31');
+  RETURN NEXT is(t.its(jul), 'collected T10 -521.74/-52.17 | collected T20 478.26/95.65', 'July: the T10 tax back, the rest of the T20');
+  RETURN NEXT is(t.r(jul, 'collected'), '43.48', '200,00 declared in all');
+END $$;
+
+CREATE FUNCTION test."F6-63 an advance applied last completes the invoice's tax to the cent"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  adv bigint := t.post_draft(t.must('salma', format($q$SELECT inv.advance_draft(%L, 33.33, 'T20', 'transfer', 'A33', NULL, NULL, '2025-06-02')$q$,
+                                                    t.party('Souk')))::uuid);
+  i   uuid := t.sale(jsonb_build_array(t.sitem(83.33)));
+BEGIN
+  PERFORM t.pay(i, '2025-06-11', 66.67);
+  PERFORM t.post_draft(t.must('salma', format($q$SELECT inv.advance_apply(%L, %s, 33.33, '2025-06-12')$q$, i, t.line_of(adv, '4421')))::uuid);
+  RETURN NEXT is(t.r(t.prep('2025-06-01', '2025-06-30'), 'collected'), '16.67', 'the invoice''s 16,67');
+END $$;
+
+CREATE FUNCTION test."F6-64 an application no longer matched to an advance settles nothing"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  adv bigint := t.post_draft(t.must('salma', format($q$SELECT inv.advance_draft(%L, 120, 'T20', 'transfer', 'A20', NULL, NULL, '2025-06-05')$q$,
+                                                    t.party('Souk')))::uuid);
+  i   uuid := t.sale(jsonb_build_array(t.sitem(1000)));
+  ap  bigint;
+BEGIN
+  ap := t.post_draft(t.must('salma', format($q$SELECT inv.advance_apply(%L, %s, 120, '2025-06-12')$q$, i, t.line_of(adv, '4421')))::uuid);
+  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(ap, '4421')), 'Undo advance'));
+  RETURN NEXT is(t.r(t.prep('2025-06-01', '2025-06-30'), 'collected'), '20.00', 'the advance only, no second receipt');
+END $$;
+
+CREATE FUNCTION test."F6-65 debits: an application split between advances, then undone after its return"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  a20 bigint;
+  a10 bigint;
+  i   uuid;
+  ap  bigint;
+  jun uuid;
+BEGIN
+  PERFORM t.setting('2025-06-01', 'debits');
+  a20 := t.post_draft(t.must('salma', format($q$SELECT inv.advance_draft(%L, 120, 'T20', 'transfer', 'A20', NULL, NULL, '2025-06-05')$q$, t.party('Souk')))::uuid);
+  a10 := t.post_draft(t.must('salma', format($q$SELECT inv.advance_draft(%L, 120, 'T10', 'transfer', 'A10', NULL, NULL, '2025-06-06')$q$, t.party('Souk')))::uuid);
+  i := t.sale(jsonb_build_array(t.sitem(1000)));
+  ap := t.post_draft(t.must('salma', format($q$SELECT inv.advance_apply(%L, %s, 120, '2025-06-12')$q$, i, t.line_of(a20, '4421')))::uuid);
+  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(a20, '4421')), 'Split'));
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 60)', t.line_of(ap, '4421'), t.line_of(a20, '4421')));
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 60)', t.line_of(ap, '4421'), t.line_of(a10, '4421')));
+  jun := t.vmonth('2025-06-01');
+  RETURN NEXT is(t.must('salma', format($q$SELECT string_agg(tax_code || ' ' || base || '/' || tax, ', ' ORDER BY tax_code) FROM tva.v_item
+                                           WHERE return_id = %L AND tax < 0$q$, jun)),
+                 'T10 -54.54/-5.46, T20 -50.00/-10.00', 'each advance for its 60,00');
+  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', a.id, 'Undo'))
+     FROM inv.v_allocation_active a WHERE a.debit_line_id = t.line_of(ap, '4421');
+  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(ap, '3421')), 'Undo'));
+  PERFORM t.today('2025-08-10');
+  RETURN NEXT is(t.its(t.prep('2025-07-01', '2025-07-31')), 'collected T10 54.54/5.46 | collected T20 50.00/10.00', 'undone: given back');
+END $$;
+
+CREATE FUNCTION test."F6-66 a bank payment with a fee is a payment, and its fee a deduction"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.buy('Atlas', 'BANK-13', jsonb_build_array(t.pitem(1000)));
+  p bigint := t.hand('BQ', '2025-06-15', '[["4411", 1200, 0, null, "Atlas"], ["6147", 100, 0, "T20"], ["34552", 20, 0, "T20"], ["5141", 0, 1320]]');
+BEGIN
+  PERFORM t.must('salma', format($q$SELECT inv.payment_evidence_add(%s, 'transfer', 'V-13')$q$, p));
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
+  RETURN NEXT is(t.r(t.prep('2025-06-01', '2025-06-30'), 'deductible_goods'), '220.00', 'the invoice''s 200,00 and the fee''s 20,00');
+END $$;
+
+CREATE FUNCTION test."F6-67 cash paid from a sub-account of the cash account counts toward the limits"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.must('salma', $q$INSERT INTO core.account (number, label) VALUES ('51611', 'Till 1')$q$);
+  PERFORM t.hand('CAI', '2025-06-20', '[["6111", 5000, 0, "T20"], ["34552", 1000, 0, "T20"], ["51611", 0, 6000, null, "Atlas"]]');
+  RETURN NEXT is(t.r(t.prep('2025-06-01', '2025-06-30'), 'deductible_goods'), '0.00', '6 000,00 above the day limit: refused');
+END $$;
+
+CREATE FUNCTION test."F6-68 one cash entry to two suppliers counts each its own"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.buy('Atlas', 'C17', jsonb_build_array(t.pitem(2500)));
+  p bigint := t.hand('CAI', '2025-06-10', '[["4411", 3000, 0, null, "Atlas"], ["4411", 3000, 0, null, "Hassan"], ["5161", 0, 6000]]');
+BEGIN
+  PERFORM t.must('salma', format($q$SELECT inv.payment_evidence_add(%s, 'cash')$q$, p));
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 3000)', t.line_of(p, '4411'), t.party_line(i)));
+  RETURN NEXT is(t.its(t.prep('2025-06-01', '2025-06-30')), 'deductible_goods T20 2500.00/500.00', '3 000,00 to Atlas: under the limit');
+END $$;
+
+CREATE FUNCTION test."F6-69 an unmatch gives back the refused tax its match stored"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.buy('Atlas', 'C18', jsonb_build_array(t.pitem(5000)));
+  e bigint := t.pay(i, '2025-06-18', NULL, 'cash');
+BEGIN
+  RETURN NEXT is(t.its(t.vmonth('2025-06-01')), 'deductible_goods T20 5000.00/1000.00 refused 1000.00', 'June: refused');
+  PERFORM t.must('kenza', $q$SELECT tva.cash_limit_add('2025-06-01', 10000, 50000, 'whole')$q$);
+  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(e, '4411')), 'Wrong invoice'));
+  PERFORM t.today('2025-08-10');
+  RETURN NEXT is(t.its(t.prep('2025-07-01', '2025-07-31')), 'deductible_goods T20 -5000.00/-1000.00 refused -1000.00', 'July: the same, back, whatever the limits now');
+END $$;
+
+CREATE FUNCTION test."F6-70 preparing lists the items it does not count"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.buy('Atlas', 'N19', jsonb_build_array(t.pitem(1000)));
+  p bigint := t.hand('BQ', '2025-06-10', '[["4411", 1200, 0, null, "Atlas"], ["5141", 0, 1200]]');
+  w json;
+BEGIN
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
+  w := t.must('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)::json -> 'warnings' -> 'not_counted';
+  RETURN NEXT is((w -> 0 ->> 'status') || ' ' || (w -> 0 ->> 'tax'), 'no_evidence 200.00', 'the payment without its record, listed though the return is nil');
+END $$;
+
+CREATE FUNCTION test."F6-71 a deduction expires 12 months after its payment month, base and tax"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  p bigint := t.hand('BQ', '2025-01-15', '[["4411", 1200, 0, null, "Atlas"], ["5141", 0, 1200]]');
+  i uuid := t.buy('Atlas', 'E20', jsonb_build_array(t.pitem(1000)), '2025-05-05');
+  e bigint := t.hand('CAI', '2025-05-15', '[["6111", 1000, 0, "T20"], ["34552", 200, 0, "T20"], ["5161", 0, 1200, null, "Atlas"]]');
+BEGIN
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
+  PERFORM t.must('salma', format($q$SELECT inv.payment_evidence_add(%s, 'transfer', 'V-20')$q$, p));
+  RETURN NEXT is((SELECT status FROM tva.return_candidates('2026-02-01', '2026-02-28') WHERE allocation_id IS NOT NULL), 'expired',
+                 'paid in January 2025, matched in May: expired after January 2026');
+  RETURN NEXT is((SELECT string_agg(status, ',') FROM tva.return_candidates('2026-06-01', '2026-06-30') WHERE entry_id = e), 'expired,expired',
+                 'the base line expires with its tax');
+END $$;
+
+CREATE FUNCTION test."F6-72 only the maker of a discarded settlement prepares it again"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  r uuid;
+BEGIN
+  PERFORM t.hand('CAI', '2025-06-12', '[["5161", 1200, 0], ["7111", 0, 1000, "T20"], ["4455", 0, 200, "T20"]]');
+  r := t.prep('2025-06-01', '2025-06-30');
+  PERFORM t.must('salma', format('SELECT core.draft_discard(%L, %L)', t.settle(r), 'Rebuild'));
+  RETURN NEXT is((t.run('youssef', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)).code, 'SYNC-PERM-01', 'another accountant');
+  RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)).code, NULL, 'its maker');
+END $$;
+
+CREATE FUNCTION test."F6-73 an unmatched payment is a warning under the regime of its date"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.no_year();
+  PERFORM t.today('2025-04-20');
+  PERFORM t.must('kenza', $q$SELECT core.fiscal_year_open('2025', '2025-05-01', '2026-04-30')$q$);
+  PERFORM t.setting('2025-05-01', 'encaissements', 'quarterly');
+  PERFORM t.setting('2025-06-01', 'debits', 'quarterly');
+  PERFORM t.today('2025-07-10');
+  PERFORM t.hand('BQ', '2025-05-20', '[["5141", 300, 0], ["3421", 0, 300, null, "Souk"]]');
+  RETURN NEXT is(json_array_length(t.must('salma', $q$SELECT tva.prepare('2025-05-01', '2025-06-30')$q$)::json -> 'warnings' -> 'unmatched_payments'), 1,
+                 'received in May under encaissements');
+END $$;
+
+CREATE FUNCTION test."F6-74 a settlement moved off its period end is refused"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  r uuid;
+BEGIN
+  PERFORM t.hand('CAI', '2025-06-12', '[["5161", 1200, 0], ["7111", 0, 1000, "T20"], ["4455", 0, 200, "T20"]]');
+  r := t.prep('2025-06-01', '2025-06-30');
+  PERFORM t.must('salma', format($q$UPDATE core.draft_entry SET entry_date = '2025-07-01' WHERE id = %L$q$, t.settle(r)));
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', t.settle(r)));
+  RETURN NEXT is((t.run('kenza', t.approve(t.settle(r)))).code, 'SYNC-TVA-03', 'dated 01/07');
+END $$;
+
+CREATE FUNCTION test."F6-75 the TVA lock readers need a signed-in caller"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN NEXT is((t.run('sync_inv', 'SELECT tva.first_unlocked_day()')).code, 'SYNC-AUTH-03', 'first_unlocked_day');
+  RETURN NEXT is((t.run('sync_inv', $q$SELECT tva.is_filed('2025-06-20')$q$)).code, 'SYNC-AUTH-03', 'is_filed');
+END $$;
+
+CREATE FUNCTION test."F6-76 the relevé prints a credit note at its invoice's rate"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.buy('Atlas', 'P44', jsonb_build_array(t.pitem(1000)), '2025-05-10');
+  c uuid;
+  e bigint;
+  r uuid;
+BEGIN
+  PERFORM t.pay(i, '2025-05-20');
+  PERFORM t.must('kenza', $q$SELECT core.tva_rate_add('T20', 0.15, '2025-06-01', 'Rate change')$q$);
+  c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"supplier_number": "AV44", "invoice_date": "2025-06-05", "items": [{"line_no": 1, "unit_price": 100}]}'))::uuid;
+  PERFORM t.post_draft(t.draft_of(c));
+  e := t.hand('BQ', '2025-06-12', '[["5141", 120, 0], ["4411", 0, 120, null, "Atlas"]]');
+  PERFORM t.must('salma', format($q$SELECT inv.payment_evidence_add(%s, 'transfer', 'RF-44')$q$, e));
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 120)', t.party_line(c), t.line_of(e, '4411')));
+  r := t.vmonth('2025-05-01');
+  r := t.vmonth('2025-06-01');
+  RETURN NEXT is(t.must('salma', format($q$SELECT ht || ' ' || tva || ' ' || (rate = 0.2) FROM tva.v_releve_deductions WHERE return_id = %L AND invoice_ref = 'AV44'$q$, r)),
+                 '-100.00 -20.00 true', 'at the 20 % of 10/05');
+END $$;
+
+CREATE FUNCTION test."F6-77 the next deadline names a return not yet filed"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.vmonth('2025-06-01');
+  PERFORM t.today('2025-07-24');
+  RETURN NEXT is((t.run('salma', $q$SELECT period_from || ' ' || days_left || ' ' || alert FROM tva.v_next_deadline$q$)).value, '2025-06-01 7 true',
+                 'June, 7 days left');
+END $$;
+
+CREATE FUNCTION test."F6-78 a negative refused tax gives a non-deductible draft the other way"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.buy('Atlas', 'C18', jsonb_build_array(t.pitem(5000)));
+  e bigint := t.pay(i, '2025-06-18', NULL, 'cash');
+  jun uuid;
+  r t.result;
+BEGIN
+  jun := t.vmonth('2025-06-01');
+  PERFORM t.post_draft(t.must('salma', format('SELECT tva.nonded_draft(%L, %L)', jun, '6111'))::uuid);
+  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(e, '4411')), 'Wrong invoice'));
+  PERFORM t.today('2025-08-10');
+  r := t.run('salma', format('SELECT tva.nonded_draft(%L, %L)', t.vmonth('2025-07-01'), '6111'));
+  RETURN NEXT is(r.code, NULL, 'made');
+  RETURN NEXT is(t.lines(btrim(r.value, '"')::uuid), '6111 C 1000.00 | 34552 D 1000.00', 'the June expense undone');
+END $$;
+
+CREATE FUNCTION test."F6-79 refused tax of both signs gives a balanced non-deductible draft"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.buy('Atlas', 'C18', jsonb_build_array(t.pitem(5000)));
+  e bigint := t.pay(i, '2025-06-18', NULL, 'cash');
+  a bigint;
+  p bigint;
+  r t.result;
+BEGIN
+  PERFORM t.vmonth('2025-06-01');
+  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(e, '4411')), 'Wrong invoice'));
+  a := t.post_draft(t.must('salma', format('SELECT core.draft_from_template(%L, %L)', 'PUR_ASSET', jsonb_build_object('date', '2025-07-01', 'piece_ref', 'A56',
+         'party_id', t.party('Atlas'), 'items', jsonb_build_array(jsonb_build_object('ht', 10000, 'tva_code', 'T20', 'accounts', jsonb_build_object('asset', '2340'))))))::uuid);
+  p := t.hand('CAI', '2025-07-05', '[["4481", 12000, 0, null, "Atlas"], ["5161", 0, 12000]]');
+  PERFORM t.must('salma', format($q$SELECT inv.payment_evidence_add(%s, 'cash')$q$, p));
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 12000)', t.line_of(p, '4481'), t.line_of(a, '4481')));
+  PERFORM t.today('2025-08-10');
+  r := t.run('salma', format('SELECT tva.nonded_draft(%L, %L)', t.vmonth('2025-07-01'), '6111'));
+  RETURN NEXT is(t.lines(btrim(r.value, '"')::uuid), '6111 D 1000.00 | 34552 D 1000.00 | 34551 C 2000.00', 'each account its side');
+  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', btrim(r.value, '"')))).code, NULL, 'balanced: it submits');
+END $$;
