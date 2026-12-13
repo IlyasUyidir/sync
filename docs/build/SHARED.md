@@ -65,7 +65,7 @@ SQL: `roles_extensions`, `core_base`
 - G7.4: Append-only tables: `core.entry`, `core.entry_line`, `core.entry_seal`, `core.audit_log`, `core.export_log`, `core.document`, `core.tva_rate`, `inbox.item_event`, `inv.invoice_number`, `inv.invoice_snapshot`, `inv.payment`, `inv.allocation`, `bank.statement_line`, `bank.match_group`, `bank.match_member`, `bank.unmatch`, `tva.setting`, `tva.deadline_rule`, `tva.cash_limit`, `tva.return_item`, `tva.lock`, `tva.filing`, `close.tick`.
 - G7.5: On every append-only table no runtime role has UPDATE, DELETE or TRUNCATE; only the owning function role has INSERT.
 - G7.6: On every append-only table a `BEFORE UPDATE OR DELETE` row trigger and a `BEFORE TRUNCATE` statement trigger raise `SYNC-ECR-00`.
-- G7.7: Only `core.draft_line` and `inv.invoice_item` rows are ever deleted, and only while their draft is `draft` or `rejected`.
+- G7.7: Only `core.draft_line`, `inv.invoice_item` and `inv.tax_override` rows are ever deleted, and only while their draft is `draft` or `rejected`.
 - G8.1: Accounting records are kept at least 10 years.
 - G8.2: No role has a delete path to accounting records.
 - G8.3: Never store a national ID (CIN), a birth date or free notes about an individual.

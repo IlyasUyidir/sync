@@ -87,6 +87,22 @@ CREATE FUNCTION t.line_of(e bigint, account text) RETURNS bigint
   LANGUAGE sql STABLE
   RETURN (SELECT id FROM core.entry_line WHERE entry_id = e AND account_no = account ORDER BY line_no LIMIT 1);
 
+-- A draft made by hand, posted: lines [account, debit, credit, tax code, party name].
+CREATE FUNCTION t.hand(journal text, on_date date, lines jsonb) RETURNS bigint
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  d uuid := t.must('salma', format(
+    'INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES (%L, %L, ''By hand'', ''H-1'') RETURNING id', journal, on_date));
+BEGIN
+  PERFORM t.must('salma', format(
+    'INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code, party_id) SELECT %L, n, l ->> 0, (l ->> 1)::numeric, (l ->> 2)::numeric, l ->> 3, (l ->> 4)::uuid FROM jsonb_array_elements(%L) WITH ORDINALITY x(l, n)',
+    d, (SELECT jsonb_agg(CASE WHEN l ->> 4 IS NULL THEN l ELSE jsonb_set(l, '{4}', to_jsonb(t.party(l ->> 4))) END ORDER BY n)
+          FROM jsonb_array_elements(lines) WITH ORDINALITY x(l, n))));
+  RETURN t.post_draft(d);
+END
+$$;
+
 -- ---------------------------------------------------------------- tests
 
 CREATE FUNCTION test."F4-1 a sale gives one base line per account and code, one tax line per code"() RETURNS SETOF text
@@ -125,8 +141,11 @@ CREATE FUNCTION test."F4-3 an invoice cannot change once submitted, nor once pos
 DECLARE
   i uuid := t.sale('Souk', jsonb_build_array(t.sitem(100)));
   d uuid := t.draft_of(i);
+  j uuid := t.sale('Souk', jsonb_build_array(t.sitem(50)));
   v int;
 BEGIN
+  RETURN NEXT is((t.run('youssef', format('SELECT inv.invoice_update(%L, %s, %L)', j, (SELECT version FROM core.draft_entry WHERE id = t.draft_of(j)),
+                   t.sale_json('Souk', jsonb_build_array(t.sitem(40)))))).code, 'SYNC-PERM-01', 'another accountant cannot change it');
   PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
   v := (SELECT version FROM core.draft_entry WHERE id = d);
   RETURN NEXT is((t.run('salma', format('SELECT inv.invoice_update(%L, %s, %L)', i, v, t.sale_json('Souk', jsonb_build_array(t.sitem(90)))))).code,
@@ -141,6 +160,8 @@ BEGIN
                  'SYNC-INV-01', 'posted: an item');
   RETURN NEXT is((t.run('salma', format('UPDATE inv.invoice_number SET ref = %L WHERE invoice_id = %L', 'FAC-X', i), 'sync_inv')).code,
                  '42501', 'posted: the number');
+  RETURN NEXT is((t.run('salma', format('UPDATE inv.invoice_item SET invoice_id = %L, line_no = 2 WHERE invoice_id = %L', j, i), 'sync_inv')).code,
+                 'SYNC-INV-01', 'posted: an item moved to an editable invoice');
   RETURN NEXT is((t.run('salma', format('SELECT inv.invoice_update(%L, %s, %L)', i, v, t.sale_json('Souk', jsonb_build_array(t.sitem(90)))))).code,
                  'SYNC-INV-01', 'posted: the function');
 END $$;
@@ -185,6 +206,8 @@ END $$;
 CREATE FUNCTION test."F4-7 each party's aged total equals its balance"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE
+  n int;
+  e uuid;
   a uuid := t.sale('Souk', jsonb_build_array(t.sitem(1000)), '{"invoice_date": "2025-02-10"}');
   b uuid := t.sale('Amine', jsonb_build_array(t.sitem(400)));
   p uuid := t.buy('Atlas', 'F-71', jsonb_build_array(t.pitem(500)), '{"invoice_date": "2025-03-01"}');
@@ -207,6 +230,15 @@ BEGIN
     'Atlas 1800.00=1800.00', 'suppliers: 4411 and 4481');
   RETURN NEXT is(t.must('salma', $q$SELECT d61_90 || ' ' || unapplied FROM inv.aged_balance('2025-06-29', 'customers') WHERE party_name = 'Souk'$q$),
                  '900.00 -240.00', 'Souk: 900,00 due since 11/04, the advance unapplied');
+  -- due 30, 31, 60, 90, 120 and 121 days before 29/06: one bucket each, the edges inside
+  INSERT INTO core.party (kind, name, is_professional, ice) VALUES ('customer', 'Edges', true, '000000000000485');
+  FOR n IN 0..5 LOOP
+    e := t.sale('Edges', jsonb_build_array(t.sitem(100 * (n + 1), 'EXO')), jsonb_build_object(
+      'invoice_date', '2025-06-29'::date - (ARRAY[30, 31, 60, 90, 120, 121])[n + 1], 'due_date', '2025-06-29'::date - (ARRAY[30, 31, 60, 90, 120, 121])[n + 1]));
+    PERFORM t.post(e);
+  END LOOP;
+  RETURN NEXT is(t.must('salma', $q$SELECT concat_ws(' ', not_due, d1_30, d31_60, d61_90, d91_120, over_120) FROM inv.aged_balance('2025-06-29', 'customers') WHERE party_name = 'Edges'$q$),
+                 '0 100.00 500.00 400.00 500.00 600.00', '30 → 1–30, 31 and 60 → 31–60, 90 → 61–90, 120 → 91–120, 121 → over 120');
 END $$;
 
 CREATE FUNCTION test."F4-8 a sale or a sale credit note is never reversed"() RETURNS SETOF text
@@ -243,8 +275,19 @@ CREATE FUNCTION test."F4-10 a supplier without ICE gives no deduction"() RETURNS
   LANGUAGE plpgsql AS $$
 DECLARE
   i uuid := t.buy('Hassan', 'H-1', jsonb_build_array(t.pitem(1000)), '{"deductible": true}');
+  h uuid := t.buy('Hassan', 'H-2', jsonb_build_array(t.pitem(100)));
+  n uuid := t.buy('Atlas', 'F-101', jsonb_build_array(t.pitem(100)), '{"deductible": false}');
+  o uuid := t.buy('Atlas', 'F-102', jsonb_build_array(t.pitem(100)), '{"tax_override": {"T20": 20.01}}');
+  c uuid;
 BEGIN
   RETURN NEXT is(t.lines(t.draft_of(i)), '6111 T20 D 1200.00 | 4411 C 1200.00', 'TTC on the expense, no 34552 line');
+  RETURN NEXT is(t.lines(t.draft_of(n)), '6111 T20 D 120.00 | 4411 C 120.00', 'not deductible by its flag: TTC on the expense');
+  RETURN NEXT is(t.lines(t.draft_of(o)), '6111 T20 D 100.00 | 34552 T20 D 20.01 | 4411 C 120.01', 'the printed TVA');
+  -- the deduction is decided when the lines are made: a credit note follows its purchase, whatever the supplier became
+  PERFORM t.post(h);
+  UPDATE core.party SET is_professional = true, ice = '000000000000194' WHERE name = 'Hassan';
+  c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', h, '{"supplier_number": "AV-H-2"}'))::uuid;
+  RETURN NEXT is(t.lines(t.draft_of(c)), '4411 D 120.00 | 6111 T20 C 120.00', 'the credit note of a purchase without deduction gives back no TVA');
 END $$;
 
 CREATE FUNCTION test."F4-11 a supplier number is booked once per supplier"() RETURNS SETOF text
@@ -316,6 +359,12 @@ BEGIN
   r := t.run('salma', format('SELECT core.draft_submit(%L)', t.draft_of(b)));
   RETURN NEXT is(r.code, NULL, 'submitted');
   RETURN NEXT ok(r.value LIKE '%inv_date_order%12/06/2025%', 'with the warning');
+  -- numbered 12/06 then 10/06: the last numbered is dated 10/06, so 11/06 gets no warning
+  PERFORM t.must('kenza', t.approve(t.draft_of(b)));
+  b := t.sale('Souk', jsonb_build_array(t.sitem(100)), '{"invoice_date": "2025-06-11"}');
+  r := t.run('salma', format('SELECT core.draft_submit(%L)', t.draft_of(b)));
+  RETURN NEXT is(r.code, NULL, 'submitted');
+  RETURN NEXT ok(r.value NOT LIKE '%inv_date_order%', 'no warning after the last numbered one');
 END $$;
 
 CREATE FUNCTION test."F4-16 a reprint uses the snapshot"() RETURNS SETOF text
@@ -340,6 +389,7 @@ DECLARE
   adv bigint := t.post_draft(t.must('salma', format('SELECT inv.advance_draft(%L, 600, %L, %L, %L, NULL, NULL, %L)',
                                                     t.party('Souk'), 'T20', 'transfer', 'VIR-ADV', '2025-06-05'))::uuid);
   i   uuid := t.sale('Souk', jsonb_build_array(t.sitem(1000)));
+  d   uuid;
 BEGIN
   PERFORM t.post(i);
   RETURN NEXT is((SELECT tax_code FROM core.entry_line WHERE id = t.line_of(adv, '4421')), 'T20', 'the advance line carries its code');
@@ -351,19 +401,42 @@ BEGIN
                  '3421 0.00, 4421 0.00', '3421 and 4421 back to 0');
   RETURN NEXT is((SELECT count(*) FROM inv.v_allocation_active a JOIN core.entry_line l ON l.id = a.credit_line_id WHERE l.account_no = '4421'), 1::bigint,
                  'the 4421 lines are matched');
+  -- an advance at 10 % never settles an invoice at 20 %: its TVA would be declared twice
+  adv := t.post_draft(t.must('salma', format('SELECT inv.advance_draft(%L, 120, %L, %L, %L, NULL, NULL, %L)',
+                                             t.party('Souk'), 'T10', 'transfer', 'VIR-ADV10', '2025-06-05'))::uuid);
+  i := t.sale('Souk', jsonb_build_array(t.sitem(100)));
+  PERFORM t.post(i);
+  RETURN NEXT is((t.run('salma', format('SELECT inv.advance_apply(%L, %s, 120, %L)', i, t.line_of(adv, '4421'), '2025-06-12'))).code,
+                 'SYNC-INV-21', 'an advance of another code: refused');
+  -- an advance keeps its TVA code
+  d := t.must('salma', format('SELECT inv.advance_draft(%L, 120, %L, %L, %L, NULL, NULL, %L)', t.party('Souk'), 'T20', 'transfer', 'VIR-ADV2', '2025-06-05'))::uuid;
+  PERFORM t.must('salma', format($q$UPDATE core.draft_line SET tax_code = NULL WHERE draft_id = %L AND account_no = '4421'$q$, d));
+  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', d))).message,
+                 'Blocked by: An advance needs its TVA code (SYNC-INV-22)', 'its code taken off by hand: refused at submit');
 END $$;
 
 CREATE FUNCTION test."F4-18 a payment without its proof is refused at submit"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE
   i uuid := t.sale('Souk', jsonb_build_array(t.sitem(1000)));
+  e bigint;
   r t.result;
 BEGIN
   PERFORM t.post(i);
   r := t.run('salma', format('SELECT core.draft_submit(%L)', btrim((t.pay_draft('Souk', ARRAY[i], 'cheque', NULL)).value, '"')));
   RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-ECR-15 Blocked by: Add the payment proof: cheque number (SYNC-INV-13)', 'a cheque needs its number');
-  r := t.run('salma', format('SELECT core.draft_submit(%L)', btrim((t.pay_draft('Souk', ARRAY[i], 'compensation', NULL)).value, '"')));
-  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-ECR-15 Blocked by: Add the payment proof: signed offset agreement (SYNC-INV-13)', 'a compensation needs the agreement');
+  -- a compensation moves no money: never through the bank or the cash journal
+  r := t.pay_draft('Souk', ARRAY[i], 'compensation', NULL);
+  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-INV-14 Method compensation doesn''t fit journal BQ', 'a compensation is not a bank payment');
+  e := t.hand('OD', '2025-06-25', '[["4411", 1200, 0, null, "Souk"], ["3421", 0, 1200, null, "Souk"]]');
+  RETURN NEXT is((t.run('salma', format('SELECT inv.payment_evidence_add(%s, %L)', e, 'compensation'))).message,
+                 'Add the payment proof: signed offset agreement', 'its evidence needs the agreement');
+  RETURN NEXT is((t.run('salma', format('SELECT inv.payment_evidence_add(%s, %L, NULL, NULL, %L)', e, 'compensation', '00000000-0000-0000-0000-000000000001'))).message,
+                 'Add the payment proof: signed offset agreement', 'an agreement that does not exist');
+  RETURN NEXT is((t.run('salma', format('SELECT inv.payment_evidence_add(%s, %L, NULL, NULL, %L)', e, 'compensation',
+                   t.must('salma', t.upload($q$convert_to('%PDF-agreement', 'UTF8')$q$))))).code, NULL, 'with the agreement');
+  RETURN NEXT is((t.run('salma', format('SELECT inv.payment_evidence_add(%s, %L)', t.hand('OD', '2025-06-25', '[["6131", 10, 0], ["4411", 0, 10, null, "Atlas"]]'), 'transfer'))).code,
+                 'SYNC-INV-14', 'a transfer is not posted in OD');
   r := t.run('salma', format('SELECT core.draft_submit(%L)', btrim((t.pay_draft('Souk', ARRAY[i], 'card', NULL)).value, '"')));
   RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-ECR-15 Blocked by: Add the payment proof: card authorisation number (SYNC-INV-13)', 'a card needs its authorisation');
 END $$;
@@ -373,6 +446,7 @@ CREATE FUNCTION test."F4-19 lines edited by hand block the submit"() RETURNS SET
 DECLARE
   i uuid := t.sale('Souk', jsonb_build_array(t.sitem(1000)));
   j uuid := t.sale('Souk', jsonb_build_array(t.sitem(1000)));
+  k uuid := t.sale('Souk', jsonb_build_array(t.sitem(1000)));
   r t.result;
 BEGIN
   PERFORM t.must('salma', format($q$UPDATE core.draft_line SET account_no = '7124' WHERE draft_id = %L AND account_no = '7111'$q$, t.draft_of(i)));
@@ -384,6 +458,14 @@ BEGIN
   PERFORM t.must('salma', format('SELECT inv.invoice_update(%L, %s, %L)', i, (SELECT version FROM core.draft_entry WHERE id = t.draft_of(i)),
                                  t.sale_json('Souk', jsonb_build_array(t.sitem(1000)))));
   RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', t.draft_of(i)))).code, NULL, 'regenerated, it submits');
+  PERFORM t.must('salma', format($q$UPDATE core.draft_line SET label = 'Incorrect description' WHERE draft_id = %L AND account_no = '7111'$q$, t.draft_of(k)));
+  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', t.draft_of(k)))).message,
+                 'Blocked by: Lines were edited by hand; regenerate them from the invoice (SYNC-INV-05)', 'a label');
+  PERFORM t.must('salma', format($q$UPDATE core.draft_entry SET journal_code = 'ACH' WHERE id = %L$q$, t.draft_of(k)));
+  RETURN NEXT is((t.run('salma', format('SELECT inv.invoice_update(%L, %s, %L)', k, (SELECT version FROM core.draft_entry WHERE id = t.draft_of(k)),
+                   t.sale_json('Souk', jsonb_build_array(t.sitem(1000)))))).code, NULL, 'the journal edited: regenerated');
+  RETURN NEXT is((SELECT journal_code FROM core.draft_entry WHERE id = t.draft_of(k)), 'VTE', 'back on its journal');
+  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', t.draft_of(k)))).code, NULL, 'and it submits');
 END $$;
 
 CREATE FUNCTION test."F4-20 one transfer pays two invoices, the second partly"() RETURNS SETOF text
@@ -428,6 +510,7 @@ CREATE FUNCTION test."F4-23 a supplier number is free again once cancelled or di
 DECLARE
   a uuid := t.buy('Atlas', 'F-7', jsonb_build_array(t.pitem(100)));
   b uuid := t.buy('Atlas', 'F-8', jsonb_build_array(t.pitem(100)));
+  c uuid := t.buy('Atlas', 'F-100', jsonb_build_array(t.pitem(500)));
 BEGIN
   PERFORM t.reversed(t.post(a));
   PERFORM t.must('salma', format('SELECT core.draft_discard(%L)', t.draft_of(b)));
@@ -435,6 +518,12 @@ BEGIN
     'supplier_number', 'F-7', 'items', jsonb_build_array(t.pitem(100)))))).code, NULL, 'after a cancelled invoice');
   RETURN NEXT is((t.run('salma', format('SELECT inv.invoice_create(%L)', jsonb_build_object('kind', 'purchase', 'party_id', t.party('Atlas'),
     'supplier_number', 'F-8', 'items', jsonb_build_array(t.pitem(100)))))).code, NULL, 'after a discarded draft');
+  PERFORM t.post(c);
+  b := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', c, '{"supplier_number": "AV-100"}'))::uuid;
+  PERFORM t.post(b);
+  RETURN NEXT is(t.v(c, 'status'), 'cancelled', 'credited in full');
+  RETURN NEXT is((t.run('salma', format('SELECT inv.invoice_create(%L)', jsonb_build_object('kind', 'purchase', 'party_id', t.party('Atlas'),
+    'supplier_number', 'F-100', 'items', jsonb_build_array(t.pitem(100)))))).code, NULL, 'after an invoice credited in full');
 END $$;
 
 CREATE FUNCTION test."F4-24 lines of two parties cannot be matched"() RETURNS SETOF text
@@ -476,10 +565,18 @@ CREATE FUNCTION test."F4-27 item HT is rounded once per item"() RETURNS SETOF te
   LANGUAGE plpgsql AS $$
 DECLARE
   i uuid := t.sale('Souk', jsonb_build_array(t.sitem(3, 'T20', 0.333)));
+  c uuid;
 BEGIN
   RETURN NEXT is((SELECT ht FROM inv.invoice_item WHERE invoice_id = i), 1.00, 'HT 1,00');
   RETURN NEXT is((t.run('salma', format('SELECT inv.invoice_create(%L)', t.sale_json('Souk', jsonb_build_array(t.sitem(3, 'T20', 0.3333)))))).code,
                  'SYNC-INV-17', 'a fourth decimal is refused');
+  -- two items of 0,15 at 10 % off: 0,135 each, rounded per item
+  i := t.sale('Souk', jsonb_build_array(t.sitem(0.15) || '{"discount_pct": 10}', t.sitem(0.15) || '{"discount_pct": 10}'));
+  RETURN NEXT is(t.v(i, 'ht'), '0.28', 'HT 0,14 + 0,14');
+  PERFORM t.post(i);
+  c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{}'))::uuid;
+  RETURN NEXT is((SELECT string_agg(discount_pct || ' ' || ht, ', ' ORDER BY line_no) FROM inv.invoice_item WHERE invoice_id = c), '10.00 0.14, 10.00 0.14',
+                 'its credit note keeps the discount');
 END $$;
 
 CREATE FUNCTION test."F4-28 an invoice is never paid twice"() RETURNS SETOF text
@@ -608,6 +705,13 @@ BEGIN
   r := t.run('salma', format('SELECT core.draft_submit(%L)', btrim(r.value, '"')));
   RETURN NEXT is(r.code, NULL, 'submitted');
   RETURN NEXT ok(r.value LIKE '%inv_cash_limit: cash to this supplier reaches 7 000,00 this day%', 'with the warning');
+  -- 4 000,00 cash by hand without its record, then 4 000,00 through a payment the same day
+  PERFORM t.hand('CAI', '2025-06-21', '[["4411", 4000, 0, null, "Atlas"], ["5161", 0, 4000]]');
+  i := t.buy('Atlas', 'CL-2', jsonb_build_array(t.pitem(3333.33)));
+  PERFORM t.post(i);
+  r := t.pay_draft('Atlas', ARRAY[i], 'cash', NULL, '2025-06-21', NULL, 'CAI');
+  r := t.run('salma', format('SELECT core.draft_submit(%L)', btrim(r.value, '"')));
+  RETURN NEXT ok(r.value LIKE '%inv_cash_limit: cash to this supplier reaches 8 000,00 this day%', 'the cash posted by hand counts');
 END $$;
 
 CREATE FUNCTION test."F4-36 a credit note copies and only reduces lines of a posted invoice"() RETURNS SETOF text
@@ -615,13 +719,21 @@ CREATE FUNCTION test."F4-36 a credit note copies and only reduces lines of a pos
 DECLARE
   i uuid := t.sale('Souk', jsonb_build_array(t.sitem(100, 'T20', 2)));
   p uuid := t.buy('Atlas', 'F-36', jsonb_build_array(t.pitem(100)));
+  s uuid := t.sale('Souk', jsonb_build_array(t.sitem(100), t.sitem(120, 'EXO')));
   c uuid;
 BEGIN
   RETURN NEXT is((t.run('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{}'))).code, 'SYNC-INV-15', 'not on an unposted invoice');
   PERFORM t.post(i);
+  PERFORM t.post(s);
   RETURN NEXT is((t.run('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"items": [{"line_no": 1, "quantity": 3}]}'))).code, 'SYNC-INV-17', 'more quantity');
   RETURN NEXT is((t.run('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"items": [{"line_no": 1, "unit_price": 150}]}'))).code, 'SYNC-INV-17', 'a higher price');
   RETURN NEXT is((t.run('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"items": [{"line_no": 9}]}'))).code, 'SYNC-INV-17', 'a line it does not have');
+  RETURN NEXT is((t.run('salma', format('SELECT inv.credit_note_create(%L, %L)', s, '{"items": [{"line_no": 1}, {"line_no": 1}]}'))).code,
+                 'SYNC-INV-17', 'one line twice in a note');
+  c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', s, '{"items": [{"line_no": 1}]}'))::uuid;
+  PERFORM t.post(c);
+  RETURN NEXT is((t.run('salma', format('SELECT inv.credit_note_create(%L, %L)', s, '{"items": [{"line_no": 1, "unit_price": 1}]}'))).message,
+                 'Item 1: line 1 has 0,00 left to credit', 'a line already credited in full');
   c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"items": [{"line_no": 1, "quantity": 1}]}'))::uuid;
   RETURN NEXT is((SELECT description || ' ' || tva_code || ' ' || account_no || ' ' || quantity || ' ' || credits_line_no FROM inv.invoice_item WHERE invoice_id = c),
                  'Goods T20 7111 1.000 1', 'copied, reduced');
@@ -663,6 +775,9 @@ BEGIN
   RETURN NEXT is(t.lines(t.draft_of(i)), '3421 D 1180.00 | 7111 T14 C 1000.00 | 4455 T14 C 180.00', 'at the 18 % of 31/12/2025, not the 20 % of 2026');
   PERFORM t.post(i);
   RETURN NEXT is(t.v(i, 'number'), 'FAC-2026-0001', 'numbered in 2026');
+  i := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"invoice_date": "2026-01-02"}'))::uuid;
+  RETURN NEXT is(t.lines(t.draft_of(i)),
+                 '7111 T14 D 1000.00 | 4455 T14 D 180.00 | 3421 C 1180.00', 'its credit note of 02/01/2026 at the same 18 %');
 END $$;
 
 CREATE FUNCTION test."F4-39 a cheque on a cash journal is refused at submit"() RETURNS SETOF text
@@ -716,6 +831,7 @@ CREATE FUNCTION test."F4-42 a deactivated TVA code is refused on a new invoice, 
   LANGUAGE plpgsql AS $$
 DECLARE
   i uuid := t.sale('Souk', jsonb_build_array(t.sitem(100, 'T10')));
+  j uuid;
 BEGIN
   PERFORM t.post(i);
   UPDATE core.tva_code SET active = false WHERE code = 'T10';
@@ -723,6 +839,11 @@ BEGIN
                  'SYNC-INV-17', 'new invoice refused');
   RETURN NEXT is((t.run('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"items": [{"line_no": 1}]}'))).code, NULL,
                  'the credit note keeps T10');
+  UPDATE core.tva_code SET active = true WHERE code = 'T10';
+  j := t.sale('Souk', jsonb_build_array(t.sitem(100, 'T10')));
+  UPDATE core.tva_code SET active = false WHERE code = 'T10';
+  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', t.draft_of(j)))).message,
+                 'Blocked by: Item 1: TVA code T10 is not active (SYNC-INV-17)', 'an invoice made before the code was deactivated: refused at submit');
 END $$;
 
 -- A payment of `amount` to a supplier, posted by hand in BQ; returns its 4411 line.
@@ -777,4 +898,84 @@ BEGIN
   INSERT INTO inv.number_counter (fiscal_year_id, series, last_number) SELECT id, 'FAC', 9999 FROM core.fiscal_year;
   PERFORM t.post(i);
   RETURN NEXT is((SELECT ref FROM inv.invoice_number WHERE invoice_id = i), 'FAC-2025-10000', 'FAC-2025-10000');
+END $$;
+
+CREATE FUNCTION test."F4-46 a reversed credit note gives its amount back"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  p uuid := t.buy('Atlas', 'F-46', jsonb_build_array(t.pitem(500)));
+  c uuid;
+  e bigint;
+BEGIN
+  PERFORM t.post(p);
+  c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', p, '{"supplier_number": "AV-46"}'))::uuid;
+  e := t.post(c);
+  RETURN NEXT is(t.v(p, 'status'), 'cancelled', 'credited in full: cancelled');
+  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE source = 'credit'), 'Wrong credit note'));
+  PERFORM t.reversed(e);
+  RETURN NEXT is(t.v(p, 'status || '' '' || credited || '' '' || open_amount'), 'open 0 600.00', 'the credit note reversed: open again for 600,00');
+  RETURN NEXT is((t.run('salma', format('SELECT inv.credit_note_create(%L, %L)', p, '{"supplier_number": "AV-46B"}'))).code, NULL,
+                 'and it can be credited again in full');
+END $$;
+
+CREATE FUNCTION test."F4-47 an aged balance pinned to a seal keeps what came after it out"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.sale('Souk', jsonb_build_array(t.sitem(1000)));
+  p uuid := t.buy('Atlas', 'F-47', jsonb_build_array(t.pitem(100)));
+  n bigint;
+  e bigint;
+BEGIN
+  PERFORM t.post(i);
+  e := t.post(p);
+  n := (SELECT max(id) FROM core.entry_seal);
+  PERFORM t.pay('Souk', ARRAY[i], NULL, '2025-06-20');
+  PERFORM t.reversed(e);
+  RETURN NEXT is(t.must('salma', format($q$SELECT total FROM inv.aged_balance('2025-06-29', 'customers', %s) WHERE party_name = 'Souk'$q$, n)),
+                 '1200.00', 'the payment sealed after it leaves the invoice open');
+  RETURN NEXT is(t.must('salma', format($q$SELECT total FROM inv.aged_balance('2025-06-29', 'suppliers', %s) WHERE party_name = 'Atlas'$q$, n)),
+                 '120.00', 'the reversal sealed after it leaves the purchase in');
+  RETURN NEXT is(t.must('salma', $q$SELECT count(*) FROM inv.aged_balance('2025-06-29', 'customers') WHERE party_name = 'Souk'$q$),
+                 '0', 'unpinned: paid');
+END $$;
+
+CREATE FUNCTION test."F4-48 an invoice reads its TVA on sub-accounts of the TVA accounts"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid;
+BEGIN
+  PERFORM t.must('salma', $q$INSERT INTO core.account (number, label) VALUES ('44551', 'TVA facturée 20 %')$q$);
+  PERFORM t.must('kenza', t.publish('SALE', jsonb_build_array(t.line('D', '3421', 'ttc', true), t.line('C', '{revenue:71}', 'ht'), t.line('C', '44551', 'tva')), 'VTE'));
+  i := t.sale('Souk', jsonb_build_array(t.sitem(100)));
+  RETURN NEXT is(t.lines(t.draft_of(i)), '3421 D 120.00 | 7111 T20 C 100.00 | 44551 T20 C 20.00', 'the tax on 44551');
+  RETURN NEXT is(t.v(i, 'ht || ''/'' || tva || ''/'' || ttc'), '100.00/20.00/120.00', 'HT, TVA, TTC');
+END $$;
+
+CREATE FUNCTION test."F4-49 books readers read the open items"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.sale('Souk', jsonb_build_array(t.sitem(1000)));
+BEGIN
+  PERFORM t.post(i);
+  RETURN NEXT is((t.run('salma', 'SELECT open_amount FROM inv.v_open_item')).value, '1200.00', 'an accountant');
+  RETURN NEXT is((t.run('kenza', 'SELECT open_amount FROM inv.v_open_item')).value, '1200.00', 'a finance manager');
+  RETURN NEXT is((t.run('omar', 'SELECT open_amount FROM inv.v_open_item')).value, '1200.00', 'an auditor');
+END $$;
+
+CREATE FUNCTION test."F4-50 an invoice dated in an open month before the TVA lock keeps its date"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  r json;
+  i uuid;
+BEGIN
+  UPDATE core.company SET demo_today = '2025-07-10';
+  r := t.must('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)::json;
+  IF r ->> 'draft_id' IS NOT NULL THEN
+    PERFORM t.post_draft((r ->> 'draft_id')::uuid);
+  END IF;
+  RETURN NEXT is((SELECT period_from || ' ' || period_to FROM tva.lock), '2025-06-01 2025-06-30', 'June is filed');
+  i := t.sale('Souk', jsonb_build_array(t.sitem(100)), '{"invoice_date": "2025-05-15"}');
+  RETURN NEXT is((SELECT posting_date FROM inv.invoice WHERE id = i), '2025-05-15'::date, 'May is open and not filed: its own date');
+  i := t.sale('Souk', jsonb_build_array(t.sitem(100)), '{"invoice_date": "2025-06-15"}');
+  RETURN NEXT is((SELECT posting_date FROM inv.invoice WHERE id = i), '2025-07-01'::date, 'June is filed: the day after');
 END $$;

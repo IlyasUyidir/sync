@@ -467,14 +467,24 @@ BEGIN
 END
 $$;
 
--- The advance line an apply entry (F6.15) draws on: an entry with a debit on 4421 matched to an advance line.
+-- F6.11 (a credit note of a `kind` invoice: an entry of that kind, or an inv credit note of that side,
+-- which makes no item when its items are all exempt)
+CREATE FUNCTION tva.is_credit_of(entry_id bigint, kind text) RETURNS boolean
+  LANGUAGE sql STABLE
+  SET search_path = tva, pg_temp
+  RETURN tva.entry_kind(is_credit_of.entry_id) = is_credit_of.kind
+      OR EXISTS (SELECT 1 FROM core.entry e JOIN inv.invoice i ON i.draft_id = e.draft_id
+                  WHERE e.id = is_credit_of.entry_id AND i.kind = is_credit_of.kind || '_credit');
+
+-- The advance line an apply entry (F6.15) draws on: an entry with a debit on 4421 matched, now, to an advance line.
 CREATE FUNCTION tva.applied_advance(entry_id bigint) RETURNS bigint
   LANGUAGE sql STABLE
   SET search_path = tva, pg_temp
   RETURN (SELECT a.credit_line_id FROM inv.allocation a JOIN core.entry_line d ON d.id = a.debit_line_id
            WHERE d.entry_id = applied_advance.entry_id AND left(d.account_no, 4) = '4421' AND a.kind = 'match'
+             AND NOT EXISTS (SELECT 1 FROM inv.allocation u WHERE u.unmatches_id = a.id)
              AND tva.entry_kind((SELECT c.entry_id FROM core.entry_line c WHERE c.id = a.credit_line_id)) = 'advance'
-           ORDER BY a.id LIMIT 1);
+           ORDER BY a.id DESC LIMIT 1);
 
 -- The allocation items of one invoice entry (F6.10–F6.15, F6.21), every one of them, stored or not, in id order.
 -- GUARD: cumulative per (section, code): each payment's tax = round(settled × code tax / TTC, 2) − tax already counted,
@@ -534,7 +544,7 @@ BEGIN
       JOIN core.entry_line s ON s.id IN (a.debit_line_id, a.credit_line_id) AND s.entry_id = invoice_items.entry_id
       JOIN core.entry_line o ON o.id IN (a.debit_line_id, a.credit_line_id) AND o.id <> s.id
      WHERE a.kind = 'match' AND NOT EXISTS (SELECT 1 FROM inv.allocation u WHERE u.unmatches_id = a.id)
-       AND tva.entry_kind(o.entry_id) = v_kind LOOP
+       AND tva.is_credit_of(o.entry_id, v_kind) LOOP
     IF v_credit THEN
       FOR v_k, v_v IN SELECT * FROM jsonb_each(v_f.keys) LOOP
         v_keys := jsonb_set(v_keys, ARRAY[v_k], jsonb_build_object(
@@ -551,9 +561,8 @@ BEGIN
     END IF;
     v_ttc := v_ttc - v_cm.amount;
   END LOOP;
-  IF v_ttc <= 0 THEN
-    RETURN;
-  END IF;
+  -- Credited in full (v_ttc 0): nothing more is due, and what was declared comes back by the unmatches.
+  v_ttc := greatest(v_ttc, 0);
 
   -- What settles it, in id order: payments and compensations (F6.10, F6.12, F6.13; a refund of a credit note, F6.11),
   -- advances applied (F6.15), and unmatches (F6.11).
@@ -563,9 +572,12 @@ BEGIN
       JOIN core.entry_line s ON s.id IN (a.debit_line_id, a.credit_line_id) AND s.entry_id = invoice_items.entry_id
      ORDER BY a.id LOOP
     SELECT x.* INTO v_other FROM core.entry_line x WHERE x.id = v_a.other_line;
-    CONTINUE WHEN tva.entry_kind(v_other.entry_id) = v_kind;   -- a credit note match: in the net figures above
+    CONTINUE WHEN tva.is_credit_of(v_other.entry_id, v_kind);   -- a credit note match: in the net figures above
     SELECT coalesce(jsonb_object_agg(r.section || '|' || r.tax_code, jsonb_build_array(r.base, r.tax)), '{}'::jsonb) INTO v_stored
       FROM tva.return_item r WHERE r.allocation_id = v_a.id;
+    -- F6.11 (a match undone before a validated return stored it never happened for TVA: neither it nor its unmatch is an item)
+    CONTINUE WHEN v_a.kind = 'match' AND v_stored = '{}'::jsonb
+              AND EXISTS (SELECT 1 FROM inv.allocation u WHERE u.unmatches_id = v_a.id);
 
     IF v_a.kind = 'unmatch' THEN
       v_m := v_comp -> v_a.unmatches_id::text;
@@ -587,8 +599,10 @@ BEGIN
         -- F6.13 (a payment, or a settlement without money: a compensation)
         v_cat := 'payment';
         FOR v_k, v_v IN SELECT * FROM jsonb_each(v_keys) LOOP
-          v_base := round(least(v_p, v_ttc) * (v_v ->> 'base')::numeric / v_ttc, 2) - coalesce((v_done -> v_k ->> 0)::numeric, 0);
-          v_tax := round(least(v_p, v_ttc) * (v_v ->> 'tax')::numeric / v_ttc, 2) - coalesce((v_done -> v_k ->> 1)::numeric, 0);
+          v_base := CASE WHEN v_ttc > 0 THEN round(least(v_p, v_ttc) * (v_v ->> 'base')::numeric / v_ttc, 2) ELSE 0 END
+                    - coalesce((v_done -> v_k ->> 0)::numeric, 0);
+          v_tax := CASE WHEN v_ttc > 0 THEN round(least(v_p, v_ttc) * (v_v ->> 'tax')::numeric / v_ttc, 2) ELSE 0 END
+                   - coalesce((v_done -> v_k ->> 1)::numeric, 0);
           IF v_base <> 0 OR v_tax <> 0 THEN
             v_items := v_items || jsonb_build_object(v_k, jsonb_build_array(v_base, v_tax));
           END IF;
@@ -654,7 +668,8 @@ BEGIN
   SELECT j.kind INTO v_jk FROM core.entry e JOIN core.journal j ON j.code = e.journal_code WHERE e.id = c.payment_entry_id;
   IF c.source = 'allocation' AND v_jk IN ('bank', 'cash') AND NOT EXISTS (SELECT 1 FROM inv.payment p WHERE p.entry_id = c.payment_entry_id) THEN
     c.status := 'no_evidence';
-  ELSIF v_jk = 'cash' AND c.tax > 0 THEN
+  ELSIF v_jk = 'cash' AND c.tax <> 0 THEN
+    -- a negative item (an unmatch) gives back the same share it took, so its refused tax is negative too
     SELECT x.* INTO v_cash FROM tva.cash_allowance(c.payment_entry_id) x;
     IF v_cash.amount > v_cash.allowance THEN
       c.refused_tax := CASE v_cash.over_limit WHEN 'excess' THEN round(c.tax * (v_cash.amount - v_cash.allowance) / v_cash.amount, 2)
@@ -871,12 +886,12 @@ DECLARE
   v_lines jsonb;
   v_d     uuid;
 BEGIN
+  -- F6.59, F6.39 GUARD (before the figures: a nil return is stored from them, so no TVA line or match may come in between)
+  PERFORM pg_advisory_xact_lock(hashtext('tva'));
   SELECT x.* INTO v_r FROM tva.return x WHERE x.id = build.return_id;
   SELECT x.* INTO v_f FROM tva.figures(v_r.period_from, v_r.period_to) x;
   v_lines := tva.settlement_lines(v_f);
   IF jsonb_array_length(v_lines) = 0 THEN
-    -- F6.59, F6.39 GUARD
-    PERFORM pg_advisory_xact_lock(hashtext('tva'));
     UPDATE tva.return x SET draft_id = NULL WHERE x.id = v_r.id;
     PERFORM tva.store(v_r.id);
   ELSE
@@ -1409,6 +1424,12 @@ CREATE FUNCTION tva.first_unlocked_day() RETURNS date
   SET search_path = tva, pg_temp
   RETURN (SELECT max(k.period_to) + 1 FROM tva.lock k);
 
+-- F6.42, F4.4 (a day inside a validated return's period; read by inv, C16.12)
+CREATE FUNCTION tva.is_filed(d date) RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = tva, pg_temp
+  RETURN EXISTS (SELECT 1 FROM tva.lock k WHERE is_filed.d BETWEEN k.period_from AND k.period_to);
+
 -- ---------------------------------------------------------------- reads (books readers)
 
 CREATE FUNCTION tva.check_reader() RETURNS void
@@ -1612,7 +1633,7 @@ GRANT EXECUTE ON FUNCTION
 GRANT EXECUTE ON FUNCTION tva.items(uuid), tva.returns(), tva.next_deadline(), tva.releve_deductions(uuid)
   TO accountant, finance_manager, auditor;
 -- C16.12
-GRANT EXECUTE ON FUNCTION tva.first_unlocked_day() TO sync_inv;
+GRANT EXECUTE ON FUNCTION tva.first_unlocked_day(), tva.is_filed(date) TO sync_inv;
 -- C16.15
 GRANT EXECUTE ON FUNCTION tva.check_codes(uuid, text), tva.check_locked(uuid, text), tva.check_filed(int) TO sync_engine;
 GRANT SELECT ON tva.v_return, tva.v_item, tva.v_return_section, tva.v_next_deadline, tva.v_releve_deductions

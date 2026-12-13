@@ -98,3 +98,30 @@ BEGIN
   RETURN NEXT is((t.result_of('b')).code, NULL, 'then it posts');
   PERFORM t.disconnect('a', 'b');
 END $$;
+
+CREATE FUNCTION test."F6-56 a match under way when a nil return is prepared is waited for"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i  uuid;
+  e  bigint;
+  r  record;
+BEGIN
+  PERFORM t.connect('s');
+  PERFORM t.on('s', 'postgres', $q$SELECT t.today('2025-10-10')$q$);
+  -- A sale of 1 200,00 TTC in September and its transfer, not matched: September is a nil return under encaissements.
+  i := btrim((t.on('s', 'salma', format('SELECT inv.invoice_create(%L)', jsonb_build_object('kind', 'sale', 'party_id', t.party('Souk'),
+         'invoice_date', '2025-09-10', 'items', jsonb_build_array(jsonb_build_object('description', 'Goods', 'quantity', 1,
+         'unit_price', 1000, 'tva_code', 'T20', 'account_no', '7111')))))).value, '"');
+  PERFORM t.on('s', 'postgres', format('SELECT t.post_draft(%L)', (SELECT draft_id FROM inv.invoice WHERE id = i)));
+  e := (t.on('s', 'postgres', format('SELECT t.post_draft(t.must(%L, %L)::uuid)', 'salma', format('SELECT core.draft_from_template(%L, %L)', 'CUST_PAY',
+         jsonb_build_object('date', '2025-09-20', 'party_id', t.party('Souk'), 'piece_ref', 'VIR-56', 'amount', 1200))))).value::bigint;
+  PERFORM t.disconnect('s');
+  r := t.race('salma', format('SELECT inv.allocate(%s, %s, 1200)',
+                              (SELECT party_line_id FROM inv.v_invoice WHERE id = i),
+                              (SELECT id FROM core.entry_line WHERE entry_id = e AND account_no = '3421')),
+              'youssef', $q$SELECT tva.prepare('2025-09-01', '2025-09-30')$q$);
+  RETURN NEXT ok(r.blocked, 'the prepare waits for the match');
+  RETURN NEXT is((r.second).code, NULL, 'then prepares');
+  RETURN NEXT ok((r.second).value::json ->> 'draft_id' IS NOT NULL, 'a return with its settlement, not a nil one');
+  RETURN NEXT is((SELECT count(*) FROM tva.lock WHERE period_from = '2025-09-01'), 0::bigint, 'not validated');
+END $$;

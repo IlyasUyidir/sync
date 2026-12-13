@@ -15,6 +15,9 @@ GRANT SELECT ON core.entry, core.entry_line, core.entry_seal, core.draft_entry, 
   TO sync_inv;
 GRANT REFERENCES ON core.party, core.draft_entry, core.entry, core.entry_line, core.document, core.account,
   core.fiscal_year, core.tva_code TO sync_inv;
+-- F4.27 (the signed agreement exists)
+GRANT SELECT (id) ON core.document TO sync_inv;
+CREATE POLICY sync_inv_select ON core.document    FOR SELECT TO sync_inv USING (true);
 CREATE POLICY sync_inv_select ON core.entry       FOR SELECT TO sync_inv USING (true);
 CREATE POLICY sync_inv_select ON core.entry_line  FOR SELECT TO sync_inv USING (true);
 CREATE POLICY sync_inv_select ON core.entry_seal  FOR SELECT TO sync_inv USING (true);
@@ -252,17 +255,74 @@ CREATE FUNCTION inv.is_reversed(invoice_id uuid) RETURNS boolean
   SET search_path = inv, pg_temp
   RETURN EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = inv.invoice_entry(invoice_id));
 
+-- F4.22, F4.41 (TTC of the credit notes of an invoice that count: posted and not reversed, or submitted unless
+-- `posted_only`; other than `except_id`)
+CREATE FUNCTION inv.credited(invoice_id uuid, except_id uuid, posted_only boolean) RETURNS numeric
+  LANGUAGE sql STABLE
+  SET search_path = inv, pg_temp
+  RETURN coalesce(
+    (SELECT sum(inv.invoice_ttc(n.id)) FROM inv.invoice n JOIN core.draft_entry d ON d.id = n.draft_id
+      WHERE n.credits_invoice_id = credited.invoice_id AND n.id IS DISTINCT FROM credited.except_id
+        AND CASE WHEN inv.invoice_entry(n.id) IS NOT NULL THEN NOT inv.is_reversed(n.id)
+                 ELSE d.status = 'submitted' AND NOT credited.posted_only END), 0);
+
 -- F4.22 (what remains to credit, counting credit notes posted or submitted, other than `except_id`)
 CREATE FUNCTION inv.credit_remaining(invoice_id uuid, except_id uuid) RETURNS numeric
   LANGUAGE sql STABLE
   SET search_path = inv, pg_temp
-  RETURN inv.invoice_ttc(invoice_id) - coalesce(
-    (SELECT sum(inv.invoice_ttc(n.id)) FROM inv.invoice n JOIN core.draft_entry d ON d.id = n.draft_id
-      WHERE n.credits_invoice_id = invoice_id AND n.id IS DISTINCT FROM except_id
-        AND (d.status = 'submitted' OR inv.invoice_entry(n.id) IS NOT NULL)), 0);
+  RETURN inv.invoice_ttc(invoice_id) - inv.credited(invoice_id, except_id, false);
 
--- F4.22 (why an invoice cannot be credited by a credit note of `kind`, or null)
-CREATE FUNCTION inv.credit_target_problem(target uuid, kind text) RETURNS text
+-- F4.41 (a posted invoice whose entry is reversed, or a sale or purchase credited in full)
+CREATE FUNCTION inv.is_cancelled(invoice_id uuid) RETURNS boolean
+  LANGUAGE sql STABLE
+  SET search_path = inv, pg_temp
+  RETURN inv.is_reversed(invoice_id)
+      OR (SELECT i.kind IN ('sale', 'purchase') AND inv.invoice_entry(i.id) IS NOT NULL
+                 AND inv.credited(i.id, NULL, true) >= inv.invoice_ttc(i.id)
+            FROM inv.invoice i WHERE i.id = is_cancelled.invoice_id);
+
+-- F4.22 (why the items of a credit note of `credits`, other than `self`, credit more of a line than it has: each
+-- line named once, its HT at most what the credit notes posted, or submitted unless `posted_only`, left on it)
+CREATE FUNCTION inv.credit_line_problem(credits uuid, items jsonb, self uuid, posted_only boolean) RETURNS text
+  LANGUAGE plpgsql STABLE
+  SET search_path = inv, pg_temp
+AS $$
+DECLARE
+  v_it   jsonb;
+  v_seen smallint[] := '{}';
+  v_src  inv.invoice_item;
+  v_left numeric;
+BEGIN
+  FOR v_it IN SELECT x FROM jsonb_array_elements(credit_line_problem.items) x ORDER BY (x ->> 'line_no')::int LOOP
+    IF (v_it ->> 'credits_line_no')::smallint = ANY (v_seen) THEN
+      RETURN format('Item %s: line %s is credited once per credit note', v_it ->> 'line_no', v_it ->> 'credits_line_no');
+    END IF;
+    v_seen := v_seen || (v_it ->> 'credits_line_no')::smallint;
+    SELECT x.* INTO v_src FROM inv.invoice_item x
+     WHERE x.invoice_id = credit_line_problem.credits AND x.line_no = (v_it ->> 'credits_line_no')::smallint;
+    v_left := v_src.ht - coalesce(
+      (SELECT sum(it.ht) FROM inv.invoice n JOIN core.draft_entry d ON d.id = n.draft_id
+         JOIN inv.invoice_item it ON it.invoice_id = n.id AND it.credits_line_no = v_src.line_no
+        WHERE n.credits_invoice_id = credit_line_problem.credits AND n.id IS DISTINCT FROM credit_line_problem.self
+          AND CASE WHEN inv.invoice_entry(n.id) IS NOT NULL THEN NOT inv.is_reversed(n.id)
+                   ELSE d.status = 'submitted' AND NOT credit_line_problem.posted_only END), 0);
+    IF (v_it ->> 'ht')::numeric > v_left THEN
+      RETURN format('Item %s: line %s has %s left to credit', v_it ->> 'line_no', v_src.line_no, core.fmt_amount(greatest(v_left, 0)));
+    END IF;
+  END LOOP;
+  RETURN NULL;
+END
+$$;
+
+-- The items of an invoice, as inv.credit_line_problem reads them.
+CREATE FUNCTION inv.items_json(invoice_id uuid) RETURNS jsonb
+  LANGUAGE sql STABLE
+  SET search_path = inv, pg_temp
+  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('line_no', it.line_no, 'credits_line_no', it.credits_line_no, 'ht', it.ht)), '[]'::jsonb)
+            FROM inv.invoice_item it WHERE it.invoice_id = items_json.invoice_id);
+
+-- F4.22 (why an invoice cannot be credited by credit note `self` of `kind`, or null; cancelled as F4.41, but by others than `self`)
+CREATE FUNCTION inv.credit_target_problem(target uuid, kind text, self uuid) RETURNS text
   LANGUAGE plpgsql STABLE
   SET search_path = inv, pg_temp
 AS $$
@@ -271,7 +331,8 @@ DECLARE
   v_want text := CASE credit_target_problem.kind WHEN 'sale_credit' THEN 'sale' ELSE 'purchase' END;
 BEGIN
   SELECT x.* INTO v_t FROM inv.invoice x WHERE x.id = credit_target_problem.target;
-  IF v_t.id IS NULL OR v_t.kind <> v_want OR inv.invoice_entry(v_t.id) IS NULL OR inv.is_reversed(v_t.id) THEN
+  IF v_t.id IS NULL OR v_t.kind <> v_want OR inv.invoice_entry(v_t.id) IS NULL OR inv.is_reversed(v_t.id)
+     OR inv.credited(v_t.id, credit_target_problem.self, true) >= inv.invoice_ttc(v_t.id) THEN
     RETURN format('A credit note needs a posted %s of the same party, not cancelled', v_want);
   END IF;
   RETURN NULL;
@@ -286,8 +347,16 @@ AS $$
 DECLARE
   v_from date := invoice_date;
   v_day  date;
+  v_filed boolean := false;
 BEGIN
   -- C16.12 (TVA locks are read once the tva plugin exists)
+  IF to_regprocedure('tva.is_filed(date)') IS NOT NULL THEN
+    EXECUTE 'SELECT tva.is_filed($1)' INTO v_filed USING invoice_date;
+  END IF;
+  IF NOT v_filed AND EXISTS (SELECT 1 FROM core.period p JOIN core.fiscal_year y ON y.id = p.fiscal_year_id
+                              WHERE p.status = 'open' AND y.status = 'open' AND invoice_date BETWEEN p.starts_on AND p.ends_on) THEN
+    RETURN invoice_date;
+  END IF;
   IF to_regprocedure('tva.first_unlocked_day()') IS NOT NULL THEN
     EXECUTE 'SELECT tva.first_unlocked_day()' INTO v_day;
     v_from := greatest(v_from, v_day);
@@ -379,19 +448,42 @@ AS $$
 DECLARE
   v_kind text := (SELECT j.kind FROM core.journal j WHERE j.code = proof_problem.journal_code);
 BEGIN
-  IF v_kind IS NULL OR v_kind NOT IN ('bank', 'cash') OR (proof_problem.method = 'cash') <> (v_kind = 'cash') THEN
+  -- F4.28 (cash in a cash journal; a compensation, which moves no money, in a general journal; the others in a bank journal)
+  IF proof_problem.method IS NULL OR proof_problem.method NOT IN ('transfer', 'cheque', 'card', 'bill', 'compensation', 'cash')
+     OR v_kind IS DISTINCT FROM (CASE proof_problem.method WHEN 'cash' THEN 'cash' WHEN 'compensation' THEN 'general' ELSE 'bank' END) THEN
     code := 'SYNC-INV-14';
     message := format('Method %s doesn''t fit journal %s', coalesce(proof_problem.method, '—'), proof_problem.journal_code);
   ELSIF proof_problem.method IN ('cheque', 'transfer', 'bill', 'card') AND coalesce(btrim(proof_problem.reference), '') = '' THEN
     code := 'SYNC-INV-13';
     message := 'Add the payment proof: ' || CASE proof_problem.method WHEN 'cheque' THEN 'cheque number'
                  WHEN 'transfer' THEN 'transfer reference' WHEN 'bill' THEN 'bill number' ELSE 'card authorisation number' END;
-  ELSIF proof_problem.method = 'compensation' AND proof_problem.offset_doc_id IS NULL THEN
+  ELSIF proof_problem.method = 'compensation'
+        AND NOT EXISTS (SELECT 1 FROM core.document d WHERE d.id = proof_problem.offset_doc_id) THEN
     code := 'SYNC-INV-13';
     message := 'Add the payment proof: signed offset agreement';
-  ELSIF proof_problem.method NOT IN ('transfer', 'cheque', 'card', 'bill', 'compensation', 'cash') THEN
-    code := 'SYNC-INV-14';
-    message := format('Method %s doesn''t fit journal %s', proof_problem.method, proof_problem.journal_code);
+  END IF;
+END
+$$;
+
+-- F4.17 (why a sale to `party_id` cannot be numbered now: its code and message, first one first)
+CREATE FUNCTION inv.sale_problems(party_id uuid) RETURNS TABLE (code text, message text)
+  LANGUAGE plpgsql STABLE
+  SET search_path = inv, pg_temp
+AS $$
+#variable_conflict use_column
+DECLARE
+  v_miss text;
+  v_p    core.party;
+BEGIN
+  SELECT string_agg(r, ', ') INTO v_miss FROM core.company_ready_for_sales() r;
+  IF v_miss IS NOT NULL THEN
+    code := 'SYNC-INV-06'; message := format('Company profile is missing %s', v_miss);
+    RETURN NEXT;
+  END IF;
+  SELECT x.* INTO v_p FROM core.party x WHERE x.id = sale_problems.party_id;
+  IF v_p.is_professional AND v_p.ice IS NULL THEN
+    code := 'SYNC-INV-07'; message := format('Customer %s needs an ICE', v_p.name);
+    RETURN NEXT;
   END IF;
 END
 $$;
@@ -429,15 +521,15 @@ CREATE VIEW inv.v_invoice AS
                       WHERE l.draft_id = b.draft_id AND l.party_id IS NOT NULL AND l.account_no IN ('3421', '4411'))) AS ttc,
            CASE WHEN b.entry_id IS NOT NULL
                 THEN (SELECT coalesce(sum(l.debit + l.credit), 0) FROM core.entry_line l
-                       WHERE l.entry_id = b.entry_id AND l.account_no IN ('4455', '34552'))
+                       WHERE l.entry_id = b.entry_id AND left(l.account_no, 4) IN ('4455', '3455'))
                 ELSE (SELECT coalesce(sum(l.debit + l.credit), 0) FROM core.draft_line l
-                       WHERE l.draft_id = b.draft_id AND l.account_no IN ('4455', '34552')) END AS tva,
+                       WHERE l.draft_id = b.draft_id AND left(l.account_no, 4) IN ('4455', '3455')) END AS tva,
            (SELECT coalesce(sum(a.amount), 0) FROM inv.v_allocation_active a
              WHERE b.party_line_id IN (a.debit_line_id, a.credit_line_id)) AS matched,
            (SELECT coalesce(sum(cl.debit + cl.credit), 0)
               FROM inv.invoice c JOIN core.entry ce ON ce.draft_id = c.draft_id
               JOIN core.entry_line cl ON cl.entry_id = ce.id AND cl.party_id IS NOT NULL AND cl.account_no IN ('3421', '4411')
-             WHERE c.credits_invoice_id = b.id) AS credited
+             WHERE c.credits_invoice_id = b.id AND NOT EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = ce.id)) AS credited
       FROM b),
   s AS (
     SELECT t.*, CASE WHEN t.entry_id IS NOT NULL THEN t.ttc - t.matched END AS open_amount,
@@ -487,6 +579,12 @@ BEGIN
     END IF;
     v_i := NEW;
   ELSE
+    -- the invoice a row leaves, when it is not the one it goes to
+    IF TG_OP = 'UPDATE' AND NEW.invoice_id IS DISTINCT FROM OLD.invoice_id
+       AND NOT EXISTS (SELECT 1 FROM inv.invoice x JOIN core.draft_entry d ON d.id = x.draft_id
+                        WHERE x.id = OLD.invoice_id AND d.status IN ('draft', 'rejected')) THEN
+      PERFORM inv.raise('SYNC-INV-01', 'This invoice can''t change once submitted');
+    END IF;
     v_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.invoice_id ELSE NEW.invoice_id END;
     SELECT x.* INTO v_i FROM inv.invoice x WHERE x.id = v_id;
   END IF;
@@ -545,6 +643,10 @@ DECLARE
   m   inv.allocation;
   rem numeric;
 BEGIN
+  -- F6.39 (once the tva plugin exists, C16.12: a match or unmatch waits for a return being stored)
+  IF to_regclass('tva.lock') IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock_shared(hashtext('tva'));
+  END IF;
   IF NEW.kind = 'unmatch' THEN
     SELECT x.* INTO m FROM inv.allocation x WHERE x.id = NEW.unmatches_id;
     IF m.id IS NULL THEN
@@ -657,15 +759,24 @@ BEGIN
       -- F4.22 (credit notes of one invoice are validated one at a time; the VTE or ACH entry counter already orders them,
       -- the lock keeps it so whatever journal they post in)
       PERFORM pg_advisory_xact_lock(hashtext('inv_credit:' || v_i.credits_invoice_id));
-      v_msg := inv.credit_target_problem(v_i.credits_invoice_id, v_i.kind);
+      v_msg := inv.credit_target_problem(v_i.credits_invoice_id, v_i.kind, v_i.id);
       IF v_msg IS NOT NULL THEN
         PERFORM inv.raise('SYNC-INV-15', v_msg);
       END IF;
-      v_rem := inv.invoice_ttc(v_i.credits_invoice_id) - coalesce(
-        (SELECT sum(inv.invoice_ttc(n.id)) FROM inv.invoice n
-          WHERE n.credits_invoice_id = v_i.credits_invoice_id AND n.id <> v_i.id AND inv.invoice_entry(n.id) IS NOT NULL), 0);
+      v_rem := inv.invoice_ttc(v_i.credits_invoice_id) - inv.credited(v_i.credits_invoice_id, v_i.id, true);
       IF inv.invoice_ttc(v_i.id) > v_rem THEN
         PERFORM inv.raise('SYNC-INV-03', format('Credit note exceeds what remains to credit (%s)', core.fmt_amount(greatest(v_rem, 0))));
+      END IF;
+      v_msg := inv.credit_line_problem(v_i.credits_invoice_id, inv.items_json(v_i.id), v_i.id, true);
+      IF v_msg IS NOT NULL THEN
+        PERFORM inv.raise('SYNC-INV-17', v_msg);
+      END IF;
+    END IF;
+    IF v_i.kind = 'sale' THEN
+      -- F4.17 (again at numbering: the company or the customer may have changed since the checks)
+      SELECT x.code, x.message INTO v_pb FROM inv.sale_problems(v_i.party_id) x LIMIT 1;
+      IF v_pb.code IS NOT NULL THEN
+        PERFORM inv.raise(v_pb.code, v_pb.message);
       END IF;
     END IF;
     IF v_i.kind IN ('sale', 'sale_credit') THEN
@@ -740,8 +851,6 @@ DECLARE
   v_i     inv.invoice;
   v_d     core.draft_entry;
   v_tj    text;
-  v_p     core.party;
-  v_miss  text;
   v_rem   numeric;
   v_last  date;
   v_fy    int;
@@ -750,7 +859,6 @@ DECLARE
 BEGIN
   SELECT x.* INTO v_i FROM inv.invoice x WHERE x.id = invoice_problems.invoice_id;
   SELECT x.* INTO v_d FROM core.draft_entry x WHERE x.id = v_i.draft_id;
-  SELECT x.* INTO v_p FROM core.party x WHERE x.id = v_i.party_id;
   SELECT t.journal_code INTO v_tj FROM core.template t
    WHERE t.code = inv.template_of(v_i.kind) AND t.version = v_d.template_version;
   -- F4.12
@@ -759,48 +867,57 @@ BEGIN
     v_diff := true;
   ELSE
     SELECT EXISTS (
-             (SELECT l.line_no, l.account_no, l.party_id, l.tax_code, l.debit, l.credit FROM core.draft_line l WHERE l.draft_id = v_d.id
+             (SELECT l.line_no, l.account_no, l.party_id, l.label, l.tax_code, l.debit, l.credit FROM core.draft_line l WHERE l.draft_id = v_d.id
               EXCEPT
-              SELECT e.line_no, e.account_no, e.party_id, e.tax_code, e.debit, e.credit
+              SELECT e.line_no, e.account_no, e.party_id, e.label, e.tax_code, e.debit, e.credit
                 FROM core.engine_lines(v_d.template_code, v_d.template_version, inv.engine_params(v_i.id)) e)
              UNION ALL
-             (SELECT e.line_no, e.account_no, e.party_id, e.tax_code, e.debit, e.credit
+             (SELECT e.line_no, e.account_no, e.party_id, e.label, e.tax_code, e.debit, e.credit
                 FROM core.engine_lines(v_d.template_code, v_d.template_version, inv.engine_params(v_i.id)) e
               EXCEPT
-              SELECT l.line_no, l.account_no, l.party_id, l.tax_code, l.debit, l.credit FROM core.draft_line l WHERE l.draft_id = v_d.id))
+              SELECT l.line_no, l.account_no, l.party_id, l.label, l.tax_code, l.debit, l.credit FROM core.draft_line l WHERE l.draft_id = v_d.id))
       INTO v_diff;
   END IF;
   IF v_diff THEN
     severity := 'block'; code := 'SYNC-INV-05'; message := 'Lines were edited by hand; regenerate them from the invoice';
     RETURN NEXT;
   END IF;
+  -- F4.6 (a code deactivated since the invoice was written; a credit note keeps its invoice's, F4.22)
+  IF v_i.credits_invoice_id IS NULL THEN
+    SELECT format('Item %s: TVA code %s is not active', it.line_no, it.tva_code) INTO v_msg
+      FROM inv.invoice_item it JOIN core.tva_code c ON c.code = it.tva_code
+     WHERE it.invoice_id = v_i.id AND NOT c.active ORDER BY it.line_no LIMIT 1;
+    IF v_msg IS NOT NULL THEN
+      severity := 'block'; code := 'SYNC-INV-17'; message := v_msg;
+      RETURN NEXT;
+    END IF;
+  END IF;
   -- F4.22
   IF v_i.credits_invoice_id IS NOT NULL THEN
-    v_msg := inv.credit_target_problem(v_i.credits_invoice_id, v_i.kind);
+    v_msg := inv.credit_target_problem(v_i.credits_invoice_id, v_i.kind, v_i.id);
     IF v_msg IS NOT NULL THEN
       severity := 'block'; code := 'SYNC-INV-15'; message := v_msg;
       RETURN NEXT;
     ELSIF invoice_problems.check_mode = 'submit' THEN
-      -- At validation the reaction checks it against the posted ones, under a lock.
+      -- One credit note of an invoice submitted at a time, so a submitted one holds its amount;
+      -- at validation the reaction checks it against the posted ones, under the same lock.
+      PERFORM pg_advisory_xact_lock(hashtext('inv_credit:' || v_i.credits_invoice_id));
       v_rem := inv.credit_remaining(v_i.credits_invoice_id, v_i.id);
       IF inv.invoice_ttc(v_i.id) > v_rem THEN
         severity := 'block'; code := 'SYNC-INV-03';
         message := format('Credit note exceeds what remains to credit (%s)', core.fmt_amount(greatest(v_rem, 0)));
         RETURN NEXT;
       END IF;
+      v_msg := inv.credit_line_problem(v_i.credits_invoice_id, inv.items_json(v_i.id), v_i.id, false);
+      IF v_msg IS NOT NULL THEN
+        severity := 'block'; code := 'SYNC-INV-17'; message := v_msg;
+        RETURN NEXT;
+      END IF;
     END IF;
   END IF;
   IF v_i.kind = 'sale' THEN
     -- F4.17
-    SELECT string_agg(r, ', ') INTO v_miss FROM core.company_ready_for_sales() r;
-    IF v_miss IS NOT NULL THEN
-      severity := 'block'; code := 'SYNC-INV-06'; message := format('Company profile is missing %s', v_miss);
-      RETURN NEXT;
-    END IF;
-    IF v_p.is_professional AND v_p.ice IS NULL THEN
-      severity := 'block'; code := 'SYNC-INV-07'; message := format('Customer %s needs an ICE', v_p.name);
-      RETURN NEXT;
-    END IF;
+    RETURN QUERY SELECT 'block', x.code, x.message FROM inv.sale_problems(v_i.party_id) x;
   END IF;
   -- F4.5
   IF v_i.supplier_number IS NOT NULL AND inv.supplier_number_taken(v_i.party_id, v_i.supplier_number, v_i.id) THEN
@@ -811,8 +928,10 @@ BEGIN
   -- F4.20
   IF v_i.kind IN ('sale', 'sale_credit') THEN
     SELECT p.fiscal_year_id INTO v_fy FROM core.period p WHERE v_i.posting_date BETWEEN p.starts_on AND p.ends_on;
-    SELECT max(o.invoice_date) INTO v_last FROM inv.invoice_number n JOIN inv.invoice o ON o.id = n.invoice_id
-     WHERE n.series = CASE v_i.kind WHEN 'sale' THEN 'FAC' ELSE 'AV' END AND n.fiscal_year_id = v_fy;
+    -- the date of the last one numbered, not the latest date
+    SELECT o.invoice_date INTO v_last FROM inv.invoice_number n JOIN inv.invoice o ON o.id = n.invoice_id
+     WHERE n.series = CASE v_i.kind WHEN 'sale' THEN 'FAC' ELSE 'AV' END AND n.fiscal_year_id = v_fy
+     ORDER BY n.number DESC LIMIT 1;
     IF v_last > v_i.invoice_date THEN
       severity := 'warn'; code := NULL;
       message := format('inv_date_order: dated %s, before the last numbered one (%s)',
@@ -887,6 +1006,11 @@ BEGIN
   IF v_pb.code IS NOT NULL THEN
     RETURN QUERY SELECT x.severity, x.message FROM inv.emit(check_payment_evidence.mode, 'block', v_pb.code, v_pb.message) x;
   END IF;
+  -- F4.37 (an advance line keeps its TVA code, F6.14)
+  IF v_d.template_code = 'CUST_ADVANCE'
+     AND EXISTS (SELECT 1 FROM core.draft_line l WHERE l.draft_id = v_d.id AND left(l.account_no, 4) = '4421' AND l.tax_code IS NULL) THEN
+    RETURN QUERY SELECT x.severity, x.message FROM inv.emit(check_payment_evidence.mode, 'block', 'SYNC-INV-22', 'An advance needs its TVA code') x;
+  END IF;
 END
 $$;
 
@@ -898,6 +1022,7 @@ AS $$
 #variable_conflict use_column
 DECLARE
   v_d     core.draft_entry;
+  v_j     core.journal;
   v_party uuid;
   v_amt   numeric;
   v_day   numeric;
@@ -909,13 +1034,17 @@ BEGIN
     RETURN;
   END IF;
   SELECT x.* INTO v_d FROM core.draft_entry x WHERE x.id = check_cash_limit.draft_id;
-  IF v_d.meta -> 'inv' -> 'payment' ->> 'method' IS DISTINCT FROM 'cash' THEN
+  SELECT x.* INTO v_j FROM core.journal x WHERE x.code = v_d.journal_code;
+  IF v_j.kind IS DISTINCT FROM 'cash' THEN
     RETURN;
   END IF;
-  SELECT l.party_id, sum(l.debit) INTO v_party, v_amt FROM core.draft_line l
-   WHERE l.draft_id = v_d.id AND left(l.account_no, 4) IN ('4411', '4481') AND l.debit > 0 AND l.party_id IS NOT NULL
-   GROUP BY l.party_id LIMIT 1;
-  IF v_party IS NULL THEN
+  -- as F6.17: the supplier of its 4411 or 4481 line, else of its cash line; the cash it pays out
+  SELECT l.party_id INTO v_party FROM core.draft_line l
+   WHERE l.draft_id = v_d.id AND l.party_id IS NOT NULL
+     AND (left(l.account_no, 4) IN ('4411', '4481') OR (l.account_no = v_j.account_no AND l.credit > 0))
+   ORDER BY l.line_no LIMIT 1;
+  SELECT coalesce(sum(l.credit), 0) INTO v_amt FROM core.draft_line l WHERE l.draft_id = v_d.id AND l.account_no = v_j.account_no;
+  IF v_party IS NULL OR v_amt = 0 THEN
     RETURN;
   END IF;
   EXECUTE 'SELECT x.per_day, x.per_month FROM tva.cash_limit x WHERE x.valid_from <= $1 ORDER BY x.valid_from DESC LIMIT 1'
@@ -923,12 +1052,20 @@ BEGIN
   IF v_lim IS NULL THEN
     RETURN;
   END IF;
-  SELECT coalesce(sum(l.debit) FILTER (WHERE e.entry_date = v_d.entry_date), 0),
-         coalesce(sum(l.debit) FILTER (WHERE date_trunc('month', e.entry_date) = date_trunc('month', v_d.entry_date)), 0)
+  -- F4.29 (every entry of a cash journal paying this supplier, with or without its inv.payment row)
+  SELECT coalesce(sum(x.paid) FILTER (WHERE x.entry_date = v_d.entry_date), 0),
+         coalesce(sum(x.paid) FILTER (WHERE date_trunc('month', x.entry_date) = date_trunc('month', v_d.entry_date)), 0)
     INTO v_day, v_month
-    FROM inv.payment p JOIN core.entry e ON e.id = p.entry_id JOIN core.entry_line l ON l.entry_id = e.id
-   WHERE p.method = 'cash' AND l.party_id = v_party AND left(l.account_no, 4) IN ('4411', '4481') AND l.debit > 0
-     AND e.reverses_entry_id IS NULL AND NOT EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = e.id);
+    FROM (SELECT e.entry_date,
+                 (SELECT coalesce(sum(c.credit), 0) FROM core.entry_line c WHERE c.entry_id = e.id AND c.account_no = j.account_no) AS paid,
+                 (SELECT l.party_id FROM core.entry_line l
+                   WHERE l.entry_id = e.id AND l.party_id IS NOT NULL
+                     AND (left(l.account_no, 4) IN ('4411', '4481') OR (l.account_no = j.account_no AND l.credit > 0))
+                   ORDER BY l.line_no LIMIT 1) AS party_id
+            FROM core.entry e JOIN core.journal j ON j.code = e.journal_code AND j.kind = 'cash'
+           WHERE date_trunc('month', e.entry_date) = date_trunc('month', v_d.entry_date)
+             AND e.reverses_entry_id IS NULL AND NOT EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = e.id)) x
+   WHERE x.party_id = v_party;
   IF v_day + v_amt > v_lim.per_day OR v_month + v_amt > v_lim.per_month THEN
     severity := 'warn';
     message := format('inv_cash_limit: cash to this supplier reaches %s this day and %s this month, above the limits %s and %s; TVA above the limit will not be deductible',
@@ -974,7 +1111,7 @@ $$;
 
 -- ---------------------------------------------------------------- invoices (maker)
 
--- F4.5 (a live or posted invoice of the supplier, not cancelled, already holds the number)
+-- F4.5 (a live or posted invoice of the supplier, not cancelled (F4.41), already holds the number)
 CREATE FUNCTION inv.supplier_number_taken(party_id uuid, supplier_number text, except_id uuid) RETURNS boolean
   LANGUAGE sql STABLE
   SET search_path = inv, pg_temp
@@ -983,7 +1120,7 @@ CREATE FUNCTION inv.supplier_number_taken(party_id uuid, supplier_number text, e
      WHERE o.party_id = supplier_number_taken.party_id AND o.id IS DISTINCT FROM except_id
        AND o.kind IN ('purchase', 'purchase_credit')
        AND lower(btrim(o.supplier_number)) = lower(btrim(supplier_number_taken.supplier_number))
-       AND od.status <> 'discarded' AND NOT inv.is_reversed(o.id));
+       AND od.status <> 'discarded' AND NOT inv.is_cancelled(o.id));
 
 -- The checked content of an invoice from the caller's JSON: header with its defaults, items with their HT.
 -- `credits` = the credited invoice of a credit note; `self` = the invoice being changed, if any.
@@ -1086,6 +1223,7 @@ BEGIN
     PERFORM inv.raise('SYNC-INV-11', 'Invoice total must be above 0');
   END IF;
 
+
   -- F4.5 (one party at a time)
   IF v_sn IS NOT NULL THEN
     PERFORM pg_advisory_xact_lock(hashtext('inv_party:' || v_party.id));
@@ -1099,7 +1237,11 @@ BEGIN
     -- F4.4
     'posting_date', coalesce((p ->> 'posting_date')::date, inv.posting_default(v_date)),
     'supplier_number', CASE WHEN invoice_content.kind LIKE 'purchase%' THEN v_sn END,
-    'deductible', CASE WHEN invoice_content.kind LIKE 'purchase%' THEN coalesce(v_c.deductible, (p ->> 'deductible')::boolean, true) ELSE true END,
+    -- F4.15, F6.24 (a credit note deducts back only what its purchase deducted: the purchase's tax lines decide)
+    'deductible', CASE WHEN invoice_content.kind NOT LIKE 'purchase%' THEN true
+                       WHEN v_c.id IS NOT NULL THEN EXISTS (SELECT 1 FROM core.entry_line l
+                                                             WHERE l.entry_id = inv.invoice_entry(v_c.id) AND left(l.account_no, 4) = '3455')
+                       ELSE coalesce((p ->> 'deductible')::boolean, true) END,
     'notes', nullif(btrim(p ->> 'notes'), ''),
     'document_id', p ->> 'document_id',
     'items', v_items,
@@ -1224,7 +1366,7 @@ BEGIN
   END IF;
   v_k := CASE WHEN v_t.kind LIKE 'sale%' THEN 'sale_credit' ELSE 'purchase_credit' END;
   PERFORM pg_advisory_xact_lock(hashtext('inv_credit:' || v_t.id));
-  v_msg := inv.credit_target_problem(v_t.id, v_k);
+  v_msg := inv.credit_target_problem(v_t.id, v_k, NULL);
   IF v_msg IS NOT NULL THEN
     PERFORM inv.raise('SYNC-INV-15', v_msg);
   END IF;
@@ -1232,6 +1374,10 @@ BEGIN
   v_rem := inv.credit_remaining(v_t.id, v_id);
   IF inv.invoice_ttc(v_id) > v_rem THEN
     PERFORM inv.raise('SYNC-INV-03', format('Credit note exceeds what remains to credit (%s)', core.fmt_amount(greatest(v_rem, 0))));
+  END IF;
+  v_msg := inv.credit_line_problem(v_t.id, inv.items_json(v_id), v_id, false);
+  IF v_msg IS NOT NULL THEN
+    PERFORM inv.raise('SYNC-INV-17', v_msg);
   END IF;
   RETURN v_id;
 END
@@ -1252,6 +1398,7 @@ DECLARE
   v_before jsonb;
   v_ver    int;
   v_rem    numeric;
+  v_msg    text;
 BEGIN
   v_me := core.me_as('accountant');
   SELECT x.* INTO v_i FROM inv.invoice x WHERE x.id = invoice_update.id FOR UPDATE;
@@ -1274,6 +1421,8 @@ BEGIN
   -- F4.11
   v_ver := core.draft_regenerate(v_i.draft_id, invoice_update.draft_version,
              inv.params_of(v_i.kind, v_n, v_i.credits_invoice_id) || jsonb_build_object(
+               'journal', (SELECT t.journal_code FROM core.template t
+                            WHERE t.code = inv.template_of(v_i.kind) AND t.version = v_d.template_version),
                'label', inv.draft_label(v_i.kind, (v_n ->> 'party_id')::uuid),
                'piece_ref', coalesce(v_n ->> 'supplier_number', v_d.piece_ref),
                'document_id', coalesce(v_n ->> 'document_id', v_d.document_id::text)));
@@ -1281,6 +1430,10 @@ BEGIN
     v_rem := inv.credit_remaining(v_i.credits_invoice_id, v_i.id);
     IF inv.invoice_ttc(v_i.id) > v_rem THEN
       PERFORM inv.raise('SYNC-INV-03', format('Credit note exceeds what remains to credit (%s)', core.fmt_amount(greatest(v_rem, 0))));
+    END IF;
+    v_msg := inv.credit_line_problem(v_i.credits_invoice_id, inv.items_json(v_i.id), v_i.id, false);
+    IF v_msg IS NOT NULL THEN
+      PERFORM inv.raise('SYNC-INV-17', v_msg);
     END IF;
   END IF;
   PERFORM core.audit('plugin', 'invoice_update', 'invoice', v_i.id::text, v_before, inv.invoice_json(v_i.id), NULL);
@@ -1365,6 +1518,12 @@ BEGIN
     v_total := v_total + v_amt;
     v_plan := v_plan || jsonb_build_array(jsonb_build_object('line_id', v_i.party_line_id, 'amount', v_amt));
   END LOOP;
+  -- F4.28
+  IF payment_draft.method = 'compensation' THEN
+    PERFORM inv.raise('SYNC-INV-14', format('Method compensation doesn''t fit journal %s', coalesce(payment_draft.journal,
+      (SELECT t.journal_code FROM core.template t WHERE t.code = inv.pay_template(CASE v_side WHEN 'sale' THEN 'CUST' ELSE 'SUPP' END, NULL, 'compensation')
+        ORDER BY t.version DESC LIMIT 1))));
+  END IF;
   -- F4.25
   IF payment_draft.amount IS NOT NULL AND payment_draft.amount < v_total THEN
     PERFORM inv.raise('SYNC-INV-19', format('Allocations exceed the payment amount (%s)', core.fmt_amount(v_total)));
@@ -1402,6 +1561,11 @@ BEGIN
   IF v_party.kind NOT IN ('customer', 'both') THEN
     RAISE EXCEPTION USING ERRCODE = 'invalid_parameter_value', MESSAGE = format('%s is not a customer', v_party.name);
   END IF;
+  -- F4.28
+  IF advance_draft.method = 'compensation' THEN
+    PERFORM inv.raise('SYNC-INV-14', format('Method compensation doesn''t fit journal %s', coalesce(advance_draft.journal,
+      (SELECT t.journal_code FROM core.template t WHERE t.code = 'CUST_ADVANCE' ORDER BY t.version DESC LIMIT 1))));
+  END IF;
   RETURN inv.payment_like('CUST_ADVANCE',
     jsonb_strip_nulls(jsonb_build_object('date', v_date, 'journal', advance_draft.journal, 'party_id', v_party.id,
       'amount', advance_draft.amount, 'tva_code', advance_draft.tva_code, 'label', 'Advance ' || v_party.name,
@@ -1433,6 +1597,10 @@ BEGIN
   END IF;
   IF v_i.kind <> 'sale' OR left(v_l.account_no, 4) <> '4421' OR v_l.credit <= 0 OR v_l.party_id IS DISTINCT FROM v_i.party_id THEN
     PERFORM inv.raise('SYNC-INV-08', 'Lines must belong to the same party and account');
+  END IF;
+  -- F4.38 (its TVA was declared at its code: an invoice with an item at another code would declare it twice)
+  IF EXISTS (SELECT 1 FROM inv.invoice_item it WHERE it.invoice_id = v_i.id AND it.tva_code IS DISTINCT FROM v_l.tax_code) THEN
+    PERFORM inv.raise('SYNC-INV-21', format('An advance at %s settles only items at %s', coalesce(v_l.tax_code, '—'), coalesce(v_l.tax_code, '—')));
   END IF;
   v_rem := least(coalesce(v_i.open_amount, 0), inv.line_remaining(v_l.id));
   IF advance_apply.amount IS NULL OR advance_apply.amount <= 0 OR advance_apply.amount > v_rem THEN
@@ -1559,10 +1727,21 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'invalid_parameter_value', MESSAGE = 'side is customers or suppliers';
   END IF;
   RETURN QUERY
-  WITH acts AS (
+  -- F4.44 (a match counts only when both its lines are in; pinned to a seal, an entry or a reversal sealed after it is not)
+  WITH lines AS (
+    SELECT l.* FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id
+     WHERE left(l.account_no, 4) = ANY (CASE WHEN aged_balance.side = 'customers' THEN ARRAY['3421', '4421'] ELSE ARRAY['4411', '4481'] END)
+       AND l.party_id IS NOT NULL AND e.entry_date <= aged_balance.as_of AND e.journal_code <> 'AN'
+       AND (aged_balance.upto_seal IS NULL OR EXISTS (SELECT 1 FROM core.entry_seal s WHERE s.entry_id = e.id AND s.id <= aged_balance.upto_seal))
+       AND NOT EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = e.id AND r.entry_date <= aged_balance.as_of
+                         AND (aged_balance.upto_seal IS NULL
+                              OR EXISTS (SELECT 1 FROM core.entry_seal s WHERE s.entry_id = r.id AND s.id <= aged_balance.upto_seal)))
+       AND e.reverses_entry_id IS NULL),
+  acts AS (
     SELECT a.* FROM inv.allocation a
      WHERE a.kind = 'match' AND a.on_date <= aged_balance.as_of
-       AND NOT EXISTS (SELECT 1 FROM inv.allocation u WHERE u.unmatches_id = a.id AND u.on_date <= aged_balance.as_of)),
+       AND NOT EXISTS (SELECT 1 FROM inv.allocation u WHERE u.unmatches_id = a.id AND u.on_date <= aged_balance.as_of)
+       AND a.debit_line_id IN (SELECT x.id FROM lines x) AND a.credit_line_id IN (SELECT x.id FROM lines x)),
   items AS (
     SELECT l.party_id, e.entry_date,
            coalesce(i.due_date, e.entry_date + p.payment_terms_days) AS due_date,
@@ -1570,15 +1749,10 @@ BEGIN
            CASE WHEN aged_balance.side = 'customers' THEN 1 ELSE -1 END
              * (l.debit - l.credit) AS signed,
            l.debit + l.credit - coalesce((SELECT sum(x.amount) FROM acts x WHERE l.id IN (x.debit_line_id, x.credit_line_id)), 0) AS open_amount
-      FROM core.entry_line l
+      FROM lines l
       JOIN core.entry e ON e.id = l.entry_id
       JOIN core.party p ON p.id = l.party_id
-      LEFT JOIN inv.invoice i ON i.draft_id = e.draft_id AND l.account_no IN ('3421', '4411')
-     WHERE left(l.account_no, 4) = ANY (CASE WHEN aged_balance.side = 'customers' THEN ARRAY['3421', '4421'] ELSE ARRAY['4411', '4481'] END)
-       AND e.entry_date <= aged_balance.as_of AND e.journal_code <> 'AN'
-       AND (aged_balance.upto_seal IS NULL OR EXISTS (SELECT 1 FROM core.entry_seal s WHERE s.entry_id = e.id AND s.id <= aged_balance.upto_seal))
-       AND NOT EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = e.id AND r.entry_date <= aged_balance.as_of)
-       AND e.reverses_entry_id IS NULL),
+      LEFT JOIN inv.invoice i ON i.draft_id = e.draft_id AND l.account_no IN ('3421', '4411')),
   o AS (
     SELECT it.party_id, it.due_date, sign(it.signed) * it.open_amount AS amt, aged_balance.as_of - it.due_date AS late
       FROM items it WHERE it.open_amount <> 0)
@@ -1675,6 +1849,8 @@ GRANT EXECUTE ON FUNCTION
   TO accountant;
 GRANT EXECUTE ON FUNCTION inv.aged_balance(date, text, bigint), inv.party_history(uuid), inv.today()
   TO accountant, finance_manager, auditor;
+-- F4.58 (a view's caller executes the functions it calls)
+GRANT EXECUTE ON FUNCTION inv.matched(bigint), inv.is_collective(text) TO accountant, finance_manager, auditor;
 -- C16.15
 GRANT EXECUTE ON FUNCTION inv.check_cash_limit(uuid, text), inv.check_consistency(uuid, text),
   inv.check_payment_evidence(uuid, text), inv.check_reverse(uuid, text)

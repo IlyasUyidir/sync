@@ -1027,3 +1027,104 @@ BEGIN
   RETURN NEXT is(t.must('salma', format($q$SELECT supplier || ' ' || ht || ' ' || tva || ' ' || payment_method FROM tva.v_releve_deductions
                                           WHERE return_id = %L AND invoice_ref = 'TK-1'$q$, r)), 'Atlas 5000.00 0.00 cash', 'the cash purchase names its supplier');
 END $$;
+
+CREATE FUNCTION test."F6-51 a payment undone and its invoice credited in full: minus the declared tax"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.sale(jsonb_build_array(t.sitem(1000)));
+  e bigint := t.pay(i, '2025-06-20');
+  c uuid;
+  jun uuid;
+  jul uuid;
+BEGIN
+  jun := t.vmonth('2025-06-01');
+  RETURN NEXT is(t.r(jun, 'collected'), '200.00', 'June: the payment');
+  PERFORM t.today('2025-07-20');
+  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(e, '3421')), 'To refund'));
+  c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"invoice_date": "2025-07-20"}'))::uuid;
+  PERFORM t.post_draft(t.draft_of(c));
+  PERFORM t.today('2025-08-10');
+  jul := t.prep('2025-07-01', '2025-07-31');
+  RETURN NEXT is(t.its(jul), 'collected T20 -1000.00/-200.00', 'July: the payment undone');
+  RETURN NEXT is(t.r(jul, 'collected'), '-200.00', 'the sale, cancelled, owes nothing');
+END $$;
+
+CREATE FUNCTION test."F6-52 a credit note of an exempt item is not a payment"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  p uuid := t.buy('Atlas', 'F-52', jsonb_build_array(t.pitem(100), t.pitem(100, 'EXO')));
+  c uuid;
+  jun uuid;
+BEGIN
+  c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', p, '{"supplier_number": "AV-52", "invoice_date": "2025-06-15", "items": [{"line_no": 2}]}'))::uuid;
+  PERFORM t.post_draft(t.draft_of(c));
+  jun := t.prep('2025-06-01', '2025-06-30');
+  RETURN NEXT is(t.its(jun), NULL, 'nothing paid: nothing deducted');
+  PERFORM t.validate(jun);
+  PERFORM t.today('2025-08-10');
+  PERFORM t.pay(p, '2025-07-05');
+  RETURN NEXT is(t.its(t.prep('2025-07-01', '2025-07-31')), 'deductible_goods T20 100.00/20.00', 'paid: the tax in full');
+END $$;
+
+CREATE FUNCTION test."F6-53 cash refused, then the payment undone: nothing deducted either way"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  a uuid := t.buy('Atlas', 'F-53A', jsonb_build_array(t.pitem(5000)));
+  b uuid := t.buy('Atlas', 'F-53B', jsonb_build_array(t.pitem(5000)));
+  ea bigint;
+  eb bigint;
+  jun uuid;
+BEGIN
+  PERFORM t.today('2025-06-25');
+  ea := t.pay(a, '2025-06-20', NULL, 'cash');
+  eb := t.pay(b, '2025-06-21', NULL, 'cash');
+  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(ea, '4411')), 'Wrong invoice'));
+  PERFORM t.today('2025-07-10');
+  jun := t.vmonth('2025-06-01');
+  RETURN NEXT is(t.its(jun), 'deductible_goods T20 5000.00/1000.00 refused 1000.00', 'June: undone in June, A is not there; B above the day limit');
+  PERFORM t.today('2025-07-20');
+  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(eb, '4411')), 'Wrong invoice'));
+  PERFORM t.today('2025-08-10');
+  RETURN NEXT is(t.its(t.prep('2025-07-01', '2025-07-31')), 'deductible_goods T20 -5000.00/-1000.00 refused -1000.00',
+                 'July: B undone gives back the refused tax too, so 0 deducted');
+END $$;
+
+CREATE FUNCTION test."F6-54 debits: an application takes the tax of the advance it is matched to now"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  a20 bigint;
+  a10 bigint;
+  i   uuid;
+  ap  bigint;
+  jun uuid;
+BEGIN
+  PERFORM t.setting('2025-06-01', 'debits');
+  a20 := t.post_draft(t.must('salma', format('SELECT inv.advance_draft(%L, 120, ''T20'', ''transfer'', ''VIR-A20'', NULL, NULL, ''2025-06-05'')', t.party('Souk')))::uuid);
+  a10 := t.post_draft(t.must('salma', format('SELECT inv.advance_draft(%L, 120, ''T10'', ''transfer'', ''VIR-A10'', NULL, NULL, ''2025-06-05'')', t.party('Souk')))::uuid);
+  i := t.sale(jsonb_build_array(t.sitem(1000)));
+  ap := t.post_draft(t.must('salma', format('SELECT inv.advance_apply(%L, %s, 120, ''2025-06-12'')', i, t.line_of(a20, '4421')))::uuid);
+  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(a20, '4421')), 'Wrong advance'));
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 120)', t.line_of(ap, '4421'), t.line_of(a10, '4421')));
+  jun := t.prep('2025-06-01', '2025-06-30');
+  RETURN NEXT is(t.must('salma', format($q$SELECT string_agg(tax_code || ' ' || base || '/' || tax, ', ') FROM tva.v_item WHERE return_id = %L AND tax < 0$q$, jun)),
+                 'T10 -109.09/-10.91', 'the T10 advance applied');
+END $$;
+
+CREATE FUNCTION test."F6-55 a match undone before it is declared makes no item"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  a uuid := t.sale(jsonb_build_array(t.sitem(100)));
+  b uuid := t.sale(jsonb_build_array(t.sitem(100)), '2025-06-12');
+  e bigint := t.pay(a, '2025-06-20');
+  jun uuid;
+BEGIN
+  PERFORM t.today('2025-07-05');
+  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(e, '3421')), 'Wrong invoice'));
+  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 120)', t.party_line(b), t.line_of(e, '3421')));
+  PERFORM t.today('2025-07-10');
+  jun := t.prep('2025-06-01', '2025-06-30');
+  RETURN NEXT is(t.its(jun), 'collected T20 100.00/20.00', 'June: one payment, one tax');
+  PERFORM t.validate(jun);
+  PERFORM t.today('2025-08-10');
+  RETURN NEXT is(t.its(t.prep('2025-07-01', '2025-07-31')), NULL, 'July: nothing to correct');
+END $$;
