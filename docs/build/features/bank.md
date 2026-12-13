@@ -94,3 +94,5 @@ Code · HTTP · message.
 - [F5-22] rule priority 10 wins over priority 100 for the same label.
 - [F5-23] voiding a statement that is not the latest → refused; deactivating an account with an unmatched line → refused.
 - [F5-24] with a start difference of 1 000,00 the reconciliation equation still holds.
+- [F5-25] two accountants match one statement line to two entry lines at the same moment → the second waits, then gets `SYNC-BNK-06`; the line is in one group.
+- [F5-26] with `upto_seal` pinned before a matched cheque was sealed, its statement line counts as unmatched, the cheque is not listed, and the equation holds.

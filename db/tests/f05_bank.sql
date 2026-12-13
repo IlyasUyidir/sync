@@ -534,3 +534,25 @@ BEGIN
   RETURN NEXT is(concat_ws(' ', json_array_length(r -> 'unmatched_ledger'), json_array_length(r -> 'unmatched_statement'), r ->> 'holds'),
                  '0 0 true', '5 750,00 − 1 000,00 = 4 750,00');
 END $$;
+
+CREATE FUNCTION test."F5-26 pinned before a matched cheque: bank line unmatched"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e1  bigint := t.bq('2025-06-02', 5000);
+  pin bigint := (SELECT id FROM core.entry_seal WHERE entry_id = e1);
+  ch  bigint := t.bq('2025-06-03', -800);
+  s   bigint := t.stmt('2025-06-01', '2025-06-30', 0, 4200, jsonb_build_array(t.ln('2025-06-04', 5000), t.ln('2025-06-05', -800, 'CHQ 1')));
+  r   json;
+BEGIN
+  PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s, 1), t.bl(e1)));
+  PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s, 2), t.bl(ch)));
+  r := t.rec('2025-06-30', pin);
+  RETURN NEXT is(concat_ws(' ', r ->> 'ledger_balance', r ->> 'statement_balance'), '5000.00 4200.00', 'the cheque is after the pin');
+  RETURN NEXT is(concat_ws(' ', r -> 'unmatched_statement' -> 0 ->> 'statement_line_id', json_array_length(r -> 'unmatched_statement'),
+                           json_array_length(r -> 'unmatched_ledger')),
+                 t.sl(s, 2) || ' 1 0', 'its bank line is unmatched, the cheque is not listed');
+  RETURN NEXT is(r ->> 'holds', 'true', '5 000,00 − 0 − 800,00 + 0 = 4 200,00');
+  r := t.rec('2025-06-30');
+  RETURN NEXT is(concat_ws(' ', json_array_length(r -> 'unmatched_statement'), json_array_length(r -> 'unmatched_ledger'), r ->> 'holds'),
+                 '0 0 true', 'without a pin both groups are done');
+END $$;
