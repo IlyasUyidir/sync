@@ -1,6 +1,6 @@
 # Audit trail and hash chains
 
-Touches: `core/auth.md`, `core/read-models.md`, `platform/services.md`, `platform/operations.md`
+Touches: `core/auth.md`, `core/read-models.md`, `platform/services.md`, `platform/operations.md`, `core/ledger.md`
 
 SQL: `core_audit`, `core_integrity`
 
@@ -36,7 +36,7 @@ SQL: `core_audit`, `core_integrity`
 - C12.7: `core.entry_canonical` and `core.audit_canonical` are the only canonical builders; the writer and `core.verify_integrity` both use them; their output never depends on session settings.
 - C12.8: `core.audit` takes the audit lock first, so audit ids follow chain order, then writes the hash per C12.2 over `core.audit_canonical(row)`.
 - C12.9: Chain writes are serialised by transaction-level advisory locks (`pg_advisory_xact_lock`).
-- C12.10: Lock order: seal, then audit; no function takes the seal lock while holding the audit lock; a lint test greps the functions for the order. GUARD: validation seals then audits; one fixed order means no deadlock.
+- C12.10: Lock order: seal, then audit; no function takes the seal lock while holding the audit lock; a lint test greps the functions for the order. GUARD: validation seals then audits; one fixed order means no deadlock. A plugin reaction (`m_*`, C16.5) writes no audit row: it runs before `z_seal`.
 - C12.11: Gaps are found by broken `prev_hash` links, never by id order (a rolled-back validation skips an id).
 - C12.12: Chain head = last seal id and its hash; `core.chain_head()` returns `(seal_id, hash)`.
 - C12.13: The chain head is printed on every export stamp (C15) and in every backup manifest (P5).
@@ -44,6 +44,8 @@ SQL: `core_audit`, `core_integrity`
 - C12.15: The auditor runs the check on demand; the sysadmin sees only ok/broken and the time, through `core.v_chain_status`, which reads the last nightly check in `ops.job_run`; it is created by the `ops` migration, like `core.v_security_log` (C2.8). The sysadmin has no grant on `core.chain_head()`.
 - C12.16: The nightly integrity job stores both chain heads in `ops.job_run.detail`; the next run checks each previous head's id still holds the same hash, and fails if not.
 - C12.17: `core.verify_integrity()`: caller `auditor`, `sync_ops`. `core.chain_head()`: caller `auditor` and every export caller.
+- C12.18: A sealed entry takes no new line: trigger `z_sealed` on `core.entry_line`, last of its BEFORE INSERT triggers (`SYNC-ECR-00`).
+- C12.19: `prev_hash` is unique on `core.entry_seal` and on `core.audit_log` (nulls not distinct): a chain never forks, whatever a transaction's isolation level.
 
 ## Tests
 
@@ -65,3 +67,7 @@ SQL: `core_audit`, `core_integrity`
 - [C12-9] the Sysadmin calls `core.chain_head()` → permission denied; the Auditor, Accountant and Finance manager get the head.
 - [C12-10] inside a validating transaction, once `core.draft_approve` has returned and before COMMIT, the entry's seal exists (seal first, then audit).
 - [C12-11] the Sysadmin reads the result and time of the last nightly check in `core.v_chain_status` and no chain head, there or in `ops.v_job_last`.
+- [C12-12] a line inserted into a sealed entry, even by `sync_engine` → `SYNC-ECR-00`.
+- [C12-13] a second audit row or seal with an existing `prev_hash` → refused (unique violation).
+- [C12-14] no `m_*` reaction function on `core.entry` calls `core.audit`.
+- [C12-15] changing any sealed field (entry label, date, piece, meta, maker, validation time; line account, party, label, TVA code, order) → the check names the entry.

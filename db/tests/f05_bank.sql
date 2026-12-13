@@ -473,14 +473,11 @@ BEGIN
   PERFORM t.stmt('2025-05-01', '2025-05-31', 0, -45, jsonb_build_array(t.ln('2025-05-31', -45, 'FRAIS')));
   PERFORM t.stmt('2025-06-01', '2025-06-30', -45, -45, '[]');
   PERFORM t.bq('2025-06-10', -50, 'OD', '7111');
-  RETURN NEXT is(t.blockers('2025-06-15'), '', 'no ledger line on the account up to June (only on others): exempt');
-  PERFORM t.bq('2025-07-01', 100);
-  RETURN NEXT is(t.blockers('2025-06-15'), '', 'a first ledger line after June: still exempt for June');
+  RETURN NEXT is(t.blockers('2025-06-15'), '1 bank line(s) of BMCE (5141) up to 30/06/2025 not matched',
+                 'no ledger line on the account yet, but its statements: May''s line blocks June');
   RETURN NEXT is(t.blockers('2025-07-15'), 'Bank statement of BMCE (5141) missing up to 31/07/2025 | 1 bank line(s) of BMCE (5141) up to 31/07/2025 not matched',
                  'July is checked');
-  PERFORM t.bq('2025-06-30', 100);
-  RETURN NEXT is(t.blockers('2025-06-15'), '1 bank line(s) of BMCE (5141) up to 30/06/2025 not matched', 'a ledger line on June''s last day: May''s line blocks June');
-  RETURN NEXT is(t.blockers('2025-04-15'), '', 'not April');
+  RETURN NEXT is(t.blockers('2025-04-15'), '', 'not April: no ledger line, no statement starting by its end');
   UPDATE bank.account SET active = false;
   RETURN NEXT is(t.blockers('2025-06-15'), '', 'an inactive account: exempt');
 END $$;
@@ -555,4 +552,38 @@ BEGIN
   r := t.rec('2025-06-30');
   RETURN NEXT is(concat_ws(' ', json_array_length(r -> 'unmatched_statement'), json_array_length(r -> 'unmatched_ledger'), r ->> 'holds'),
                  '0 0 true', 'without a pin both groups are done');
+END $$;
+
+CREATE FUNCTION test."F5-27 an entry being reversed joins no group with a bank line"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e  bigint := t.bq('2025-06-02', 5000);
+  e2 bigint := t.bq('2025-06-03', 700);
+  s  bigint := t.stmt('2025-06-01', '2025-06-30', 0, 5700, jsonb_build_array(t.ln('2025-06-03', 5000), t.ln('2025-06-04', 700)));
+  d  uuid := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
+BEGIN
+  RETURN NEXT is((t.m(ARRAY[t.sl(s, 1)], ARRAY[t.bl(e)])).code, 'SYNC-BNK-18', 'reversal requested');
+  RETURN NEXT is((SELECT count(*) FROM json_array_elements((t.must('salma', format('SELECT bank.suggest(%s)', t.sl(s, 1)))::json) -> 'ledger_lines')),
+                 0::bigint, 'not suggested');
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  PERFORM t.must('kenza', t.approve(d));
+  RETURN NEXT is((t.m(ARRAY[t.sl(s, 1)], ARRAY[t.bl(e)])).code, 'SYNC-BNK-18', 'reversed');
+  RETURN NEXT is((t.m(ARRAY[t.sl(s, 2)], ARRAY[t.bl(e2)])).code, NULL, 'another entry matches');
+END $$;
+
+CREATE FUNCTION test."F5-28 a group that appears after a reversal request blocks its validation"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e  bigint := t.bq('2025-06-02', 5000);
+  s  bigint := t.stmt('2025-06-01', '2025-06-30', 0, 5000, jsonb_build_array(t.ln('2025-06-03', 5000)));
+  d  uuid := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
+  g  bigint;
+BEGIN
+  -- what a match slipping past F5.17 would leave
+  INSERT INTO bank.match_group (account_no, created_by) VALUES ('5141', t.uid('salma')) RETURNING id INTO g;
+  INSERT INTO bank.match_member (group_id, statement_line_id) VALUES (g, t.sl(s));
+  INSERT INTO bank.match_member (group_id, entry_line_id) VALUES (g, t.bl(e));
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  RETURN NEXT is((t.run('kenza', t.approve(d))).code, 'SYNC-ECR-15', 'validation blocked');
+  RETURN NEXT is((SELECT count(*) FROM core.entry WHERE reverses_entry_id = e), 0::bigint, 'nothing reversed');
 END $$;

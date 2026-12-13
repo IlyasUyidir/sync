@@ -141,3 +141,16 @@ BEGIN
     format('SELECT x ->> ''account_no'', (x ->> ''debit'')::numeric, (x ->> ''credit'')::numeric FROM jsonb_array_elements(%L::jsonb) x', a -> 'lines'),
     $q$VALUES ('6131', 321.00, 0.00), ('5141', 0.00, 321.00)$q$, 'lines');
 END $$;
+
+CREATE FUNCTION test."C7-12 amounts with more than 2 decimals are refused, not rounded"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid := t.draft('2025-06-10');
+BEGIN
+  RETURN NEXT is((t.run('salma', format('INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit) VALUES (%L, 3, ''6131'', 2.705, 0)', d))).code,
+                 'SYNC-ECR-18', 'a debit of 2.705');
+  RETURN NEXT is((t.run('salma', format('UPDATE core.draft_line SET credit = 1000.001 WHERE draft_id = %L AND line_no = 2', d))).code,
+                 'SYNC-ECR-18', 'a credit of 1000.001');
+  PERFORM t.must('salma', format('INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit) VALUES (%L, 3, ''6131'', 2.7, 0)', d));
+  RETURN NEXT is((SELECT debit::text FROM core.draft_line WHERE draft_id = d AND line_no = 3), '2.70', '2.7 is kept as 2,70');
+END $$;

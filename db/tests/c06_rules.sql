@@ -129,7 +129,9 @@ DECLARE
               t.purchase(jsonb_build_array(t.item(250), t.item(250, 'T20', '6125')),
                          '{"deductible": false, "tax_override": {"T20": 100.01}}')));
 BEGIN
-  RETURN NEXT bag_eq(format('SELECT debit - 250 FROM core.draft_line WHERE draft_id = %L AND debit > 0', d), 'VALUES (50.01), (50.00)', 'shares');
+  -- C6.40: each share rounds to 50,01; the −0,01 left over goes to the first line by order on a tie (6125)
+  RETURN NEXT is((SELECT string_agg(account_no || ' ' || (debit - 250), ' | ' ORDER BY line_no) FROM core.draft_line WHERE draft_id = d AND debit > 0),
+                 '6125 50.00 | 6131 50.01', 'shares, and which line takes the cent');
   RETURN NEXT is((SELECT sum(debit) - sum(credit) FROM core.draft_line WHERE draft_id = d), 0.00, 'balanced');
 END $$;
 
@@ -213,4 +215,22 @@ BEGIN
     t.line('D', '3421', 'ttc', true), t.line('C', '{revenue:71}', 'ht'), t.line('C', '34552', 'tva'))))).code, 'SYNC-RULE-02', 'a sale on 34552');
   RETURN NEXT is((t.run('kenza', t.publish('TPL', jsonb_build_array(
     t.line('D', '{asset:2}', 'ht'), t.line('D', '34551', 'tva'), t.line('C', '4481', 'ttc', true))))).code, NULL, 'an asset purchase on 34551');
+  RETURN NEXT is((t.run('kenza', t.publish('TPL2', jsonb_build_array(
+    t.line('D', '{customer:3421}', 'ttc', true), t.line('C', '{revenue:71}', 'ht'), t.line('C', '34552', 'tva')), 'VTE'))).code, 'SYNC-RULE-02', 'a sale by prefix 3421 on 34552');
+END $$;
+
+CREATE FUNCTION test."C6-23 a 0 % code takes no printed tax"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN NEXT is((t.preview(t.purchase(jsonb_build_array(t.item(100, 'EXO')), '{"tax_override": {"EXO": 0.01}}'))).code, 'SYNC-RULE-05', 'EXO with 0,01 printed');
+  RETURN NEXT is((t.preview(t.purchase(jsonb_build_array(t.item(100, 'EXO')), '{"tax_override": {"EXO": 0}}'))).value, '6131 EXO D 100.00 | 4411 C 100.00', 'EXO with 0 printed');
+END $$;
+
+CREATE FUNCTION test."C6-24 an advance carries its TVA code"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  p jsonb := jsonb_build_object('date', '2025-06-10', 'party_id', t.party('Atlas'), 'piece_ref', 'A-1', 'amount', 1200);
+BEGIN
+  RETURN NEXT is((t.preview(p, 'CUST_ADVANCE')).code, '22023', 'without a code');
+  RETURN NEXT is((t.preview(p || '{"tva_code": "T20"}', 'CUST_ADVANCE')).value, '5141 D 1200.00 | 4421 T20 C 1200.00', 'with T20');
 END $$;

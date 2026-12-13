@@ -29,6 +29,7 @@ SQL: `core_documents`, `core_drafts`
 - C7.21: `core.draft_discard(id, reason)`: caller `accountant` (maker; any accountant when the maker is inactive).
 - C7.22: `core.draft_create_lines(journal, date, label, piece_ref, document_id, lines jsonb, meta jsonb)`: plugin only; returns uuid.
 - C7.23: `core.draft_set_meta(draft_id, value jsonb)`: plugin only; writes only the caller plugin's meta key.
+- C7.24: Draft line amounts with more than 2 decimals are refused (`SYNC-ECR-18`), never rounded (G2.2); accepted amounts are stored with 2 decimals.
 
 ## C17 Documents
 
@@ -58,6 +59,7 @@ Code · HTTP · message.
 - [C7-9] a draft dated after today → submit refused with `SYNC-ECR-08`.
 - [C7-10] a line edit that starts while the maker submits the same draft, and runs after the submit commits → `SYNC-ECR-10`; the draft keeps its submitted lines and version.
 - [C7-11] the audit row of a submit holds the draft with its lines.
+- [C7-12] a draft line of 2.705, or a credit changed to 1000.001 → `SYNC-ECR-18`; 2.7 is stored as 2.70.
 - [C17-1] a file of another type renamed `.pdf` → `SYNC-DOC-01`; a real PNG named `a.pdf` is stored as `image/png`.
 - [C17-2] 5 242 881 bytes → `SYNC-DOC-02`; an empty body → `SYNC-DOC-01`.
 - [C17-3] the same file uploaded twice → the same id, one row.

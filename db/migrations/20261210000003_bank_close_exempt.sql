@@ -20,11 +20,13 @@ BEGIN
   IF v_p.id IS NULL THEN
     RETURN;
   END IF;
-  -- an account with no ledger line dated on or before the period end is exempt
+  -- an account not yet in use by the period end (no ledger line, no statement) is exempt
   FOR v_a IN SELECT a.account_no, a.bank_name FROM bank.account a
               WHERE a.active
-                AND EXISTS (SELECT 1 FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id
-                             WHERE l.account_no = a.account_no AND e.entry_date <= v_p.ends_on)
+                AND (EXISTS (SELECT 1 FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id
+                              WHERE l.account_no = a.account_no AND e.entry_date <= v_p.ends_on)
+                     OR EXISTS (SELECT 1 FROM bank.statement s
+                                 WHERE s.account_no = a.account_no AND s.voided_at IS NULL AND s.date_from <= v_p.ends_on))
               ORDER BY a.account_no LOOP
     IF NOT EXISTS (SELECT 1 FROM bank.statement s WHERE s.account_no = v_a.account_no AND s.voided_at IS NULL AND s.date_to >= v_p.ends_on) THEN
       RETURN NEXT format('Bank statement of %s (%s) missing up to %s', v_a.bank_name, v_a.account_no, core.fmt_date(v_p.ends_on));

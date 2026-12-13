@@ -22,7 +22,7 @@ SQL: `core_rules`, `core_engine`, `core_engine_dates`, `core_template_tva`
 - C6.14: Publishing creates version n+1 and retires version n; only `core.template.active` ever changes on a template row; one active version per code.
 - C6.15: Drafts keep the template version they used and still validate after it is retired.
 - C6.16: At publish the template balances by construction: debit kinds match credit kinds under `ttc = ht + tva`, and `amount` appears on both sides (`SYNC-RULE-04`). A template has at most one line per side and amount kind, and never mixes `amount` lines with `ht`, `tva` or `ttc` lines (`SYNC-RULE-07`).
-- C6.17: At publish every fixed account is postable and every allowed prefix exists. A fixed account that does not exist is refused like one that cannot take entries (`SYNC-ECR-03`). A `tva` line, fixed or by prefix, is under 4455 when the template's `ttc` line is on 3421, else under 3455 (`SYNC-RULE-02`).
+- C6.17: At publish every fixed account is postable and every allowed prefix exists. A fixed account that does not exist is refused like one that cannot take entries (`SYNC-ECR-03`). A `tva` line, fixed or by prefix, is under 4455 when the template's `ttc` line is on 3421 (fixed, or by prefix 3421), else under 3455 (`SYNC-RULE-02`). Its fixed accounts are held (`FOR SHARE`) until the publish commits, so a deactivation waits and then sees the template (C3.12).
 - C6.18: Seeded templates, notation `{x:p}` = account chosen under prefix p, `{journal}` = the journal's account:
 - C6.19: `PUR_EXP` ACH: D {expense:6} ht · D 34552 tva · C 4411 ttc party.
 - C6.20: `PUR_ASSET` ACH: D {asset:2} ht · D 34551 tva · C 4481 ttc party.
@@ -35,7 +35,7 @@ SQL: `core_rules`, `core_engine`, `core_engine_dates`, `core_template_tva`
 - C6.27: `BANK_FEE` BQ: D 6147 ht · D 34552 tva · C {journal} ttc.
 - C6.28: `TVA_PAY` BQ: D 4456 amount · C {journal} amount.
 - C6.29: `TVA_NONDED` OD: D {expense:6} amount · C 34552 amount.
-- C6.30: `CUST_ADVANCE` BQ: D {journal} amount · C 4421 amount party, the 4421 line carrying the TVA code.
+- C6.30: `CUST_ADVANCE` BQ: D {journal} amount · C 4421 amount party, the 4421 line carrying the TVA code, which is required.
 - C6.31: `ADVANCE_APPLY` OD: D 4421 amount party · C 3421 amount party.
 - C6.32: Engine = `core.engine_lines(template, version, params) returns setof draft line`.
 - C6.33: Engine input: template, date, document date (default the date; it picks the rates, C6.7), party, label, piece ref, document, and either `items` (HT, TVA code, chosen accounts) or one `amount`.
@@ -43,7 +43,7 @@ SQL: `core_rules`, `core_engine`, `core_engine_dates`, `core_template_tva`
 - C6.35: Engine step 2: per item, HT ≥ 0,01; rate for (code, date) or `SYNC-RULE-01`; the same for the `tva_code` an `amount` line carries.
 - C6.36: Engine step 3: `ht` lines: one line per (resolved account, TVA code), HT summed over items, carrying the code.
 - C6.37: Engine step 4: `tva` lines: one per code with rate > 0: `round(sum_ht × rate, 2)` once per code, carrying the code.
-- C6.38: Purchases may replace a code's computed tax with the supplier's printed amount if within ±0,01 × number of items of that code; else `SYNC-RULE-05`.
+- C6.38: Purchases may replace a code's computed tax with the supplier's printed amount if within ±0,01 × number of items of that code; else `SYNC-RULE-05`. A 0 % code takes no printed tax other than 0 (`SYNC-RULE-05`).
 - C6.39: Engine step 5, not deductible (supplier without ICE, or `params.deductible = false`, or an item account starting with a prefix of `tva.nondeductible_prefix` in force at the document date, read only while the `tva` plugin is installed; purchase templates only: a template whose `tva` line is under account 3455, as a fixed account or as an allowed prefix): the code's tax goes into its base lines and no `tva` line is made for it.
 - C6.40: Split of non-deductible tax over several base lines: `round(tax × line_ht / code_ht, 2)`, where `tax` is the code's non-deductible tax and `code_ht` the HT of its non-deductible lines; the remaining cent goes to the largest line, the first by line order on a tie.
 - C6.41: Engine step 6: `ttc` = Σ `ht` lines + Σ `tva` lines, never rounded on its own; `amount` = `params.amount`, at least 0,01.
@@ -89,4 +89,6 @@ Code · HTTP · message.
 - [C6-19] two finance managers add the same rate at the same moment → one is added, the other gets `SYNC-REF-02`.
 - [C6-20] two first publishes of one new code at the same moment → versions 1 and 2, one active.
 - [C6-21] publishing a template with a fixed account that does not exist → `SYNC-ECR-03`.
-- [C6-22] a purchase template with its `tva` line on 4455, or a sale template with it on 34552 → `SYNC-RULE-02`; an asset purchase on 34551 publishes.
+- [C6-22] a purchase template with its `tva` line on 4455, or a sale template with it on 34552 → `SYNC-RULE-02`; an asset purchase on 34551 publishes. A sale template with `{customer:3421}` and its `tva` line on 34552 → `SYNC-RULE-02`.
+- [C6-23] a purchase with code `EXO` and a printed tax of 0,01 → `SYNC-RULE-05`; printed 0 → no tax line.
+- [C6-24] `CUST_ADVANCE` without a TVA code → refused; with T20 → its 4421 line carries T20.

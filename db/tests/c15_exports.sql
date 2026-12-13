@@ -81,3 +81,14 @@ BEGIN
     END LOOP;
   END LOOP;
 END $$;
+
+CREATE FUNCTION test."C15-7 an invoice id in capitals is the same invoice"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i text := 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+BEGIN
+  PERFORM t.must('salma', t.export('invoice', jsonb_build_object('invoice_id', i)));
+  PERFORM t.must('salma', t.export('invoice', jsonb_build_object('invoice_id', upper(i))));
+  PERFORM t.must('salma', t.export('invoice', jsonb_build_object('invoice_id', ' ' || i || ' ')));
+  RETURN NEXT is((SELECT string_agg(copy_no::text, ' ' ORDER BY id) FROM core.export_log WHERE kind = 'invoice'), '1 2 3', 'copies 1, 2, 3');
+END $$;

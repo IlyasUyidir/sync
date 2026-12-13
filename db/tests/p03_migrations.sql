@@ -27,7 +27,7 @@ BEGIN
     RETURN NEXT is((t.run('kenza', format('SELECT core.template_publish(%L, %L, %L, %L)', x.code, x.label, x.journal_code, lines))).code, NULL, x.code || ': republished');
     p := jsonb_build_object('date', '2025-06-10', 'party_id', t.party('Medina'), 'piece_ref', 'P-1', 'label', x.code);
     IF lines @> '[{"amount_kind": "amount"}]' THEN
-      p := p || '{"amount": 100, "accounts": {"expense": "6131"}}';
+      p := p || '{"amount": 100, "tva_code": "T20", "accounts": {"expense": "6131"}}';
     ELSE
       p := p || '{"items": [{"ht": 100, "tva_code": "T20", "accounts": {"expense": "6131", "asset": "2340", "revenue": "7111"}}]}';
     END IF;

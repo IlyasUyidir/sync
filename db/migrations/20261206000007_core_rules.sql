@@ -256,7 +256,12 @@ BEGIN
            coalesce((x.l ->> 'with_party')::boolean, false)
       FROM jsonb_array_elements(template_publish.lines) WITH ORDINALITY x(l, n);
 
-    -- C6.17
+    -- C6.17 (the fixed accounts are held until commit: a deactivation waits, then sees this template, C3.12)
+    PERFORM 1 FROM core.account a
+      WHERE a.number IN (SELECT tl.account_no FROM core.template_line tl
+                          WHERE tl.template_code = template_publish.code AND tl.template_version = v_version
+                            AND tl.account_source = 'fixed')
+      FOR SHARE;
     SELECT j.account_no INTO v_jacc FROM core.journal j WHERE j.code = template_publish.journal;
     FOR v_l IN SELECT tl.* FROM core.template_line tl
                 WHERE tl.template_code = template_publish.code AND tl.template_version = v_version

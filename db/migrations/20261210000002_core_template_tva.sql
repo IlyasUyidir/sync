@@ -10,10 +10,12 @@ AS $$
 DECLARE
   v_bad record;
 BEGIN
+  -- a ttc line on 3421, fixed or by prefix, makes it a sale
   SELECT t.account_no, t.allowed_prefix, t.account_source,
          CASE WHEN EXISTS (SELECT 1 FROM new_lines c
                             WHERE c.template_code = t.template_code AND c.template_version = t.template_version
-                              AND c.amount_kind = 'ttc' AND c.account_source = 'fixed' AND left(c.account_no, 4) = '3421')
+                              AND c.amount_kind = 'ttc'
+                              AND left(CASE WHEN c.account_source = 'param' THEN c.allowed_prefix ELSE c.account_no END, 4) = '3421')
               THEN '4455' ELSE '3455' END AS need
     INTO v_bad
     FROM new_lines t
@@ -21,7 +23,8 @@ BEGIN
      AND left(coalesce(CASE WHEN t.account_source = 'param' THEN t.allowed_prefix ELSE t.account_no END, ''), 4)
          <> CASE WHEN EXISTS (SELECT 1 FROM new_lines c
                                WHERE c.template_code = t.template_code AND c.template_version = t.template_version
-                                 AND c.amount_kind = 'ttc' AND c.account_source = 'fixed' AND left(c.account_no, 4) = '3421')
+                                 AND c.amount_kind = 'ttc'
+                                 AND left(CASE WHEN c.account_source = 'param' THEN c.allowed_prefix ELSE c.account_no END, 4) = '3421')
                  THEN '4455' ELSE '3455' END
    LIMIT 1;
   IF v_bad.need IS NOT NULL THEN

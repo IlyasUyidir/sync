@@ -52,8 +52,9 @@ CREATE TABLE core.draft_line (
   party_id    uuid REFERENCES core.party,
   label       text,
   tax_code    text REFERENCES core.tva_code,
-  debit       numeric(14,2) NOT NULL DEFAULT 0,
-  credit      numeric(14,2) NOT NULL DEFAULT 0,
+  -- C7.24 (no type modifier: trigger b_amounts sees 2.705 and refuses it)
+  debit       numeric NOT NULL DEFAULT 0 CHECK (debit < 1e12),
+  credit      numeric NOT NULL DEFAULT 0 CHECK (credit < 1e12),
   CHECK (debit >= 0 AND credit >= 0 AND ((debit = 0) <> (credit = 0))),
   UNIQUE (draft_id, line_no)
 );
@@ -235,6 +236,24 @@ $$;
 CREATE TRIGGER c_check BEFORE INSERT OR UPDATE OF line_no ON core.draft_line
   FOR EACH ROW EXECUTE FUNCTION core.t_draft_line_check();
 
+-- C7.24, G2.2 (at most 2 decimals: refused, never rounded; then stored with 2)
+CREATE FUNCTION core.t_draft_line_amounts() RETURNS trigger
+  LANGUAGE plpgsql
+  SET search_path = core, pg_temp
+AS $$
+BEGIN
+  IF scale(NEW.debit) > 2 OR scale(NEW.credit) > 2 THEN
+    RAISE EXCEPTION USING ERRCODE = 'PT422', MESSAGE = 'Amounts have at most 2 decimals', HINT = 'SYNC-ECR-18';
+  END IF;
+  NEW.debit := round(NEW.debit, 2);
+  NEW.credit := round(NEW.credit, 2);
+  RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER b_amounts BEFORE INSERT OR UPDATE OF debit, credit ON core.draft_line
+  FOR EACH ROW EXECUTE FUNCTION core.t_draft_line_amounts();
+
 -- ---------------------------------------------------------------- draft problems
 
 -- Core problems of one draft, in validation check order (checks 5 to 9), then warnings.
@@ -277,8 +296,9 @@ BEGIN
   END IF;
 
   -- C8.10
-  FOR v_l IN SELECT l.line_no, l.account_no, l.party_id, a.needs_party
+  FOR v_l IN SELECT l.line_no, l.account_no, l.party_id, a.needs_party, p.name AS party_name, p.active AS party_active
                FROM core.draft_line l LEFT JOIN core.account a ON a.number = l.account_no
+               LEFT JOIN core.party p ON p.id = l.party_id
               WHERE l.draft_id = v_d.id ORDER BY l.line_no LOOP
     IF NOT core.is_postable(v_l.account_no) THEN
       ord := 3; severity := 'block'; code := 'SYNC-ECR-03'; state := 'PT422';
@@ -287,6 +307,10 @@ BEGIN
     ELSIF v_l.needs_party AND v_l.party_id IS NULL THEN
       ord := 3; severity := 'block'; code := 'SYNC-ECR-04'; state := 'PT422';
       message := format('Account %s needs a customer or supplier', v_l.account_no);
+      RETURN NEXT;
+    ELSIF v_l.party_id IS NOT NULL AND NOT v_l.party_active THEN
+      ord := 3; severity := 'block'; code := 'SYNC-ECR-17'; state := 'PT422';
+      message := format('%s is inactive; reactivate it first', v_l.party_name);
       RETURN NEXT;
     END IF;
   END LOOP;
@@ -328,7 +352,7 @@ BEGIN
 
   -- C8.13
   IF v_d.reverses_entry_id IS NOT NULL THEN
-    SELECT e.reverses_entry_id, j.kind INTO v_tgt
+    SELECT e.reverses_entry_id, e.journal_code, j.kind INTO v_tgt
       FROM core.entry e JOIN core.journal j ON j.code = e.journal_code
      WHERE e.id = v_d.reverses_entry_id;
     IF EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = v_d.reverses_entry_id) THEN
@@ -338,6 +362,22 @@ BEGIN
     ELSIF v_tgt.reverses_entry_id IS NOT NULL OR v_tgt.kind = 'opening' THEN
       ord := 7; severity := 'block'; code := 'SYNC-ECR-12'; state := 'PT422';
       message := 'Reversals and opening entries can''t be reversed';
+      RETURN NEXT;
+    -- C9.2 (same journal, same lines with the sides swapped)
+    ELSIF v_d.journal_code IS DISTINCT FROM v_tgt.journal_code OR EXISTS (
+            (SELECT l.line_no, l.account_no, l.party_id, l.tax_code, l.credit, l.debit
+               FROM core.entry_line l WHERE l.entry_id = v_d.reverses_entry_id
+             EXCEPT ALL
+             SELECT l.line_no, l.account_no, l.party_id, l.tax_code, l.debit, l.credit
+               FROM core.draft_line l WHERE l.draft_id = v_d.id)
+            UNION ALL
+            (SELECT l.line_no, l.account_no, l.party_id, l.tax_code, l.debit, l.credit
+               FROM core.draft_line l WHERE l.draft_id = v_d.id
+             EXCEPT ALL
+             SELECT l.line_no, l.account_no, l.party_id, l.tax_code, l.credit, l.debit
+               FROM core.entry_line l WHERE l.entry_id = v_d.reverses_entry_id)) THEN
+      ord := 7; severity := 'block'; code := 'SYNC-ECR-16'; state := 'PT422';
+      message := 'A reversal keeps its entry''s journal and lines, sides swapped';
       RETURN NEXT;
     END IF;
   END IF;
@@ -384,7 +424,8 @@ BEGIN
               ORDER BY c.code LOOP
     FOR v_r IN EXECUTE format('SELECT x.severity, x.message FROM %I.%I($1, $2) x', v_c.nspname, v_c.proname)
                USING draft_plugin_checks.id, draft_plugin_checks.mode LOOP
-      source := v_c.code; severity := v_r.severity; message := v_r.message;
+      source := v_c.code; severity := v_r.severity;
+      message := coalesce(v_r.message, CASE WHEN v_r.severity = 'block' THEN 'check ' || v_c.code END);
       RETURN NEXT;
       IF draft_plugin_checks.stop_on_block AND v_r.severity = 'block' THEN
         RETURN;

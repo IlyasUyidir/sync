@@ -27,6 +27,8 @@ CREATE TABLE core.audit_log (
   prev_hash    bytea CHECK (length(prev_hash) = 32),
   hash         bytea NOT NULL CHECK (length(hash) = 32)
 );
+-- C12.19
+CREATE UNIQUE INDEX audit_log_prev_hash_key ON core.audit_log (prev_hash) NULLS NOT DISTINCT;
 
 CREATE INDEX audit_log_at_idx ON core.audit_log (at);
 CREATE INDEX audit_log_user_idx ON core.audit_log (user_id);

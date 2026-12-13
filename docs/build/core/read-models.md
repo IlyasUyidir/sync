@@ -30,7 +30,7 @@ SQL: `core_read_models`, `core_views`
 - C15.5: Stamp: export id, generated at (real time), user name and role, kind, period, `upto_seal` (last seal id now, 0 when no entry is sealed yet) and its hash, chain head.
 - C15.6: The file is built only from data read with the stamp's `upto_seal` (C13.8).
 - C15.7: The audit row stays even if no file is saved.
-- C15.8: `core.export_log.copy_no`: 1 for the first export of an invoice, 2+ after; 2+ prints "Copy".
+- C15.8: `core.export_log.copy_no`: 1 for the first export of an invoice, 2+ after; 2+ prints "Copy". The invoice id is compared trimmed and in lower case.
 - C15.9: Export kinds: `trial_balance`, `general_ledger`, `journal`, `cpc`, `bilan`, `tva_return`, `aged_balance`, `bank_reconciliation`, `invoice`, `ledger_csv`, `inventory_book`, `party_data`, `audit_extract`, `security_log`.
 - C15.10: `core.export_role` is seeded and read-only.
 - C15.11: `core.export_log(kind, params jsonb)`: caller per `core.export_role`; returns the stamp.
@@ -56,3 +56,4 @@ Code · HTTP · message.
 - [C15-4] `trial_balance` with no dates, or only one date, → refused (`SYNC-REP-01`); an `invoice` export without `invoice_id` → refused (`SYNC-EXP-04`).
 - [C15-5] the same invoice exported twice → copy 1, then 2; even when two sessions work on old snapshots, no two rows share a copy number.
 - [C15-6] an export made before any entry is sealed stamps `upto_seal` 0; regenerating it after later validations shows no entries.
+- [C15-7] one invoice exported with its id in lower case, in capitals, then with spaces → copies 1, 2, 3.

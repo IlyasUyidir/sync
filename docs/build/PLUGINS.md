@@ -8,7 +8,7 @@ SQL: `core_plugins`
 - C16.2: Stud 1, read: SELECT on core views and on the core tables listed in its migration, each with one `<role>_select` policy written there, and EXECUTE on `core.today()` and the core read functions its rules call.
 - C16.3: Stud 2, create drafts: EXECUTE `core.draft_from_template`, `core.draft_regenerate`, `core.draft_create_lines`, `core.template_preview`, and `core.draft_discard` to replace a draft it made; drafts are made and discarded as the calling user (`core.me()`).
 - C16.4: Stud 3, attach data: EXECUTE `core.draft_set_meta`, writing only `meta -> <its meta key>`; meta is copied to the entry at validation.
-- C16.5: Stud 4, react: a deferred constraint trigger `AFTER INSERT ON core.entry` named `m_<nn>_<plugin>`, reading `NEW.meta`; its function is `SECURITY DEFINER` owned by the plugin; it runs after all lines exist and may use line ids.
+- C16.5: Stud 4, react: a deferred constraint trigger `AFTER INSERT ON core.entry` named `m_<nn>_<plugin>`, reading `NEW.meta`; its function is `SECURITY DEFINER` owned by the plugin; it runs after all lines exist and may use line ids. It writes no audit row (C12.10).
 - C16.6: Reaction order: `m_10_inv`, `m_20_bank`, `m_30_tva`; `core.plugin.reaction_order` holds the number; a catalog test checks each trigger name against it. GUARD: deferred triggers fire in name order; TVA reads the matches the invoice reaction creates.
 - C16.7: Stud 5, refuse: a `BEFORE INSERT` trigger on `core.entry_line` or `core.entry` raising a `SYNC-…` code.
 - C16.8: Stud 6, check a draft: a row in `core.draft_check (code, plugin, fn)`; `fn(draft_id uuid, mode text) returns table(severity text, message text)`; mode `submit`, `approve` or `reverse`; severity `block` or `warn`.

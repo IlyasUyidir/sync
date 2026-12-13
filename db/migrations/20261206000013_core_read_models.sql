@@ -246,6 +246,8 @@ BEGIN
       IF nullif(p ->> 'invoice_id', '') IS NULL THEN
         RAISE EXCEPTION USING ERRCODE = 'PT422', MESSAGE = 'Name the invoice to export', HINT = 'SYNC-EXP-04';
       END IF;
+      -- one spelling per invoice, so its copies count together
+      p := jsonb_set(p, '{invoice_id}', to_jsonb(lower(btrim(p ->> 'invoice_id'))));
       PERFORM pg_advisory_xact_lock(1, 3);
       SELECT count(*) + 1 INTO v_copy FROM core.export_log x
        WHERE x.kind = 'invoice' AND x.params ->> 'invoice_id' = p ->> 'invoice_id';

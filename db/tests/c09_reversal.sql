@@ -70,3 +70,29 @@ BEGIN
   r := t.reversed(e);
   RETURN NEXT is((SELECT (entry_date, reverses_entry_id)::text FROM core.entry WHERE id = r), format('(2025-06-29,%s)', e), 'posted today');
 END $$;
+
+CREATE FUNCTION test."C9-10 a reversal whose lines or journal were changed is refused"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e  bigint := t.posted('2025-06-10');
+  d  uuid := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
+  r  t.result;
+BEGIN
+  PERFORM t.must('salma', format('UPDATE core.draft_line SET debit = CASE WHEN debit > 0 THEN 100 ELSE 0 END, credit = CASE WHEN credit > 0 THEN 100 ELSE 0 END WHERE draft_id = %L', d));
+  r := t.run('salma', format('SELECT core.draft_submit(%L)', d));
+  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-ECR-16 A reversal keeps its entry''s journal and lines, sides swapped', 'amounts changed: submit');
+  PERFORM t.must('salma', format('UPDATE core.draft_line SET debit = CASE WHEN debit > 0 THEN 1000 ELSE 0 END, credit = CASE WHEN credit > 0 THEN 1000 ELSE 0 END WHERE draft_id = %L', d));
+  PERFORM t.must('salma', format('UPDATE core.draft_entry SET journal_code = ''BQ'' WHERE id = %L', d));
+  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', d))).code, 'SYNC-ECR-16', 'journal changed: submit');
+  PERFORM t.must('salma', format('UPDATE core.draft_entry SET journal_code = ''OD'', label = ''Wrong rent'' WHERE id = %L', d));
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  RETURN NEXT is((t.run('kenza', t.approve(d))).code, NULL, 'mirrored again, a new label: validates');
+  -- changed after submit, as only a superuser can (every trigger off)
+  e := t.posted('2025-06-11');
+  d := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  SET LOCAL session_replication_role = replica;
+  UPDATE core.draft_line SET account_no = '6125' WHERE draft_id = d AND account_no = '6131';
+  SET LOCAL session_replication_role = origin;
+  RETURN NEXT is((t.run('kenza', t.approve(d))).code, 'SYNC-ECR-16', 'validation checks it again');
+END $$;

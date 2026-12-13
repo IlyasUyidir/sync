@@ -301,7 +301,7 @@ BEGIN
     'SYNC-TVA-01', 'the wall refuses a line dated in May');
   RETURN NEXT is((t.run('postgres', format(
     'INSERT INTO core.entry_line (entry_id, line_no, account_no, debit, credit) VALUES (%s, 9, ''4456'', 0, 1)', e))).code,
-    NULL, 'not on 4456');
+    'SYNC-ECR-00', 'not on 4456: only the seal refuses it');
 END $$;
 
 CREATE FUNCTION test."F6-8 an item in a validated return is never offered again"() RETURNS SETOF text

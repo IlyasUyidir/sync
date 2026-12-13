@@ -724,3 +724,57 @@ BEGIN
   RETURN NEXT is((t.run('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"items": [{"line_no": 1}]}'))).code, NULL,
                  'the credit note keeps T10');
 END $$;
+
+-- A payment of `amount` to a supplier, posted by hand in BQ; returns its 4411 line.
+CREATE FUNCTION t.paid_by_hand(supplier text, amount numeric) RETURNS bigint
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  d uuid := t.must('salma', 'INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES (''BQ'', ''2025-06-12'', ''Paid'', ''VIR-9'') RETURNING id');
+  e bigint;
+BEGIN
+  PERFORM t.must('salma', format(
+    'INSERT INTO core.draft_line (draft_id, line_no, account_no, party_id, debit, credit) VALUES (%1$L, 1, ''4411'', %2$L, %3$s, 0), (%1$L, 2, ''5141'', NULL, 0, %3$s)',
+    d, t.party(supplier), amount));
+  e := t.post_draft(d);
+  RETURN t.line_of(e, '4411');
+END
+$$;
+
+CREATE FUNCTION test."F4-43 an entry being reversed takes no new match"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e  bigint := t.purchased();
+  pl bigint := t.paid_by_hand('Atlas', 50);
+  d  uuid := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
+BEGIN
+  RETURN NEXT is((t.run('salma', format('SELECT inv.allocate(%s, %s, 50)', pl, t.line_of(e, '4411')))).code, 'SYNC-INV-20', 'reversal requested');
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  RETURN NEXT is((t.run('kenza', t.approve(d))).code, NULL, 'the reversal posts');
+END $$;
+
+CREATE FUNCTION test."F4-44 a match that appears after a reversal request blocks its validation"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e  bigint := t.purchased();
+  pl bigint := t.paid_by_hand('Atlas', 50);
+  d  uuid := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
+BEGIN
+  -- what a payment validated at the same moment as the request would leave
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO inv.allocation (kind, debit_line_id, credit_line_id, amount, source, on_date) VALUES ('match', pl, t.line_of(e, '4411'), 50, 'manual', '2025-06-12');
+  SET LOCAL session_replication_role = origin;
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  RETURN NEXT is((t.run('kenza', t.approve(d))).code, 'SYNC-INV-10', 'validation refused');
+  RETURN NEXT is((SELECT count(*) FROM core.entry WHERE reverses_entry_id = e), 0::bigint, 'nothing reversed');
+END $$;
+
+CREATE FUNCTION test."F4-45 sale numbers keep every digit after 9999"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.sale('Souk', jsonb_build_array(t.sitem(100)));
+BEGIN
+  INSERT INTO inv.number_counter (fiscal_year_id, series, last_number) SELECT id, 'FAC', 9999 FROM core.fiscal_year;
+  PERFORM t.post(i);
+  RETURN NEXT is((SELECT ref FROM inv.invoice_number WHERE invoice_id = i), 'FAC-2025-10000', 'FAC-2025-10000');
+END $$;

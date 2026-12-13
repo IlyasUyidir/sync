@@ -24,7 +24,7 @@ SQL: `inv`
 - F4.16: An invoice and its items cannot change once its draft is submitted (`SYNC-INV-01`); editable again only after reject or withdraw; never once posted.
 - F4.17: A sale validates only if `core.company_ready_for_sales()` returns nothing (`SYNC-INV-06`) and a professional customer has an ICE (`SYNC-INV-07`).
 - F4.18: An individual customer needs no ICE; none is printed.
-- F4.19: Sale numbering: `FAC-2025-0006`; sale credit notes (`sale_credit`) `AV-2025-0001`; per series and fiscal year of the posting date (the year shown is that fiscal year's label), gapless, given at validation from `inv.number_counter`. Purchases and purchase credit notes get no number of ours: the supplier number is their reference.
+- F4.19: Sale numbering: `FAC-2025-0006`; sale credit notes (`sale_credit`) `AV-2025-0001`; per series and fiscal year of the posting date (the year shown is that fiscal year's label), gapless, given at validation from `inv.number_counter`. Purchases and purchase credit notes get no number of ours: the supplier number is their reference. From 10000 on the number stays whole (`FAC-2025-10000`).
 - F4.20: A sale or credit note dated before the last numbered one of its series → warning `inv_date_order` at submit, never a refusal.
 - F4.21: At numbering, seller and customer details are snapshotted in `inv.invoice_snapshot`: seller = the company's `name`, `legal_form`, `address`, `city`, `ice`, `if_number`, `rc_number`, `tp_number`, `cnss_number`, `capital`, `phone`, `email`; customer = the party's `name`, `is_professional`, `ice`, `if_number`, `rc_number`, `address`, `city`. Reprints use the snapshot.
 - F4.22: A credit note references one posted invoice of the same party that is not `cancelled`: a `sale_credit` a `sale`, a `purchase_credit` a `purchase`, never a credit note (`SYNC-INV-15`). Each item names a line of the credited invoice and copies its description, TVA code, account and discount; its quantity and unit price are at most that line's (`SYNC-INV-17`). Total credited never exceeds the invoice TTC (`SYNC-INV-03`, with the remaining amount): when made and at submit, counting credit notes posted or submitted; at validation, counting those posted, under an advisory lock on the credited invoice.
@@ -40,7 +40,7 @@ SQL: `inv`
 - F4.32: Partial matching is allowed; never beyond a line's remaining amount (`SYNC-INV-09`), checked under an advisory lock on the party.
 - F4.33: Unmatching adds an `unmatch` row pointing at the match, with a reason; nothing is edited.
 - F4.34: Matching writes no ledger line and never changes a balance.
-- F4.35: Not matchable: lines in journal `AN`, lines of reversed entries, lines of reversals (`SYNC-INV-20`).
+- F4.35: Not matchable: lines in journal `AN`, lines of reversed entries or of entries with a live reversal draft, lines of reversals (`SYNC-INV-20`).
 - F4.36: An allocation's date (`on_date`): a match's = the later `entry_date` of its two lines; an unmatch's = `core.today()` when written; set by the BEFORE INSERT trigger.
 - F4.37: Advance: "Record advance" (`inv.advance_draft`) posts `CUST_ADVANCE` (bank → 4421, full amount, with its TVA code), with payment evidence as F4.26–F4.28.
 - F4.38: When the invoice exists, "Apply advance" (`inv.advance_apply`) posts `ADVANCE_APPLY` (4421 → 3421, same party); at validation its 4421 line is matched to the advance's line and its 3421 line to the invoice, as F4.49 does for a payment.
@@ -60,7 +60,7 @@ SQL: `inv`
 - F4.52: Draft check `inv_consistency` (block, modes `submit` and `approve`): invoice draft lines, journal and date equal what F4.11 gives for its items; credit note as F4.22; sale needs `core.company_ready_for_sales()` and a professional customer's ICE; supplier number free.
 - F4.53: Draft check `inv_payment_evidence` (block): a payment draft with `meta.inv.payment` follows F4.27 and F4.28.
 - F4.54: Draft check `inv_cash_limit` (warn): F4.39.
-- F4.55: Draft check `inv_reverse` (block, mode `reverse`): target entry belongs to a `sale` or `sale_credit` (`SYNC-INV-04`), or a line of it is in an active match (`SYNC-INV-10`).
+- F4.55: Draft check `inv_reverse` (block, mode `reverse`, and mode `approve` for a reversal draft): target entry belongs to a `sale` or `sale_credit` (`SYNC-INV-04`), or a line of it is in an active match (`SYNC-INV-10`).
 - F4.56: `inv.v_allocation_active`: match rows with no unmatch row.
 - F4.57: `inv.v_invoice`: invoice with number, HT, TVA, TTC (from draft or entry lines), open amount, status, `days_late`.
 - F4.58: `inv.v_open_item`: lines on collective accounts across all years, excluding journal `AN`, reversed entries and reversals; with matched amount, open amount, due date (the invoice's, else entry date + party terms).
@@ -144,3 +144,6 @@ Code · HTTP · message.
 - [F4-40] a purchase credit note keeps its own supplier number and gets no `AV` number.
 - [F4-41] party history: an invoice dated 10/01 paid 200,00 on 10/02 and 800,00 on 10/05 → 120 days to pay.
 - [F4-42] a deactivated TVA code → refused on a new invoice (`SYNC-INV-17`); a credit note of an invoice made before keeps it.
+- [F4-43] a purchase with a reversal requested → a new match on it is refused (`SYNC-INV-20`); the reversal then posts.
+- [F4-44] a match that appeared after a reversal was requested → the reversal's validation is refused (`SYNC-INV-10`).
+- [F4-45] the sale counter at 9999 → the next sale is `FAC-2025-10000`.

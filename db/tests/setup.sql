@@ -461,11 +461,10 @@ SELECT x.name || '@sync.test', initcap(x.name), x.role::core.app_role, '!', fals
 
 -- Accounts, journals, TVA codes and rates, templates, plugins and the export matrix come from the seed migrations.
 
-INSERT INTO core.company (id, name) VALUES (1, 'Test SARL') ON CONFLICT DO NOTHING;
-UPDATE core.company SET mode = 'demo', demo_today = '2025-06-29';
+-- The row comes from the seed migration (C5.1).
+UPDATE core.company SET name = 'Test SARL', mode = 'demo', demo_today = '2025-06-29';
 
 SELECT t.must('kenza', $$SELECT core.fiscal_year_open('2025', '2025-01-01', '2025-12-31')$$);
 
 INSERT INTO core.party (kind, name, is_professional, ice)
 VALUES ('supplier', 'Atlas', true, '000000000000097'), ('supplier', 'Hassan', false, NULL);
-

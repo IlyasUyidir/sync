@@ -19,7 +19,8 @@ CREATE TABLE core.entry (
   fiscal_year_id     int NOT NULL REFERENCES core.fiscal_year,
   journal_code       text NOT NULL REFERENCES core.journal,
   number             int NOT NULL CHECK (number >= 1),
-  ref                text GENERATED ALWAYS AS (journal_code || '-' || lpad(number::text, 4, '0')) STORED,
+  -- C8.22 (lpad cuts a longer number: 10000 stays whole)
+  ref                text GENERATED ALWAYS AS (journal_code || '-' || CASE WHEN number < 10000 THEN lpad(number::text, 4, '0') ELSE number::text END) STORED,
   entry_date         date NOT NULL,
   label              text NOT NULL,
   piece_ref          text NOT NULL,
@@ -62,6 +63,8 @@ CREATE TABLE core.entry_seal (
   hash       bytea NOT NULL CHECK (length(hash) = 32),
   sealed_at  timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- C12.19
+CREATE UNIQUE INDEX entry_seal_prev_hash_key ON core.entry_seal (prev_hash) NULLS NOT DISTINCT;
 
 -- C13.14
 CREATE INDEX entry_line_account_idx ON core.entry_line (account_no);
@@ -193,6 +196,21 @@ END
 $$;
 
 CREATE TRIGGER c_insert BEFORE INSERT ON core.entry_line FOR EACH ROW EXECUTE FUNCTION core.t_entry_line_insert();
+
+-- C12.18 (a sealed entry takes no new line; last by name, after the plugin walls)
+CREATE FUNCTION core.t_entry_line_sealed() RETURNS trigger
+  LANGUAGE plpgsql
+  SET search_path = core, pg_temp
+AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM core.entry_seal s WHERE s.entry_id = NEW.entry_id) THEN
+    RAISE EXCEPTION USING ERRCODE = 'PT403', MESSAGE = 'Validated records can''t change; use a reversal', HINT = 'SYNC-ECR-00';
+  END IF;
+  RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER z_sealed BEFORE INSERT ON core.entry_line FOR EACH ROW EXECUTE FUNCTION core.t_entry_line_sealed();
 
 -- C8.30, C5.11
 CREATE FUNCTION core.t_entry_balance() RETURNS trigger

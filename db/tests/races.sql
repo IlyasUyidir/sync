@@ -363,3 +363,21 @@ BEGIN
   RETURN NEXT is(b.code, '23505', 'the one on an old snapshot fails');
   RETURN NEXT results_eq($q$SELECT copy_no FROM core.export_log WHERE params ->> 'invoice_id' = '77' ORDER BY 1$q$, 'VALUES (1), (2), (3)', 'no number twice');
 END $$;
+
+CREATE FUNCTION test."C3-11 a publish and a deactivation of its account take turns"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  r record;
+BEGIN
+  PERFORM t.connect('s');
+  PERFORM t.on('s', 'salma', $q$INSERT INTO core.account (number, label) VALUES ('61253', 'a'), ('61254', 'b')$q$);
+  PERFORM t.disconnect('s');
+  r := t.race('kenza', t.publish('TPA', jsonb_build_array(t.line('D', '61253', 'amount'), t.line('C', '5141', 'amount')), 'OD'),
+              'youssef', $q$UPDATE core.account SET active = false WHERE number = '61253'$q$);
+  RETURN NEXT ok(r.blocked, 'the deactivation waits for the publish');
+  RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-REF-04)', 'then is refused');
+  r := t.race('youssef', $q$UPDATE core.account SET active = false WHERE number = '61254'$q$,
+              'kenza', t.publish('TPB', jsonb_build_array(t.line('D', '61254', 'amount'), t.line('C', '5141', 'amount')), 'OD'));
+  RETURN NEXT ok(r.blocked, 'the publish waits for the deactivation');
+  RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-ECR-03)', 'then is refused');
+END $$;

@@ -197,7 +197,7 @@ AS $$
 BEGIN
   RAISE EXCEPTION USING
     ERRCODE = CASE WHEN code IN ('SYNC-BNK-03', 'SYNC-BNK-04', 'SYNC-BNK-06', 'SYNC-BNK-07', 'SYNC-BNK-12', 'SYNC-BNK-15',
-                                 'SYNC-BNK-16', 'SYNC-REF-02', 'SYNC-ECR-10') THEN 'PT409'
+                                 'SYNC-BNK-16', 'SYNC-BNK-18', 'SYNC-REF-02', 'SYNC-ECR-10') THEN 'PT409'
                    WHEN code = 'SYNC-PERM-01' THEN 'PT403' ELSE 'PT422' END,
     MESSAGE = message, HINT = code;
 END
@@ -258,6 +258,14 @@ CREATE FUNCTION bank.entry_line_ok(account_no text, line_id bigint) RETURNS bool
   RETURN EXISTS (SELECT 1 FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id JOIN core.journal j ON j.code = e.journal_code
                   WHERE l.id = entry_line_ok.line_id AND l.account_no = entry_line_ok.account_no AND j.kind <> 'opening'
                     AND e.entry_date >= (bank.first_statement(entry_line_ok.account_no)).date_from);
+
+-- F5.17 (an entry reversed, or with a reversal draft under way)
+CREATE FUNCTION bank.being_reversed(entry_id bigint) RETURNS boolean
+  LANGUAGE sql STABLE
+  SET search_path = bank, pg_temp
+  RETURN EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = being_reversed.entry_id)
+      OR EXISTS (SELECT 1 FROM core.draft_entry d WHERE d.reverses_entry_id = being_reversed.entry_id
+                    AND d.status IN ('draft', 'submitted', 'rejected'));
 
 -- The ledger balance of the account at the end of day d (C13.12, within d's fiscal year, its opening entries included).
 CREATE FUNCTION bank.ledger_at(account_no text, d date, upto_seal bigint) RETURNS numeric
@@ -330,6 +338,9 @@ BEGIN
   FOREACH v_id IN ARRAY v_e LOOP
     IF NOT bank.entry_line_ok(make_group.account_no, v_id) THEN
       PERFORM bank.raise('SYNC-BNK-13', format('Entry line %s is not a validated line of this bank account from its first statement on', v_id));
+    END IF;
+    IF cardinality(v_s) > 0 AND bank.being_reversed((SELECT l.entry_id FROM core.entry_line l WHERE l.id = v_id)) THEN
+      PERFORM bank.raise('SYNC-BNK-18', format('Entry line %s is reversed or being reversed', v_id));
     END IF;
   END LOOP;
   -- F5.16
@@ -775,7 +786,8 @@ BEGIN
                                                ORDER BY abs(e.entry_date - v_l.op_date), e.entry_date, l.id), '[]')
                        FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id
                       WHERE l.account_no = v_acc AND l.debit - l.credit = v_l.amount AND abs(e.entry_date - v_l.op_date) <= 5
-                        AND bank.entry_line_ok(v_acc, l.id) AND bank.group_of_entry_line(l.id) IS NULL),
+                        AND bank.entry_line_ok(v_acc, l.id) AND bank.group_of_entry_line(l.id) IS NULL
+                        AND NOT bank.being_reversed(e.id)),
     'rule', CASE WHEN v_r.id IS NOT NULL THEN to_jsonb(v_r) END);
 END
 $$;
@@ -882,8 +894,8 @@ BEGIN
   IF v_ids IS NULL THEN
     PERFORM bank.raise('SYNC-BNK-05', format('Group doesn''t balance (difference %s)', core.fmt_amount(v_l.amount)));
   END IF;
-  v_g := bank.make_group(v_s.account_no, ARRAY[v_l.id], v_ids, NULL, (SELECT x.user_id FROM core.me() x));
-  PERFORM core.audit('plugin', 'bank_match', 'bank_match_group', v_g::text, NULL, bank.group_json(v_g), NULL);
+  -- C12.10, F5.24 (no audit row in a reaction)
+  PERFORM bank.make_group(v_s.account_no, ARRAY[v_l.id], v_ids, NULL, (SELECT x.user_id FROM core.me() x));
   RETURN NULL;
 END
 $$;
@@ -898,7 +910,8 @@ DECLARE
   v_g bigint;
 BEGIN
   PERFORM core.me();
-  IF check_reverse.mode <> 'reverse' THEN
+  -- F5.28 (in mode approve, again for a reversal draft: a match may have come after the request)
+  IF check_reverse.mode NOT IN ('reverse', 'approve') THEN
     RETURN;
   END IF;
   SELECT bank.group_of_entry_line(l.id) INTO v_g

@@ -96,3 +96,11 @@ BEGIN
   UPDATE core.fiscal_year SET status = 'closed', closed_at = now();
   RETURN NEXT is((t.run('kenza', t.open_year('2026', '2026-01-01', '2026-12-31'))).code, 'SYNC-REF-02', 'even when the first is closed');
 END $$;
+
+CREATE FUNCTION test."C5-9 the migrations create the company row"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN NEXT is((SELECT after ->> 'company' FROM core.audit_log WHERE action = 'seed' AND object_id = 'ref_rules'), '1', 'seeded with the reference data');
+  RETURN NEXT is((SELECT count(*) FROM core.company), 1::bigint, 'one row');
+  RETURN NEXT is((t.run('kenza', $q$SELECT core.company_update('{"name": "Atlas SARL"}')$q$)).code, NULL, 'the Finance manager names it');
+END $$;

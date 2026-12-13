@@ -172,3 +172,66 @@ BEGIN
   RETURN NEXT is(t.must('ilyas', $q$SELECT string_agg(job || ' ' || status || ' ' || detail::text, ', ' ORDER BY job) FROM ops.v_job_last$q$),
                  'backup ok {"rows": 12}, integrity running {}', 'no head in the job list');
 END $$;
+
+CREATE FUNCTION test."C12-12 a sealed entry takes no new line"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e bigint := t.posted('2025-06-10');
+BEGIN
+  RETURN NEXT is((t.run('sync_engine', format('INSERT INTO core.entry_line (entry_id, line_no, account_no, debit) VALUES (%s, 3, ''6131'', 50)', e))).code,
+                 'SYNC-ECR-00', 'refused');
+  RETURN NEXT is((SELECT count(*) FROM core.entry_line WHERE entry_id = e), 2::bigint, 'still two lines');
+END $$;
+
+CREATE FUNCTION test."C12-13 two links to one previous hash are refused"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e1 bigint := t.posted('2025-06-10');
+  e2 bigint := t.posted('2025-06-11');
+BEGIN
+  RETURN NEXT is((t.run('postgres', format(
+    'INSERT INTO core.audit_log (at, category, action, object_type, object_id, prev_hash, hash) SELECT now(), ''ledger'', ''x'', ''x'', ''x'', prev_hash, hash FROM core.audit_log ORDER BY id DESC LIMIT 1'))).code,
+    '23505', 'audit chain');
+  RETURN NEXT is((t.run('postgres', format(
+    'INSERT INTO core.entry_seal (entry_id, prev_hash, hash) SELECT %s, prev_hash, hash FROM core.entry_seal WHERE entry_id = %s', e1, e2))).code,
+    '23505', 'ledger chain');
+END $$;
+
+CREATE FUNCTION test."C12-14 plugin reactions write no audit row"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN NEXT is((SELECT string_agg(g.tgname::text, ', ') FROM pg_trigger g JOIN pg_proc p ON p.oid = g.tgfoid
+                   WHERE g.tgrelid = 'core.entry'::regclass AND g.tgname LIKE 'm\_%' AND p.prosrc ~* 'core\.audit\s*\('),
+                 NULL, 'no m_ trigger calls core.audit');
+  RETURN NEXT ok((SELECT count(*) FROM pg_trigger WHERE tgrelid = 'core.entry'::regclass AND tgname LIKE 'm\_%') >= 3, 'the three reactions are there');
+END $$;
+
+CREATE FUNCTION test."C12-15 every field of an entry and its lines is sealed"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e    bigint := t.purchased();
+  chg  text;
+  got  text;
+BEGIN
+  FOREACH chg IN ARRAY ARRAY[
+    'UPDATE core.entry SET label = label || ''x'' WHERE id = %s',
+    'UPDATE core.entry SET entry_date = entry_date - 1 WHERE id = %s',
+    'UPDATE core.entry SET piece_ref = ''F-2'' WHERE id = %s',
+    'UPDATE core.entry SET meta = ''{"x": 1}'' WHERE id = %s',
+    'UPDATE core.entry SET created_by = (SELECT id FROM core.app_user WHERE email = ''youssef@sync.test'') WHERE id = %s',
+    'UPDATE core.entry SET validated_at = validated_at + interval ''1 second'' WHERE id = %s',
+    'UPDATE core.entry_line SET account_no = ''6125'' WHERE entry_id = %s AND account_no = ''6131''',
+    'UPDATE core.entry_line SET party_id = (SELECT id FROM core.party WHERE name = ''Hassan'') WHERE entry_id = %s AND party_id IS NOT NULL',
+    'UPDATE core.entry_line SET label = ''x'' WHERE entry_id = %s AND line_no = 1',
+    'UPDATE core.entry_line SET tax_code = ''T10'' WHERE entry_id = %s AND tax_code IS NOT NULL',
+    'UPDATE core.entry_line SET line_no = 9 - line_no WHERE entry_id = %s AND line_no IN (1, 2)'] LOOP
+    BEGIN
+      PERFORM t.tamper(format(chg, e));
+      got := t.integrity();
+      RAISE EXCEPTION 'undo';
+    EXCEPTION WHEN raise_exception THEN
+    END;
+    RETURN NEXT is(got, format('ledger %s, audit ok', e), substr(chg, 8, 60));
+  END LOOP;
+  RETURN NEXT is(t.integrity(), 'ledger ok, audit ok', 'restored');
+END $$;

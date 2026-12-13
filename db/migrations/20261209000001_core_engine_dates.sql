@@ -147,8 +147,8 @@ BEGIN
         RAISE EXCEPTION USING ERRCODE = 'invalid_parameter_value',
           MESSAGE = format('Printed TVA for %s must be an amount with at most 2 decimals', v_c.code);
       END IF;
-      -- C6.38
-      IF abs(v_ov - v_tax) > 0.01 * v_c.n THEN
+      -- C6.38 (a 0 % code takes no printed tax)
+      IF abs(v_ov - v_tax) > 0.01 * v_c.n OR (v_c.rate = 0 AND v_ov <> 0) THEN
         RAISE EXCEPTION USING ERRCODE = 'PT422',
           MESSAGE = format('Printed TVA %s differs from computed %s by more than %s',
                            core.fmt_amount(v_ov), core.fmt_amount(v_tax), core.fmt_amount(0.01 * v_c.n)),
@@ -172,6 +172,13 @@ BEGIN
         MESSAGE = 'amount must be at least 0,01, with at most 2 decimals';
     END IF;
     v_amt_code := p ->> 'tva_code';
+    -- C6.30 (an advance carries its TVA code)
+    IF v_amt_code IS NULL AND EXISTS (SELECT 1 FROM core.template_line l
+                                       WHERE l.template_code = v_t.code AND l.template_version = v_t.version
+                                         AND l.amount_kind = 'amount' AND l.side = 'C' AND l.account_source = 'fixed'
+                                         AND left(l.account_no, 4) = '4421') THEN
+      RAISE EXCEPTION USING ERRCODE = 'invalid_parameter_value', MESSAGE = 'An advance needs its TVA code';
+    END IF;
     IF v_amt_code IS NOT NULL AND core.tva_rate_on(v_amt_code, v_date) IS NULL THEN
       RAISE EXCEPTION USING ERRCODE = 'PT422',
         MESSAGE = format('No TVA rate %s on date %s', v_amt_code, core.fmt_date(v_date)), HINT = 'SYNC-RULE-01';

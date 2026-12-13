@@ -12,7 +12,8 @@ BEGIN
   INSERT INTO core.entry_line (entry_id, line_no, account_no, debit, credit)
   SELECT e.id, v.n, v.a, v.d, v.c FROM core.entry e,
          (VALUES (1, '6131', 100, 0), (2, '6125', 50, 0), (3, '34552', 30, 0), (4, '5141', 0, 180)) v(n, a, d, c);
-  INSERT INTO core.entry_seal (entry_id, hash) SELECT id, sha256('x') FROM core.entry ORDER BY id;
+  -- one successor per seal (C12.19)
+  INSERT INTO core.entry_seal (entry_id, prev_hash, hash) SELECT id, sha256(convert_to(id::text, 'UTF8')), sha256('x') FROM core.entry ORDER BY id;
   SET LOCAL session_replication_role = origin;
   ANALYZE core.entry, core.entry_line, core.entry_seal;
   RETURN NEXT is((SELECT count(*) FROM core.entry_line), 50000::bigint, '50 000 lines');

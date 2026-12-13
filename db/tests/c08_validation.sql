@@ -157,3 +157,53 @@ BEGIN
   RETURN NEXT results_eq(format('SELECT account_no, debit, credit FROM core.entry_line WHERE entry_id = %s ORDER BY line_no', e),
                          $q$VALUES ('5141', 0.00, 700.00), ('1181', 700.00, 0.00)$q$, 'balances and result carried over');
 END $$;
+
+CREATE FUNCTION test."C8-12 a plugin block with no message still blocks"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid := t.submitted('2025-06-10');
+  r t.result;
+BEGIN
+  CREATE FUNCTION t.mute(draft_id uuid, mode text) RETURNS TABLE (severity text, message text)
+    LANGUAGE sql BEGIN ATOMIC SELECT 'block'::text, NULL::text; END;
+  GRANT USAGE ON SCHEMA t TO sync_engine;
+  INSERT INTO core.plugin (code, db_role, meta_key) VALUES ('stub', 'stub', 'stub');
+  INSERT INTO core.draft_check (code, plugin, fn) VALUES ('stub', 'stub', 't.mute(uuid, text)');
+  r := t.run('kenza', t.approve(d));
+  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-ECR-15 Blocked by: check stub', 'refused, naming the check');
+  RETURN NEXT is((SELECT count(*) FROM core.entry WHERE draft_id = d), 0::bigint, 'nothing posted');
+END $$;
+
+CREATE FUNCTION test."C8-13 a line on an inactive party is refused"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid := t.must('salma', format('SELECT core.draft_from_template(''PUR_EXP'', %L)', t.purchase(jsonb_build_array(t.item(100)))))::uuid;
+  r t.result;
+BEGIN
+  PERFORM t.must('salma', $q$UPDATE core.party SET active = false WHERE name = 'Atlas'$q$);
+  r := t.run('salma', format('SELECT core.draft_submit(%L)', d));
+  RETURN NEXT is(r.code, 'SYNC-ECR-17', 'submit refused');
+  RETURN NEXT ok(r.message LIKE '%Atlas is inactive; reactivate it first%', 'naming the party');
+END $$;
+
+CREATE FUNCTION test."C8-14 entry refs keep every digit"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  -- as only a superuser can: every trigger off
+  SET LOCAL session_replication_role = replica;
+  EXECUTE $q$INSERT INTO core.entry (fiscal_year_id, journal_code, number, entry_date, label, piece_ref, draft_id, created_by, validated_by, validated_at)
+                      SELECT y.id, 'OD', n, '2025-06-10', 'x', 'x', gen_random_uuid(), t.uid('salma'), t.uid('kenza'), now()
+                        FROM core.fiscal_year y, (VALUES (42), (1000), (10000), (123456)) v(n)$q$;
+  SET LOCAL session_replication_role = origin;
+  RETURN NEXT is((SELECT string_agg(ref, ' ' ORDER BY number) FROM core.entry), 'OD-0042 OD-1000 OD-10000 OD-123456', 'refs');
+END $$;
+
+CREATE FUNCTION test."C8-15 a promoted maker cannot reject their own draft"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid := t.submitted('2025-06-10');
+BEGIN
+  PERFORM t.must('ilyas', format('SELECT core.user_set_role(%L, ''finance_manager'', ''Promoted'')', t.uid('salma')));
+  RETURN NEXT is((t.run('salma', format('SELECT core.draft_reject(id, version, ''Wrong account used'') FROM core.draft_entry WHERE id = %L', d))).code, 'SYNC-PERM-02', 'the maker');
+  RETURN NEXT is((SELECT status FROM core.draft_entry WHERE id = d), 'submitted', 'still submitted');
+END $$;

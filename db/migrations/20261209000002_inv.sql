@@ -580,11 +580,11 @@ BEGIN
   SELECT x.* INTO ec FROM core.entry x WHERE x.id = c.entry_id;
   -- F4.35
   IF ed.journal_code = 'AN' OR ed.reverses_entry_id IS NOT NULL
-     OR EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = ed.id) THEN
+     OR EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = ed.id) OR EXISTS (SELECT 1 FROM core.draft_entry x WHERE x.reverses_entry_id = ed.id AND x.status IN ('draft', 'submitted', 'rejected')) THEN
     PERFORM inv.raise('SYNC-INV-20', format('Line %s can''t be matched: opening entry, reversed entry or reversal', d.id));
   END IF;
   IF ec.journal_code = 'AN' OR ec.reverses_entry_id IS NOT NULL
-     OR EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = ec.id) THEN
+     OR EXISTS (SELECT 1 FROM core.entry r WHERE r.reverses_entry_id = ec.id) OR EXISTS (SELECT 1 FROM core.draft_entry x WHERE x.reverses_entry_id = ec.id AND x.status IN ('draft', 'submitted', 'rejected')) THEN
     PERFORM inv.raise('SYNC-INV-20', format('Line %s can''t be matched: opening entry, reversed entry or reversal', c.id));
   END IF;
   -- F4.32 (one party at a time, so two matches never both take the same remaining amount)
@@ -677,7 +677,7 @@ BEGIN
       ON CONFLICT (fiscal_year_id, series) DO UPDATE SET last_number = c.last_number + 1
       RETURNING c.last_number INTO v_no;
       INSERT INTO inv.invoice_number (invoice_id, series, fiscal_year_id, number, entry_id, ref)
-      VALUES (v_i.id, v_ser, v_y.id, v_no, NEW.id, v_ser || '-' || v_y.label || '-' || lpad(v_no::text, 4, '0'));
+      VALUES (v_i.id, v_ser, v_y.id, v_no, NEW.id, v_ser || '-' || v_y.label || '-' || CASE WHEN v_no < 10000 THEN lpad(v_no::text, 4, '0') ELSE v_no::text END);
       -- F4.21
       INSERT INTO inv.invoice_snapshot (invoice_id, seller, customer)
       SELECT v_i.id,
@@ -950,10 +950,14 @@ DECLARE
   v_alloc  bigint;
 BEGIN
   PERFORM core.me();
-  IF check_reverse.mode <> 'reverse' THEN
+  IF check_reverse.mode NOT IN ('reverse', 'approve') THEN
     RETURN;
   END IF;
+  -- F4.55 (in mode approve, again for a reversal draft: a match may have come after the request)
   SELECT d.reverses_entry_id INTO v_target FROM core.draft_entry d WHERE d.id = check_reverse.draft_id;
+  IF v_target IS NULL THEN
+    RETURN;
+  END IF;
   IF EXISTS (SELECT 1 FROM core.entry e JOIN inv.invoice i ON i.draft_id = e.draft_id
               WHERE e.id = v_target AND i.kind IN ('sale', 'sale_credit')) THEN
     RETURN QUERY SELECT x.severity, x.message FROM inv.emit('reverse', 'block', 'SYNC-INV-04',

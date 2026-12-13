@@ -34,7 +34,7 @@ SQL: `core_referentials`
 
 ## C5 Company, journals, fiscal years, periods
 
-- C5.1: `core.company` has exactly one row (`id = 1`).
+- C5.1: `core.company` has exactly one row (`id = 1`). The reference data migration creates it, named "My company"; the Finance manager fills in the profile (C5.3).
 - C5.2: Company fields: name, legal form, address, city, ICE, IF, RC, TP, CNSS, capital, phone, email, `mode` (`live` or `demo`), `demo_today`.
 - C5.3: `finance_manager` edits the company through `core.company_update(fields jsonb)` (audited), except `mode` and `demo_today`.
 - C5.4: Only `sync_owner` writes `mode` and `demo_today` (column grants).
@@ -85,6 +85,7 @@ Code · HTTP · message.
 - [C3-8] a deactivated account still appears in reports for ranges where it has lines.
 - [C3-9] two accountants add 34211 and then 342111 at the same moment → 342111 has parent 34211, and 34211 is not postable; the same number added twice at once → the second gets `SYNC-REF-02`.
 - [C3-10] a posting is validated while its account is being deactivated → the deactivation is refused with `SYNC-REF-04` (or, if it came first, the posting is refused with `SYNC-ECR-03`); the account never ends inactive with a balance.
+- [C3-11] a template publish and the deactivation of its fixed account at the same moment: publish first → the deactivation waits and gets `SYNC-REF-04`; deactivation first → the publish waits and gets `SYNC-ECR-03`.
 - [C4-1] professional party with a 14-digit ICE → refused.
 - [C4-2] editing a party writes one audit row holding the old and new values.
 - [C4-3] payment terms of 181 days → refused; 150 days without a sector decree → refused.
@@ -100,3 +101,4 @@ Code · HTTP · message.
 - [C5-6] a year starting 15/03 gets a first period 15/03–31/03 and a last one ending 14/03; two overlapping periods → refused.
 - [C5-7] a first year of 18 months → allowed, with calendar-month periods; 25 months → refused.
 - [C5-8] `fiscal_year_open` when a fiscal year already exists → refused.
+- [C5-9] after the migrations `core.company` has its one row, counted in the seed audit row; the Finance manager renames it.

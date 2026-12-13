@@ -130,13 +130,17 @@ UNION ALL
 SELECT x.k::core.export_kind, x.r::core.app_role
   FROM (VALUES ('party_data', 'finance_manager'), ('audit_extract', 'auditor'), ('security_log', 'sysadmin')) x(k, r);
 
+-- C5.1 (the one company row; the Finance manager fills in its profile, C5.3)
+INSERT INTO core.company (id, name) VALUES (1, 'My company') ON CONFLICT DO NOTHING;
+
 RESET ROLE;
 
 -- P3.10
 SELECT core.audit('rule', 'seed', 'migration', 'ref_rules', NULL,
                   jsonb_build_object('journals', (SELECT count(*) FROM core.journal), 'tva_codes', (SELECT count(*) FROM core.tva_code),
                                      'tva_rates', (SELECT count(*) FROM core.tva_rate), 'templates', (SELECT count(*) FROM core.template),
-                                     'plugins', (SELECT count(*) FROM core.plugin), 'export_roles', (SELECT count(*) FROM core.export_role)),
+                                     'plugins', (SELECT count(*) FROM core.plugin), 'export_roles', (SELECT count(*) FROM core.export_role),
+                                     'company', (SELECT count(*) FROM core.company)),
                   NULL, (SELECT u.id FROM core.app_user u WHERE u.role = 'system'), 'system@sync.local');
 SELECT set_config('sync.audited', '', true);
 

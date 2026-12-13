@@ -22,18 +22,18 @@ SQL: `bank`, `bank_close_exempt`
 - F5.14: Void refused while any line of the statement is in an active group (`SYNC-BNK-07`), or unless the statement is the account's latest non-voided one (`SYNC-BNK-15`). GUARD: voiding only the latest keeps the opening/closing chain whole.
 - F5.15: A match group joins statement lines and entry lines of one bank account with equal sums: Σ statement amounts = Σ (debit − credit) of the entry lines (`SYNC-BNK-05`). It has at least one line on each side, and one side has exactly one line: one-to-one, one-to-many, many-to-one; many-to-many and one-sided groups are refused (`SYNC-BNK-14`), F5.19 aside. A line appears once in a group.
 - F5.16: A statement line or an entry line is in at most one active group (`SYNC-BNK-06`). A group is active until it has a `bank.unmatch` row.
-- F5.17: Every function that checks or changes the account's statements or groups (`statement_import`, `statement_void`, `match`, `unmatch`, `draft_from_line`, reaction `m_20_bank`, deactivation) first takes the transaction advisory lock `bank:<account_no>`. Statement lines must not be voided (`SYNC-BNK-12`); entry lines must be validated lines on the account dated on or after its first non-voided statement's `date_from` (`SYNC-BNK-13`, F5.38).
+- F5.17: Every function that checks or changes the account's statements or groups (`statement_import`, `statement_void`, `match`, `unmatch`, `draft_from_line`, reaction `m_20_bank`, deactivation) first takes the transaction advisory lock `bank:<account_no>`. Statement lines must not be voided (`SYNC-BNK-12`); entry lines must be validated lines on the account dated on or after its first non-voided statement's `date_from` (`SYNC-BNK-13`, F5.38). With a statement line in the group, an entry line's entry must not be reversed nor have a live reversal draft (`SYNC-BNK-18`); such lines are not suggested either.
 - F5.18: Unmatching adds a `bank.unmatch` row with a reason.
 - F5.19: A group with no statement line must be lines of an entry and of its reversal on the account, summing 0 (`SYNC-BNK-05` otherwise).
 - F5.20: Suggestions: same amount within ±5 days first, then bank rules.
 - F5.21: Bank rule (`finance_manager`): case-insensitive substring of the label → template and account, with a priority.
 - F5.22: Bank rules are tried by `priority` ascending (lowest first), then by `id` ascending; the first active match wins.
 - F5.23: A statement line in no active group, on a non-voided statement and with no live draft made from it, can become a draft prefilled from bank rules (template, date, amount) (`SYNC-BNK-06`, `SYNC-BNK-12`); `meta.bank.statement_line_id` carries the line.
-- F5.24: Reaction `m_20_bank`: `meta.bank.statement_line_id` → a match group with that line and all the entry's lines on the statement's bank account. Validation is refused if the line's statement is voided (`SYNC-BNK-12`), the line is already in an active group (`SYNC-BNK-06`), or those entry lines are none or do not sum to the line's amount (`SYNC-BNK-05`). GUARD: a reversal draft gets no `meta` (C9.2), so a reversal never triggers the reaction.
+- F5.24: Reaction `m_20_bank`: `meta.bank.statement_line_id` → a match group with that line and all the entry's lines on the statement's bank account. Validation is refused if the line's statement is voided (`SYNC-BNK-12`), the line is already in an active group (`SYNC-BNK-06`), or those entry lines are none or do not sum to the line's amount (`SYNC-BNK-05`). GUARD: a reversal draft gets no `meta` (C9.2), so a reversal never triggers the reaction. The reaction writes no audit row (C12.10): the group records its maker and time, and the validation is audited.
 - F5.25: Reconciliation as of a date, from the account's first non-voided statement (S0): statement balance = S0's opening + Σ non-voided statement lines dated ≤ as_of; ledger balance = the account's balance at as_of (C13.12); start difference (F5.38); unmatched statement and ledger lines (F5.39); ledger balance − start difference + unmatched statement lines − unmatched ledger lines = statement balance, shown and required. As_of before S0's `date_from`, or no statement yet: empty result.
-- F5.26: Close check `bank_matched`: each active bank account with a ledger line dated on or before the period's last day has a non-voided statement with `date_to` ≥ the period end, and no non-voided statement line dated in or before the period that is in no active group. Here unmatched means in no active group, whatever the dates of the group's other lines.
+- F5.26: Close check `bank_matched`: each active bank account in use by the period's last day (a ledger line dated on or before it, or a non-voided statement starting on or before it) has a non-voided statement with `date_to` ≥ the period end, and no non-voided statement line dated in or before the period that is in no active group. Here unmatched means in no active group, whatever the dates of the group's other lines.
 - F5.27: Unmatched ledger lines (uncashed cheques) do not block a close; they are listed.
-- F5.28: Draft check `bank_reverse` (block, mode `reverse`): a line of the target entry is in an active group.
+- F5.28: Draft check `bank_reverse` (block, mode `reverse`, and mode `approve` for a reversal draft): a line of the target entry is in an active group.
 - F5.29: `bank.statement_import(account_no, profile_id, filename, sha256, date_from, date_to, opening, closing, lines jsonb)`: caller `accountant`; returns the statement id and its closing.
 - F5.30: `bank.statement_void(id, reason)`: caller `accountant`.
 - F5.31: `bank.match(statement_line_ids[], entry_line_ids[], note)` and `bank.unmatch(group_id, reason)`: caller `accountant`.
@@ -67,6 +67,7 @@ Code · HTTP · message.
 - SYNC-BNK-15 · 409 · Only the latest statement of an account can be voided
 - SYNC-BNK-16 · 409 · Bank account still has unmatched statement lines; match them first
 - SYNC-BNK-17 · 422 · Type the closing balance from the bank's document
+- SYNC-BNK-18 · 409 · Entry line x is reversed or being reversed
 
 ## Tests
 
@@ -90,9 +91,11 @@ Code · HTTP · message.
 - [F5-18] an entry and its reversal form a group with no statement line; a pair that does not sum to 0 → refused.
 - [F5-19] validating a draft whose statement line is already in an active group, or whose bank lines do not equal it → validation refused.
 - [F5-20] reversing an entry with a line in an active group → blocked (`bank_reverse`).
-- [F5-21] an unmatched statement line from the month before blocks the current month's close; an account with no ledger line dated on or before the period end is exempt.
+- [F5-21] an unmatched statement line from the month before blocks the current month's close, even with no ledger line on the account yet; an account with neither a ledger line nor a statement by the period end is exempt.
 - [F5-22] rule priority 10 wins over priority 100 for the same label.
 - [F5-23] voiding a statement that is not the latest → refused; deactivating an account with an unmatched line → refused.
 - [F5-24] with a start difference of 1 000,00 the reconciliation equation still holds.
 - [F5-25] two accountants match one statement line to two entry lines at the same moment → the second waits, then gets `SYNC-BNK-06`; the line is in one group.
 - [F5-26] with `upto_seal` pinned before a matched cheque was sealed, its statement line counts as unmatched, the cheque is not listed, and the equation holds.
+- [F5-27] an entry with a reversal requested, then reversed → matching it to a bank line is refused (`SYNC-BNK-18`) and it is not suggested; another entry still matches.
+- [F5-28] a group that appeared after a reversal was requested → the reversal's validation is blocked (`SYNC-ECR-15`).
