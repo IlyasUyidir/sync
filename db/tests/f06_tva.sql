@@ -1455,6 +1455,7 @@ CREATE FUNCTION test."F6-84 opening entries pass the lock; a month of a closed y
   LANGUAGE plpgsql AS $$
 DECLARE
   an uuid;
+  d  uuid;
 BEGIN
   -- an unpaid sale under encaissements: its TVA stays on the collected account at year end
   PERFORM t.today('2025-12-20');
@@ -1463,6 +1464,15 @@ BEGIN
   RETURN NEXT ok(EXISTS (SELECT 1 FROM core.draft_line l WHERE l.draft_id = an AND tva.is_tva_account(l.account_no)), 'the AN carries a TVA balance');
   PERFORM t.today('2026-02-05');
   RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-12-01', '2025-12-31')$q$)).code, 'SYNC-ECR-07', 'December 2025: its year is closed');
-  RETURN NEXT is((t.must('salma', $q$SELECT tva.prepare('2026-01-01', '2026-01-31')$q$))::json ->> 'draft_id', NULL, 'January 2026: a nil return, locked');
+  RETURN NEXT is((t.must('salma', $q$SELECT tva.prepare('2026-01-01', '2026-01-31')$q$))::json ->> 'draft_id', NULL, 'January 2026: a nil return');
+  RETURN NEXT ok(EXISTS (SELECT 1 FROM tva.lock k WHERE '2026-01-01'::date BETWEEN k.period_from AND k.period_to), 'its lock covers the AN date');
+  RETURN NEXT ok(NOT EXISTS (SELECT 1 FROM core.draft_line WHERE draft_id = an AND tax_code IS NOT NULL), 'the AN has no tax code');
+  RETURN NEXT is(t.must('kenza', format($q$SELECT count(*) FROM core.draft_problems(%L) WHERE severity = 'block'$q$, an)), '0',
+                 'no blocker on it');
   RETURN NEXT is((t.run('kenza', t.approve(an))).code, NULL, 'the opening entries still validate');
+  d := t.must('salma', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES ('CAI', '2026-01-20', 'Sale', 'T-2') RETURNING id$q$);
+  PERFORM t.must('salma', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code)
+    VALUES (%1$L, 1, '5161', 120, 0, NULL), (%1$L, 2, '7111', 0, 100, 'T20'), (%1$L, 3, '4455', 0, 20, 'T20')$q$, d));
+  RETURN NEXT is((SELECT r.code || ' ' || (r.message LIKE '%SYNC-TVA-01%') FROM t.run('salma', format('SELECT core.draft_submit(%L)', d)) r),
+                 'SYNC-ECR-15 true', 'while a coded line in that month is walled (SYNC-TVA-01)');
 END $$;

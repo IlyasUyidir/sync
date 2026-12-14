@@ -32,5 +32,16 @@ BEGIN
   RETURN NEXT is((r.first).code, NULL, 'the untick is recorded');
   RETURN NEXT is((r.second).code || ' ' || (r.second).message, 'SYNC-PER-05 Blocked by: Checklist: Cash counted is not ticked',
                  'then the close is refused');
+
+  -- A scope change and a first tick at the same moment: the tick waits, then follows the item's new scope (F8.26).
+  PERFORM t.on('s', 'kenza', $q$SELECT close.item_set('review', 'Review', 'month', true)$q$);
+  r := t.race('kenza', $q$SELECT close.item_set('review', 'Review', 'year', true)$q$,
+              'salma', format('SELECT close.tick_set(%L, %s, true)', 'review', (SELECT id FROM core.fiscal_year WHERE label = '2025')));
+  RETURN NEXT ok(r.blocked, 'the tick waits for the edit');
+  RETURN NEXT is(coalesce((r.first).code, 'ok') || '/' || coalesce((r.second).code, 'ok'), 'ok/ok', 'both succeed');
+  RETURN NEXT is((SELECT count(*) FROM close.tick t JOIN close.checklist_item i ON i.code = t.item_code
+                   WHERE (i.scope = 'month') <> (t.period_id IS NOT NULL)), 0::bigint, 'no tick names a target of another scope');
+  RETURN NEXT is((SELECT fiscal_year_id FROM close.tick WHERE item_code = 'review'), (SELECT id FROM core.fiscal_year WHERE label = '2025'),
+                 'it ticks the year');
   PERFORM t.disconnect('s');
 END $$;

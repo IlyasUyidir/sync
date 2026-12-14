@@ -2,7 +2,7 @@
 
 Touches: `core/drafts.md`, `features/invoices.md`, `features/bank.md`, `features/close.md`
 
-SQL: `core_ledger`
+SQL: `core_ledger`, `core_close_locks`
 
 ## C8 Validation and posting
 
@@ -62,7 +62,7 @@ SQL: `core_ledger`
 - C10.6: A closed period takes no new entry, whatever the caller (`SYNC-ECR-06`).
 - C10.7: Reopen with `core.period_reopen(period_id, reason)`: reason required (`SYNC-PER-04`), only the most recently closed period (`SYNC-PER-03`), never inside a closed fiscal year; audited.
 - C10.8: A reopened period keeps its TVA lock; TVA corrections go into a later return as `late` items.
-- C10.9: Close and validation on the same period take row locks; whichever starts first wins.
+- C10.9: Close and validation on the same period take row locks; whichever starts first wins. Close and reopen take the fiscal year row `FOR NO KEY UPDATE`, so a validation's key checks on it never wait.
 - C10.10: `core.period_close(period_id)` and `core.period_reopen(period_id, reason)`: caller `finance_manager`.
 
 ## Error codes
@@ -128,3 +128,4 @@ Code · HTTP · message.
 - [C10-4] close blocked by a plugin check → refused; the message lists the plugin's blockers.
 - [C10-5] closing the current month before its last day → refused.
 - [C10-6] a validation waiting on a month that a concurrent close then closes → `SYNC-ECR-06`; a close waiting on a validation then succeeds with the entry posted.
+- [C10-7] a close starting while a validation holds its month, before the validation numbers its entry → both succeed, no deadlock.
