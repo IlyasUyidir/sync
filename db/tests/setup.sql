@@ -348,8 +348,8 @@ BEGIN ATOMIC
   DELETE FROM core.fiscal_year;
 END;
 
--- The close plugin does not exist yet: closes 2025, opens 2026, moves today, and writes the opening
--- entries draft with the core function that plugin will call.
+-- Closes 2025 and opens 2026 directly, without the checks of close.year_close, moves today, and writes the
+-- opening entries draft with the core function that plugin calls.
 CREATE FUNCTION t.opening_draft() RETURNS uuid
   LANGUAGE plpgsql
 AS $$
@@ -465,6 +465,9 @@ SELECT x.name || '@sync.test', initcap(x.name), x.role::core.app_role, '!', fals
 UPDATE core.company SET name = 'Test SARL', mode = 'demo', demo_today = '2025-06-29';
 
 SELECT t.must('kenza', $$SELECT core.fiscal_year_open('2025', '2025-01-01', '2025-12-31')$$);
+
+-- The checklist items seeded by close would block every month close; the close tests turn on the ones they need.
+UPDATE close.checklist_item SET active = false;
 
 INSERT INTO core.party (kind, name, is_professional, ice)
 VALUES ('supplier', 'Atlas', true, '000000000000097'), ('supplier', 'Hassan', false, NULL);

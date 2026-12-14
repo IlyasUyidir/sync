@@ -204,6 +204,12 @@ Areas: close, bank, tva, reports
 SQL: no
 Verify: The close checklist asks for exactly the states that bank, TVA and reports can report.
 
+### year-close
+Status: next
+Areas: close, ledger, drafts, referentials, audit, invoices, tva
+SQL: no
+Verify: The annual close rolls one year into the next only when nothing is left to check, under the same locks as period close and reopen, and the opening entries it builds can always be validated.
+
 ### closing-access
 Status: optional
 Areas: close, auth, referentials

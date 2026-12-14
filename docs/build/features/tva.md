@@ -1,8 +1,8 @@
 # TVA returns
 
-Touches: `core/rules-engine.md`, `features/invoices.md`, `features/exports.md`
+Touches: `core/rules-engine.md`, `core/ledger.md`, `features/invoices.md`, `features/exports.md`
 
-SQL: `tva`
+SQL: `tva`, `tva_close`
 
 ## F6 TVA
 
@@ -42,7 +42,7 @@ SQL: `tva`
 - F6.34: "Refresh" (`tva.refresh`) discards the settlement draft and makes a new one from the candidates, only while it is `draft` or `rejected`, by its maker; the return keeps its id.
 - F6.35: Validation = `finance_manager` validates the settlement draft.
 - F6.36: Reaction `m_30_tva`: `meta.tva.kind = settlement` → recompute candidates, compare the settlement lines they give with the entry's lines, and the entry's journal, date and codes with F6.32 and F6.33 (`SYNC-TVA-03` if different), insert `tva.return_item` rows (`counted` items, refused tax and `late` included; never `no_evidence` or `expired`), insert `tva.lock`. Other kinds make nothing.
-- F6.37: Wall `tva_lock_wall` (BEFORE INSERT on `core.entry_line`): a line on a TVA account or with a `tax_code`, dated inside a `tva.lock` range → `SYNC-TVA-01`; 4456 and 3456 are not walled.
+- F6.37: Wall `tva_lock_wall` (BEFORE INSERT on `core.entry_line`): a line on a TVA account or with a `tax_code`, dated inside a `tva.lock` range → `SYNC-TVA-01`; 4456 and 3456 are not walled, nor an AN line without `tax_code`.
 - F6.38: The settlement's own lines are inserted before its reaction writes the lock, so they pass the wall.
 - F6.39: Advisory lock `tva`, transaction-level: the wall, every `inv.allocation` row and `inv.payment_evidence_add` take it shared, and so does the `tva_locked` check of any other draft with a line the wall reads, in mode `approve`, before it is numbered; preparing a return takes it exclusive before its figures, refreshing one before its discard; a settlement takes it exclusive in its `tva_locked` check in mode `approve`, before any of its lines is inserted, and the reaction recomputes after it. GUARD: never shared then exclusive in one transaction (two such transactions deadlock).
 - F6.40: Draft check `tva_codes` (block, modes `submit` and `approve`): a line on a TVA account without `tax_code` (`SYNC-TVA-02`); a taxable code with no rate on the entry date (`SYNC-RULE-01`); TVA lines with a 3421 line and a 4411 or 4481 line in one entry (`SYNC-TVA-15`); drafts with `meta.tva`, in journal `AN` and reversals excepted.
@@ -66,6 +66,7 @@ SQL: `tva`
 - F6.58: `tva.v_return`: figures, credit carried in, TVA due or new credit, status, deadline, filing, payment, `late`; `tva.v_return_section`: base and tax by section and code. A validated return's figures come from its settlement entry.
 - F6.59: A return whose settlement lines would all be 0 (nil return) has no draft: preparing it stores its items and its lock at once, under the lock of F6.39; it is `validated`.
 - F6.60: Taxable sales (F6.3) = HT of posted lines under 71 with a TVA code of treatment `taxable`, `exempt_with_deduction`, `export` or `suspension`, credit minus debit (so net of credit notes), by entry date in that fiscal year.
+- F6.61: A return ending in no open fiscal year is refused (`SYNC-ECR-07`), at insert, under the lock of F6.28.
 
 ## Error codes
 
@@ -172,3 +173,4 @@ Code · HTTP · message.
 - [F6-81] a TVA line validated while a settlement holds the `tva` lock → waits before it is numbered.
 - [F6-82] refresh while the `tva` lock is held shared → waits before its discard takes the audit chain.
 - [F6-83] closing a month while a return is being prepared → the close check waits.
+- [F6-84] an AN with a TVA balance validates in a locked month; a return of a closed year → `SYNC-ECR-07`.

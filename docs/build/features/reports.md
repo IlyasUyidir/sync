@@ -1,6 +1,6 @@
 # Reports
 
-Touches: `core/read-models.md`
+Touches: `core/read-models.md`, `features/close.md`
 
 SQL: `rep` (to write)
 
@@ -16,7 +16,7 @@ SQL: `rep` (to write)
 - F7.8: Accounts map to rubrics by longest prefix; a sub-account inherits its parent's rubric.
 - F7.9: Each party's balance on a collective account is placed by its own sign (a customer in credit goes to customer advances in liabilities, never netted); a bank account in credit goes to treasury liabilities.
 - F7.10: Bilan assets show gross, depreciation and provisions, net.
-- F7.11: Before the year closes, the bilan's "Résultat net de l'exercice" = the CPC result.
+- F7.11: The bilan's "Résultat net de l'exercice" = the CPC result of that year, before and after it closes (its result reaches 1181 only through the next year's AN, F8.12); the N−1 column likewise.
 - F7.12: N−1 column from the previous closed year; empty for a first year.
 - F7.13: Assets ≠ liabilities → blocking alert naming the cause (balance on an unmapped prefix, e.g. class 8) and export refused (`SYNC-REP-02`).
 - F7.14: While opening entries are pending: banner "Opening entries not posted yet"; figures shown as they are.
@@ -27,6 +27,7 @@ SQL: `rep` (to write)
 - F7.19: `rep.cpc(year_id, upto_seal)`: caller books readers; lines, N and N−1.
 - F7.20: `rep.bilan(year_id, as_of, upto_seal)`: caller books readers; lines (gross, amort, net), N and N−1, balanced flag.
 - F7.21: `rep.mapping_gaps(year_id)`: caller books readers; accounts with a balance and no rubric.
+- F7.22: `rep.bilan_balanced(year_id)` → boolean, the balanced flag of F7.20 at the year's last day, official figures: caller books readers and `sync_close`, which calls it in the annual close (F8.7).
 
 ## Tables
 
@@ -78,3 +79,4 @@ Code · HTTP · message.
 - [F7-9] the livre d'inventaire of a closed year equals its closing trial balance, bilan and CPC.
 - [F7-10] a balance on a class 8 account → blocking alert naming the account; export → `SYNC-REP-02`.
 - [F7-11] reports of a year whose opening entries are pending show the banner.
+- [F7-12] a closed year's bilan still shows its result and balances; an annual close of a year whose bilan doesn't balance → `SYNC-CLO-01`.

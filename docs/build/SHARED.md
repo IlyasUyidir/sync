@@ -62,7 +62,7 @@ SQL: `roles_extensions`, `core_base`
 - G7.1: Accounts, parties, users, journals and templates are never deleted: they are deactivated or retired.
 - G7.2: A validated entry is corrected only by a reversal (C9).
 - G7.3: A discarded draft is kept, with status `discarded`.
-- G7.4: Append-only tables: `core.entry`, `core.entry_line`, `core.entry_seal`, `core.audit_log`, `core.export_log`, `core.document`, `core.tva_rate`, `inbox.item_event`, `inv.invoice_number`, `inv.invoice_snapshot`, `inv.payment`, `inv.allocation`, `bank.statement_line`, `bank.match_group`, `bank.match_member`, `bank.unmatch`, `tva.setting`, `tva.deadline_rule`, `tva.cash_limit`, `tva.return_item`, `tva.lock`, `tva.filing`, `close.tick`.
+- G7.4: Append-only tables: `core.entry`, `core.entry_line`, `core.entry_seal`, `core.audit_log`, `core.export_log`, `core.document`, `core.tva_rate`, `inbox.item_event`, `inv.invoice_number`, `inv.invoice_snapshot`, `inv.payment`, `inv.allocation`, `bank.statement_line`, `bank.match_group`, `bank.match_member`, `bank.unmatch`, `tva.setting`, `tva.deadline_rule`, `tva.cash_limit`, `tva.return_item`, `tva.lock`, `tva.filing`, `close.tick`, `close.rollover`.
 - G7.5: On every append-only table no runtime role has UPDATE, DELETE or TRUNCATE; only the owning function role has INSERT.
 - G7.6: On every append-only table a `BEFORE UPDATE OR DELETE` row trigger and a `BEFORE TRUNCATE` statement trigger raise `SYNC-ECR-00`.
 - G7.7: Only `core.draft_line`, `inv.invoice_item` and `inv.tax_override` rows are ever deleted, and only while their draft is `draft` or `rejected`.
@@ -86,7 +86,7 @@ SQL: `roles_extensions`, `core_base`
 - R.2: A role is refused by the database for every capability not listed for it in R.3–R.18.
 - R.3: Read books: `accountant`, `finance_manager`, `auditor`.
 - R.4: Write drafts, invoices, inbox items, TVA returns: `accountant`, own only.
-- R.5: Submit, withdraw, discard drafts: `accountant`, own only (exception: C2.10).
+- R.5: Submit, withdraw, discard drafts: `accountant`, own only (exceptions: C2.10, F8.15).
 - R.6: Validate, reject drafts: `finance_manager`, never own.
 - R.7: Request a reversal, issue a credit note: `accountant`.
 - R.8: Match payments, import and void statements, match and unmatch bank lines: `accountant`.

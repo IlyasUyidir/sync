@@ -427,9 +427,14 @@ BEGIN
   -- paid on 15/05/2025 by an entry with no payment record: not counted until its evidence
   p := t.hand('BQ', '2025-05-15', '[["4411", 1200, 0, null, "Atlas"], ["5141", 0, 1200]]');
   PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
+  -- F6.61: the returns of 2025 are validated before it closes
+  PERFORM t.today('2026-01-01');
+  FOR m IN SELECT generate_series('2025-05-01'::date, '2025-12-01', '1 month') LOOP
+    PERFORM t.vmonth(m);
+  END LOOP;
   PERFORM t.opening_draft();
   PERFORM t.today('2026-06-10');
-  FOR m IN SELECT generate_series('2025-05-01'::date, '2026-04-01', '1 month') LOOP
+  FOR m IN SELECT generate_series('2026-01-01'::date, '2026-04-01', '1 month') LOOP
     PERFORM t.vmonth(m);
   END LOOP;
   PERFORM t.must('salma', format('SELECT inv.payment_evidence_add(%s, ''transfer'', ''VIR-E'')', p));
@@ -1444,4 +1449,20 @@ BEGIN
   r := t.run('salma', format('SELECT tva.nonded_draft(%L, %L)', t.vmonth('2025-07-01'), '6111'));
   RETURN NEXT is(t.lines(btrim(r.value, '"')::uuid), '6111 D 1000.00 | 34552 D 1000.00 | 34551 C 2000.00', 'each account its side');
   RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', btrim(r.value, '"')))).code, NULL, 'balanced: it submits');
+END $$;
+
+CREATE FUNCTION test."F6-84 opening entries pass the lock; a month of a closed year is not prepared"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  an uuid;
+BEGIN
+  -- an unpaid sale under encaissements: its TVA stays on the collected account at year end
+  PERFORM t.today('2025-12-20');
+  PERFORM t.sale(jsonb_build_array(t.sitem(100)), '2025-12-10');
+  an := t.opening_draft();
+  RETURN NEXT ok(EXISTS (SELECT 1 FROM core.draft_line l WHERE l.draft_id = an AND tva.is_tva_account(l.account_no)), 'the AN carries a TVA balance');
+  PERFORM t.today('2026-02-05');
+  RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-12-01', '2025-12-31')$q$)).code, 'SYNC-ECR-07', 'December 2025: its year is closed');
+  RETURN NEXT is((t.must('salma', $q$SELECT tva.prepare('2026-01-01', '2026-01-31')$q$))::json ->> 'draft_id', NULL, 'January 2026: a nil return, locked');
+  RETURN NEXT is((t.run('kenza', t.approve(an))).code, NULL, 'the opening entries still validate');
 END $$;

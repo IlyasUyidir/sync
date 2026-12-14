@@ -47,7 +47,7 @@ SQL: `core_referentials`, `core_one_opening_journal`
 - C5.11: An entry in a bank or cash journal has at least one line on that journal's account or one of its sub-accounts (`SYNC-ECR-13`).
 - C5.12: Only the `system` user writes drafts in journal `AN`.
 - C5.13: `finance_manager` opens only the first fiscal year, with `core.fiscal_year_open(label, starts_on, ends_on)`; refused when any fiscal year exists, also when two calls arrive at the same moment (the second gets `SYNC-REF-02`).
-- C5.14: Every later fiscal year is created by `close.year_close` (F8).
+- C5.14: Every later fiscal year is created by `close.year_close`, through `core.year_rollover` (F8.8, F8.9, F8.21).
 - C5.15: A fiscal year lasts 1 to 24 months.
 - C5.16: Fiscal years never overlap; a new year starts the day after the latest year ends (`SYNC-REF-07`).
 - C5.17: At most one fiscal year is `open`.

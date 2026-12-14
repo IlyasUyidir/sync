@@ -20,6 +20,8 @@ What code outside core can call and read. The rule ids after a function hold its
 - `core.draft_set_meta(draft_id uuid, value jsonb)` → `void` · every plugin · C7.23
 - `core.draft_meta_put(draft_id uuid, value jsonb, db_role name, secret bytea)` → `void` · every plugin
 - `core.draft_create_system(year_id int)` → `uuid` · sync_close · F8.13
+- `core.close_check_messages(period_id int)` → `rows (code text, label text, message text)` · sync_close · C16.19
+- `core.year_rollover(year_id int)` → `int` · sync_close · F8.8, F8.9
 
 ## Functions users call (`POST /api/rpc/<name>`)
 

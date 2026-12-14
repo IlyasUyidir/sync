@@ -1,6 +1,6 @@
 # Ledger: validation, reversal, period lock
 
-Touches: `core/drafts.md`, `features/invoices.md`, `features/bank.md`
+Touches: `core/drafts.md`, `features/invoices.md`, `features/bank.md`, `features/close.md`
 
 SQL: `core_ledger`
 
@@ -55,7 +55,7 @@ SQL: `core_ledger`
 ## C10 Period lock and reopen
 
 - C10.1: `finance_manager` closes a month with `core.period_close(period_id)`.
-- C10.2: Close is refused unless the period has ended: `ends_on < core.today()` (`SYNC-PER-06`). GUARD: today then always falls in an open period, so a reversal dated today can always post.
+- C10.2: Close is refused unless the period has ended: `ends_on < core.today()` (`SYNC-PER-06`). GUARD: today then always falls in an open period, so a reversal dated today can always post, except between a year's end and its close, when it waits for the next year (F8.16).
 - C10.3: Close is refused while a live draft is dated in the period (`SYNC-PER-01`, listing the drafts).
 - C10.4: Close is refused while an earlier period of the year is open (`SYNC-PER-02`).
 - C10.5: Close is refused while any close check reports a blocker (`SYNC-PER-05`, listing the blockers).

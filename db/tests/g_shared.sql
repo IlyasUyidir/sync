@@ -26,7 +26,7 @@ BEGIN
   SELECT array_agg(to_regclass(x)) INTO tabs FROM unnest(ARRAY[
     'core.entry', 'core.entry_line', 'core.entry_seal', 'core.audit_log', 'core.export_log', 'core.document', 'core.tva_rate',
     'inbox.item_event', 'inv.invoice_number', 'inv.invoice_snapshot', 'inv.payment', 'inv.allocation', 'bank.statement_line', 'bank.match_group',
-    'bank.match_member', 'bank.unmatch', 'tva.setting', 'tva.deadline_rule', 'tva.cash_limit', 'tva.return_item', 'tva.lock', 'tva.filing', 'close.tick']) x
+    'bank.match_member', 'bank.unmatch', 'tva.setting', 'tva.deadline_rule', 'tva.cash_limit', 'tva.return_item', 'tva.lock', 'tva.filing', 'close.tick', 'close.rollover']) x
    WHERE to_regclass(x) IS NOT NULL;
   RETURN NEXT cmp_ok(cardinality(tabs), '>=', 7, 'the core ones are there');
   -- tgtype: 1 row, 2 before, 8 delete, 16 update, 32 truncate.

@@ -1,0 +1,401 @@
+-- Month and year close (features/close.md). Two at the same moment: f08_race_*.sql.
+
+INSERT INTO core.party (kind, name, is_professional, ice) VALUES
+  ('customer', 'Souk', true, '000000000000388'), ('customer', 'Medina', true, '000000000000194'),
+  ('customer', 'Zitoun', false, NULL), ('customer', 'Kasbah', false, NULL);
+
+-- ---------------------------------------------------------------- helpers of this file
+
+CREATE FUNCTION t.today(d date) RETURNS void
+  LANGUAGE sql
+BEGIN ATOMIC
+  UPDATE core.company SET demo_today = d;
+END;
+
+-- An entry written by hand, posted: lines [[account, debit, credit, party name]].
+CREATE FUNCTION t.hand(on_date date, lines jsonb, journal text DEFAULT 'OD') RETURNS bigint
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  d uuid := t.must('salma', format(
+    'INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES (%L, %L, ''By hand'', ''H-1'') RETURNING id', journal, on_date));
+BEGIN
+  PERFORM t.must('salma', format(
+    'INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, party_id) SELECT %L, n, l ->> 0, (l ->> 1)::numeric, (l ->> 2)::numeric, (l ->> 3)::uuid FROM jsonb_array_elements(%L) WITH ORDINALITY x(l, n)',
+    d, (SELECT jsonb_agg(CASE WHEN l ->> 3 IS NULL THEN l ELSE jsonb_set(l, '{3}', to_jsonb(t.party(l ->> 3))) END ORDER BY n)
+          FROM jsonb_array_elements(lines) WITH ORDINALITY x(l, n))));
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  RETURN t.must('kenza', t.approve(d))::bigint;
+END
+$$;
+
+CREATE FUNCTION t.y(label text) RETURNS int
+  LANGUAGE sql STABLE
+  RETURN (SELECT id FROM core.fiscal_year WHERE fiscal_year.label = y.label);
+
+CREATE FUNCTION t.year_close(label text DEFAULT '2025') RETURNS t.result
+  LANGUAGE sql
+  RETURN t.run('kenza', format('SELECT close.year_close(%s)', t.y(label)));
+
+-- Today moves to `day`, and every month of the open year that ended before it is closed.
+CREATE FUNCTION t.ready(day date DEFAULT '2026-01-10') RETURNS void
+  LANGUAGE plpgsql
+AS $$
+BEGIN
+  PERFORM t.today(day);
+  PERFORM t.close_upto((date_trunc('month', day) - interval '1 day')::date);
+END
+$$;
+
+-- The latest AN draft of the year of that label.
+CREATE FUNCTION t.an(label text DEFAULT '2026') RETURNS uuid
+  LANGUAGE sql STABLE
+  RETURN (SELECT d.id FROM core.draft_entry d JOIN core.fiscal_year y ON y.starts_on = d.entry_date
+           WHERE d.journal_code = 'AN' AND y.label = an.label ORDER BY d.created_at DESC LIMIT 1);
+
+-- The lines of a draft as text: `1111 C 75.00 | 3421 Medina D 25.00`.
+CREATE FUNCTION t.lines(d uuid) RETURNS text
+  LANGUAGE sql STABLE
+  RETURN (SELECT string_agg(concat_ws(' ', l.account_no, p.name, CASE WHEN l.debit > 0 THEN 'D ' || l.debit ELSE 'C ' || l.credit END), ' | ' ORDER BY l.line_no)
+            FROM core.draft_line l LEFT JOIN core.party p ON p.id = l.party_id WHERE l.draft_id = d);
+
+-- The rows of a tracker that are not ok, as text: `bank_matched /bank 12/2025: …`, read as Omar (auditor).
+CREATE FUNCTION t.track(fn text, id int) RETURNS text
+  LANGUAGE sql
+  RETURN t.must('omar', format($q$SELECT string_agg(concat_ws(' ', code, link, message), ' | ') FROM close.%s(%s) WHERE NOT ok$q$, fn, id));
+
+CREATE FUNCTION t.rib(first22 text) RETURNS text
+  LANGUAGE sql IMMUTABLE
+  RETURN first22 || lpad((97 - (first22::numeric * 100) % 97)::text, 2, '0');
+
+-- ---------------------------------------------------------------- tests
+
+CREATE FUNCTION test."F8-1 each blocker is listed with its link, and refuses the close"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e  bigint;
+  s  bigint;
+  g  bigint;
+  r  t.result;
+BEGIN
+  PERFORM t.today('2026-01-10');
+  PERFORM t.must('kenza', format('SELECT bank.account_set(%L, %L, %L, %L, %L)', '5141', 'BQ', 'BMCE', t.rib('0117800000123456789012'), true));
+  PERFORM t.must('kenza', format('SELECT bank.profile_set(NULL, %L)', jsonb_build_object(
+    'account_no', '5141', 'name', 'BMCE CSV', 'delimiter', ';', 'encoding', 'windows-1252', 'date_format', 'dd/mm/yyyy',
+    'decimal_sep', ',', 'header_rows', 1, 'col_date', 1, 'col_label', 2, 'col_ref', 3, 'col_debit', 4, 'col_credit', 5)));
+  e := t.hand('2025-12-10', '[["5141", 900, 0], ["7111", 0, 900]]', 'BQ');
+  s := (t.must('salma', format('SELECT bank.statement_import(%L, %s, %L, sha256(%L), %L, %L, %s, %s, %L)', '5141',
+          (SELECT min(id) FROM bank.import_profile), 'releve.csv', 'x'::bytea, '2025-01-01', '2025-12-31', 0, 900,
+          '[{"op_date": "2025-12-10", "amount": 900, "label": "VIREMENT"}]'))::json ->> 'statement_id')::bigint;
+  PERFORM t.must('salma', format('SELECT bank.match(%L::bigint[], %L::bigint[], NULL)',
+    ARRAY[(SELECT id FROM bank.statement_line WHERE statement_id = s)], ARRAY[(SELECT id FROM core.entry_line WHERE entry_id = e AND account_no = '5141')]));
+  PERFORM t.ready();
+  g := (SELECT group_id FROM bank.match_member WHERE statement_line_id = (SELECT id FROM bank.statement_line WHERE statement_id = s));
+  PERFORM t.must('salma', format('SELECT bank.unmatch(%s, %L)', g, 'Wrong bank entry'));
+
+  RETURN NEXT is(t.track('year_track', t.y('2025')), 'bank_matched /bank 12/2025: 1 bank line(s) of BMCE (5141) up to 31/12/2025 not matched',
+                 'the year tracker lists the blocker of a closed month, with its link');
+  RETURN NEXT is(t.track('month_track', t.month('2025-12-01')), 'bank_matched /bank 1 bank line(s) of BMCE (5141) up to 31/12/2025 not matched',
+                 'so does the month tracker');
+  r := t.year_close();
+  RETURN NEXT is(r.code, 'SYNC-CLO-01', 'the database refuses the close');
+  RETURN NEXT ok(r.message LIKE 'Year can''t close: 12/2025: 1 bank line(s)%', 'naming the blocker: ' || r.message);
+  RETURN NEXT is((SELECT status FROM core.fiscal_year WHERE id = t.y('2025')), 'open', 'the year stays open');
+  PERFORM t.must('salma', format('SELECT bank.match(%L::bigint[], %L::bigint[], NULL)',
+    ARRAY[(SELECT id FROM bank.statement_line WHERE statement_id = s)], ARRAY[(SELECT id FROM core.entry_line WHERE entry_id = e AND account_no = '5141')]));
+  RETURN NEXT is(t.track('year_track', t.y('2025')), NULL, 'matched again: no blocker');
+  -- a year item not ticked
+  UPDATE close.checklist_item SET active = true WHERE code = 'stock_counted';
+  RETURN NEXT is(t.track('year_track', t.y('2025')), 'stock_counted /close Checklist: Stock counted is not ticked', 'a year item, with its link');
+  r := t.year_close();
+  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-CLO-01 Year can''t close: Checklist: Stock counted is not ticked', 'refuses the close');
+  PERFORM t.must('salma', format('SELECT close.tick_set(%L, %s, true)', 'stock_counted', t.y('2025')));
+  RETURN NEXT is((t.year_close()).code, NULL, 'ticked: the year closes');
+END $$;
+
+CREATE FUNCTION test."F8-2 tick, untick, tick: three rows, the latest wins"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  p    int := t.month('2025-06-01');
+  tick text := 'SELECT close.tick_set(%L, %s, %L, %L)';
+BEGIN
+  UPDATE close.checklist_item SET active = true WHERE code = 'cash_counted';
+  PERFORM t.must('salma', format(tick, 'cash_counted', p, true, 'Counted 500'));
+  PERFORM t.must('kenza', format(tick, 'cash_counted', p, false, NULL));
+  RETURN NEXT ok(NOT close.latest('cash_counted', p), 'the untick wins over the first tick');
+  PERFORM t.must('salma', format(tick, 'cash_counted', p, true, 'Recounted'));
+  RETURN NEXT is((SELECT count(*) FROM close.tick WHERE item_code = 'cash_counted' AND period_id = p), 3::bigint, 'three rows');
+  RETURN NEXT ok(close.latest('cash_counted', p), 'the latest is true');
+  RETURN NEXT results_eq(
+    format($q$SELECT user_email, category, after ->> 'state', after ->> 'note', (after ->> 'target_id')::int FROM core.audit_log
+               WHERE action = 'checklist_tick' ORDER BY id$q$),
+    format($q$VALUES ('salma@sync.test', 'period', 'true', 'Counted 500', %1$s), ('kenza@sync.test', 'period', 'false', NULL, %1$s),
+                     ('salma@sync.test', 'period', 'true', 'Recounted', %1$s)$q$, p),
+    'one audit row each, with actor, target, state and note');
+  RETURN NEXT is((t.run('omar', format(tick, 'cash_counted', p, true, NULL))).code, '42501', 'an auditor cannot tick');
+  RETURN NEXT is((t.run('salma', $q$SELECT close.item_set('cash_counted', 'Cash counted', 'month', false)$q$)).code, '42501',
+                 'an accountant cannot change an item');
+  RETURN NEXT is((t.run('kenza', $q$SELECT close.item_set('cash_counted', 'Cash counted and signed', 'month', true)$q$)).code, NULL,
+                 'a manager can');
+  RETURN NEXT is((SELECT before ->> 'label' || ' → ' || (after ->> 'label') FROM core.audit_log WHERE action = 'checklist_item_set'),
+                 'Cash counted → Cash counted and signed', 'audited before and after');
+END $$;
+
+CREATE FUNCTION test."F8-3 an open month or a missing TVA return refuses the annual close"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  r t.result;
+  v json;
+BEGIN
+  PERFORM t.today('2026-01-10');
+  PERFORM t.close_upto('2025-11-30');
+  r := t.year_close();
+  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-CLO-01 Year can''t close: months still open: 12/2025', 'an open month');
+  PERFORM t.close_upto('2025-12-31');
+  PERFORM t.draft('2025-12-15');
+  r := t.year_close();
+  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-CLO-01 Year can''t close: drafts still dated in the year: Rent (15/12/2025)',
+                 'a draft saved in a closed month');
+
+  -- A first year of two months, both closed before the first return.
+  PERFORM t.no_year();
+  PERFORM t.must('kenza', $q$SELECT core.fiscal_year_open('2023', '2023-01-01', '2023-02-28')$q$);
+  PERFORM t.today('2023-01-20');
+  PERFORM t.hand('2023-01-15', '[["3111", 100, 0], ["1111", 0, 100]]');
+  PERFORM t.today('2023-03-05');
+  PERFORM t.close_upto('2023-02-28');
+  RETURN NEXT is((t.must('salma', $q$SELECT tva.prepare('2023-01-01', '2023-01-31')$q$))::json ->> 'draft_id', NULL, 'January: a nil return');
+  r := t.year_close('2023');
+  RETURN NEXT is(r.code, 'SYNC-CLO-01', 'February is now due and missing');
+  RETURN NEXT ok(r.message LIKE '%02/2023: TVA return for 02/2023 is not validated%', 'named: ' || r.message);
+  PERFORM t.must('salma', $q$SELECT tva.prepare('2023-02-01', '2023-02-28')$q$);
+  r := t.year_close('2023');
+  RETURN NEXT is(r.code, NULL, 'February nil: the year closes');
+  v := r.value::json;
+  RETURN NEXT is((SELECT format('%s %s %s', label, starts_on, ends_on) FROM core.fiscal_year WHERE id = (v ->> 'next_year_id')::int),
+                 '2023/24 2023-03-01 2024-02-29', 'the next year, ending on the last day of February');
+  RETURN NEXT is(t.lines((v ->> 'an_draft_id')::uuid), '1111 C 100.00 | 3111 D 100.00', 'its opening entries');
+END $$;
+
+CREATE FUNCTION test."F8-4 opening entries equal the closing balances, the result on its own line"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.hand('2025-03-10', '[["5161", 70, 0], ["6111", 30, 0], ["1181", 0, 100]]');
+  PERFORM t.hand('2025-03-11', '[["3421", 50, 0, "Souk"], ["3421", 25, 0, "Medina"], ["1111", 0, 75]]');
+  PERFORM t.ready();
+  RETURN NEXT is((t.year_close()).code, NULL, 'the year closes');
+  RETURN NEXT is(t.lines(t.an()), '1111 C 75.00 | 1181 C 100.00 | 3421 Medina D 25.00 | 3421 Souk D 50.00 | 5161 D 70.00 | 1181 D 30.00',
+                 'per account, per party on 3421, and the result on a line of its own');
+  RETURN NEXT is((SELECT sum(debit) || '/' || sum(credit) FROM core.draft_line WHERE draft_id = t.an()), '175.00/175.00', 'totals');
+  RETURN NEXT is((SELECT status FROM core.draft_entry WHERE id = t.an()), 'submitted'::core.draft_status, 'submitted');
+  PERFORM t.must('kenza', t.approve(t.an()));
+  -- 2026 has no result: its opening entries carry 1181 once.
+  PERFORM t.ready('2027-01-10');
+  RETURN NEXT is((t.year_close('2026')).code, NULL, 'the next year closes too');
+  RETURN NEXT is((SELECT string_agg(CASE WHEN debit > 0 THEN 'D ' || debit ELSE 'C ' || credit END, ', ') FROM core.draft_line
+                   WHERE draft_id = t.an('2027') AND account_no = '1181'), 'C 70.00', 'a zero result gives no result line');
+END $$;
+
+CREATE FUNCTION test."F8-5 a refused annual close changes nothing and leaves one refusal row"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  before text;
+  n      bigint;
+  r      t.result;
+BEGIN
+  PERFORM t.hand('2025-05-10', '[["3421", 120, 0, "Souk"], ["7111", 0, 120]]');
+  PERFORM t.ready();
+  -- today is in no year: C4.8 reads no balance, so the party can be deactivated
+  PERFORM t.must('salma', format('UPDATE core.party SET active = false WHERE id = %L', t.party('Souk')));
+  before := (SELECT format('%s %s %s %s', (SELECT count(*) FROM core.fiscal_year), (SELECT count(*) FROM core.period),
+                           (SELECT count(*) FROM core.draft_entry), (SELECT count(*) FROM core.draft_line)));
+  n := (SELECT max(id) FROM core.audit_log);
+  r := t.year_close();
+  RETURN NEXT is(r.code, 'SYNC-CLO-01', 'refused after the opening entries were built');
+  RETURN NEXT is(r.message, 'Year can''t close: opening entries: Souk is inactive; reactivate it first (SYNC-ECR-17)', 'naming why');
+  RETURN NEXT is((SELECT format('%s %s %s %s', (SELECT count(*) FROM core.fiscal_year), (SELECT count(*) FROM core.period),
+                                (SELECT count(*) FROM core.draft_entry), (SELECT count(*) FROM core.draft_line))),
+                 before, 'years, periods, drafts and lines unchanged');
+  RETURN NEXT is((SELECT status FROM core.fiscal_year WHERE label = '2025'), 'open', 'the year stays open');
+  RETURN NEXT results_eq(format('SELECT category, action FROM core.audit_log WHERE id > %s ORDER BY id', n),
+                         $q$VALUES ('refusal', 'year_close')$q$, 'one refusal row, no other');
+END $$;
+
+CREATE FUNCTION test."F8-6 posted opening entries equal the closing bilan accounts"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e bigint;
+BEGIN
+  PERFORM t.purchased();
+  PERFORM t.hand('2025-03-10', '[["5161", 70, 0], ["6111", 30, 0], ["1181", 0, 100]]');
+  PERFORM t.hand('2025-04-10', '[["3421", 500, 0, "Souk"], ["7111", 0, 500]]');
+  PERFORM t.hand('2025-04-20', '[["5141", 300, 0], ["3421", 0, 300, "Souk"]]', 'BQ');
+  PERFORM t.ready();
+  PERFORM t.must('kenza', format('SELECT close.year_close(%s)', t.y('2025')));
+  e := t.must('kenza', t.approve(t.an()))::bigint;
+  RETURN NEXT set_eq(
+    format('SELECT account_no, party_id, debit - credit FROM core.entry_line WHERE entry_id = %s', e),
+    format($q$SELECT l.account_no, CASE WHEN a.needs_party THEN l.party_id END, sum(l.debit - l.credit)
+                FROM core.entry_line l JOIN core.entry x ON x.id = l.entry_id JOIN core.account a ON a.number = l.account_no
+               WHERE x.fiscal_year_id = %1$s AND a.class BETWEEN 1 AND 5
+               GROUP BY 1, 2 HAVING sum(l.debit - l.credit) <> 0
+              UNION ALL
+              SELECT '1181', NULL::uuid, sum(l.debit - l.credit)
+                FROM core.entry_line l JOIN core.entry x ON x.id = l.entry_id JOIN core.account a ON a.number = l.account_no
+               WHERE x.fiscal_year_id = %1$s AND a.class IN (6, 7)$q$, t.y('2025')),
+    'the final balances of classes 1 to 5, and the result on 1181');
+  RETURN NEXT is((SELECT sum(debit) = sum(credit) FROM core.entry_line WHERE entry_id = e), true, 'debit = credit');
+END $$;
+
+CREATE FUNCTION test."F8-7 the aged balance is the same before and after the annual close"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  q      text := $q$SELECT string_agg(concat_ws(' ', party_name, not_due, d1_30, d31_60, d61_90, d91_120, over_120, unapplied, total), ' | ')
+                      FROM inv.aged_balance('2026-01-01', 'suppliers')$q$;
+  before text;
+BEGIN
+  PERFORM t.purchased();
+  PERFORM t.ready();
+  before := t.must('salma', q);
+  PERFORM t.must('kenza', format('SELECT close.year_close(%s)', t.y('2025')));
+  PERFORM t.must('kenza', t.approve(t.an()));
+  RETURN NEXT is(t.must('salma', q), before, 'the same at 01/01/2026 after the AN is validated');
+  RETURN NEXT is(before, 'Atlas 0 0 0 0 0 120.00 0 120.00', 'the invoice counted once');
+END $$;
+
+CREATE FUNCTION test."F8-8 the first month waits for its opening entries"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  jan int;
+BEGIN
+  PERFORM t.posted('2025-06-10');
+  PERFORM t.ready('2026-02-10');
+  PERFORM t.must('kenza', format('SELECT close.year_close(%s)', t.y('2025')));
+  jan := t.month('2026-01-15');
+  RETURN NEXT is((t.run('kenza', t.close('2026-01-15'))).code, 'SYNC-PER-01', 'refused while the AN draft is live');
+  RETURN NEXT is(t.track('month_track', jan),
+                 'drafts /journal/drafts 1 draft(s) still dated in this month | an_posted /journal/drafts Opening entries are not posted yet (SYNC-CLO-02)',
+                 'the tracker shows the an_posted row with its code');
+  PERFORM t.must('kenza', t.approve(t.an()));
+  RETURN NEXT is(t.track('month_track', jan), NULL, 'posted: nothing left');
+  RETURN NEXT is((t.run('kenza', t.close('2026-01-15'))).code, NULL, 'the month closes');
+END $$;
+
+CREATE FUNCTION test."F8-9 a loss puts the 1181 line on the debit side"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.posted('2025-06-10', 50);
+  PERFORM t.ready();
+  PERFORM t.must('kenza', format('SELECT close.year_close(%s)', t.y('2025')));
+  RETURN NEXT is(t.lines(t.an()), '5141 C 50.00 | 1181 D 50.00', 'D 1181');
+END $$;
+
+CREATE FUNCTION test."F8-10 a party is carried per account, and left out where it nets to 0"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.hand('2025-04-01', '[["3421", 120, 0, "Souk"], ["4421", 0, 120, "Souk"]]');
+  PERFORM t.hand('2025-04-02', '[["3421", 70, 0, "Medina"], ["3421", 0, 70, "Zitoun"]]');
+  PERFORM t.hand('2025-04-03', '[["3421", 40, 0, "Kasbah"], ["7111", 0, 40]]');
+  PERFORM t.hand('2025-04-04', '[["5141", 40, 0], ["3421", 0, 40, "Kasbah"]]', 'BQ');
+  PERFORM t.ready();
+  PERFORM t.must('kenza', format('SELECT close.year_close(%s)', t.y('2025')));
+  RETURN NEXT is(t.lines(t.an()),
+                 '3421 Medina D 70.00 | 3421 Souk D 120.00 | 3421 Zitoun C 70.00 | 4421 Souk C 120.00 | 5141 D 40.00 | 1181 C 40.00',
+                 'Souk on both accounts, Medina and Zitoun both, Kasbah not at all');
+END $$;
+
+CREATE FUNCTION test."F8-12 a rejected AN draft is rebuilt, once"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  old   uuid;
+  lines text;
+  rb    text := format('SELECT close.an_rebuild(%s)', t.y('2025'));
+BEGIN
+  PERFORM t.hand('2025-05-10', '[["3421", 120, 0, "Souk"], ["7111", 0, 120]]');
+  PERFORM t.ready();
+  PERFORM t.must('kenza', format('SELECT close.year_close(%s)', t.y('2025')));
+  old := t.an();
+  lines := t.lines(old);
+  PERFORM t.must('kenza', format('SELECT core.draft_reject(%L, %s, ''Verify carry forward'')', old, (SELECT version FROM core.draft_entry WHERE id = old)));
+  -- a rebuild that fails leaves the draft rejected
+  PERFORM t.must('salma', format('UPDATE core.party SET active = false WHERE id = %L', t.party('Souk')));
+  RETURN NEXT is((t.run('kenza', rb)).code, 'SYNC-ECR-17', 'a failed rebuild is refused');
+  RETURN NEXT is((SELECT status FROM core.draft_entry WHERE id = old), 'rejected'::core.draft_status, 'and leaves the draft rejected');
+  PERFORM t.must('salma', format('UPDATE core.party SET active = true WHERE id = %L', t.party('Souk')));
+  RETURN NEXT is((t.run('kenza', rb)).code, NULL, 'rebuilt');
+  RETURN NEXT is((SELECT string_agg(status::text || ' ' || created_by::text, ', ' ORDER BY created_at) FROM core.draft_entry WHERE journal_code = 'AN'),
+                 'discarded ' || (SELECT id FROM core.app_user WHERE role = 'system') || ', submitted ' || (SELECT id FROM core.app_user WHERE role = 'system'),
+                 'the original kept as discarded, one submitted replacement by system');
+  RETURN NEXT is(t.lines(t.an()), lines, 'with the same lines');
+  RETURN NEXT is((t.run('kenza', rb)).code, 'SYNC-ECR-10', 'no second rebuild while it is submitted');
+  PERFORM t.must('kenza', t.approve(t.an()));
+  RETURN NEXT is((t.run('kenza', rb)).code, 'SYNC-ECR-10', 'nor once it is posted');
+END $$;
+
+CREATE FUNCTION test."F8-13 a year ending 14/03 rolls into thirteen periods"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d    uuid;
+  last int;
+  v    json;
+BEGIN
+  PERFORM t.no_year();
+  PERFORM t.must('kenza', $q$SELECT core.fiscal_year_open('2024/25', '2024-03-15', '2025-03-14')$q$);
+  PERFORM t.today('2024-06-30');
+  PERFORM t.hand('2024-06-10', '[["3111", 800, 0], ["1111", 0, 800]]');
+  PERFORM t.today('2025-03-20');
+  d := t.draft('2025-03-15', 'salma', 50, 'Stock', '3111');
+  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', d))).code, 'SYNC-ECR-07', 'dated in the next year: waits for it');
+  PERFORM t.close_upto('2025-03-14');
+  last := t.month('2025-03-14');
+  v := t.must('kenza', format('SELECT close.year_close(%s)', t.y('2024/25')))::json;
+  RETURN NEXT is((SELECT format('%s %s %s %s', label, starts_on, ends_on, (SELECT count(*) FROM core.period p WHERE p.fiscal_year_id = y.id))
+                    FROM core.fiscal_year y WHERE id = (v ->> 'next_year_id')::int),
+                 '2025/26 2025-03-15 2026-03-14 13', 'the next year and its thirteen periods');
+  RETURN NEXT is((SELECT entry_date FROM core.draft_entry WHERE id = (v ->> 'an_draft_id')::uuid), '2025-03-15'::date, 'its AN on its first day');
+  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', d))).code, NULL, 'the same draft now submits');
+  RETURN NEXT is((t.run('kenza', format('SELECT core.period_reopen(%s, %L)', last, 'Correct payroll'))).code, 'SYNC-PER-03',
+                 'the closed year''s last month cannot reopen');
+END $$;
+
+CREATE FUNCTION test."F8-14 a year with nothing to carry closes without an AN draft"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  v json;
+BEGIN
+  PERFORM t.reversed(t.posted('2025-06-10'));
+  PERFORM t.ready();
+  v := t.must('kenza', format('SELECT close.year_close(%s)', t.y('2025')))::json;
+  RETURN NEXT is(v ->> 'an_draft_id', NULL, 'no AN draft');
+  RETURN NEXT is((SELECT count(*) FROM core.draft_entry WHERE journal_code = 'AN'), 0::bigint, 'none at all');
+  RETURN NEXT is((SELECT an_lines FROM close.rollover WHERE closed_year_id = t.y('2025')), 0, 'recorded as empty');
+  PERFORM t.ready('2026-02-05');
+  RETURN NEXT is((SELECT status FROM core.period WHERE id = t.month('2026-01-15')), 'closed', 'the first month then closes');
+END $$;
+
+CREATE FUNCTION test."F8-15 a parent's balance goes to its sub-account; a class 8 balance or an inactive party refuses"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  r t.result;
+BEGIN
+  PERFORM t.hand('2025-03-10', '[["3111", 800, 0], ["1111", 0, 800]]');
+  PERFORM t.must('salma', $q$INSERT INTO core.account (number, label) VALUES ('31111', 'Marchandises A'), ('31112', 'Marchandises B')$q$);
+  PERFORM t.must('salma', $q$UPDATE core.account SET active = false WHERE number = '31111'$q$);
+  -- a class 8 account, added as the migrations would (the app adds only sub-accounts)
+  INSERT INTO core.account (number, label) VALUES ('8811', 'Résultat test');
+  PERFORM t.hand('2025-03-11', '[["8811", 10, 0], ["7111", 0, 10]]');
+  PERFORM t.hand('2025-03-12', '[["3421", 60, 0, "Souk"], ["7111", 0, 60]]');
+  PERFORM t.ready();
+  r := t.year_close();
+  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-CLO-01 Year can''t close: Bilan doesn''t balance: account 8811 has a balance of 10,00',
+                 'a class 8 balance refuses');
+  PERFORM t.must('kenza', format('SELECT core.period_reopen(%s, %L)', t.month('2025-12-01'), 'Clear account 8811'));
+  PERFORM t.hand('2025-12-31', '[["7111", 10, 0], ["8811", 0, 10]]');
+  PERFORM t.must('kenza', t.close('2025-12-01'));
+  PERFORM t.must('salma', format('UPDATE core.party SET active = false WHERE id = %L', t.party('Souk')));
+  RETURN NEXT is((t.year_close()).code, 'SYNC-CLO-01', 'a carried party made inactive refuses');
+  PERFORM t.must('salma', format('UPDATE core.party SET active = true WHERE id = %L', t.party('Souk')));
+  RETURN NEXT is((t.year_close()).code, NULL, 'then the year closes');
+  RETURN NEXT is(t.lines(t.an()), '1111 C 800.00 | 31112 D 800.00 | 3421 Souk D 60.00 | 1181 C 60.00',
+                 '3111 carried onto 31112, its lowest postable sub-account');
+END $$;
