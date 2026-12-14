@@ -1,33 +1,37 @@
 # Reports
 
-Touches: `core/read-models.md`, `features/close.md`
+Touches: `core/read-models.md`, `core/ledger.md`, `features/close.md`
 
-SQL: `rep` (to write)
+SQL: `rep`
 
 ## F7 Reports
 
-- F7.1: Reports use C13; official = validated only; "Preview with drafts" is labelled "Preview — not official" and is not exportable.
-- F7.2: One fiscal year at a time; a range across two years → `SYNC-REP-01`.
-- F7.3: Trial balance: level (class, 2, 3, 4 digits, full account), date range; opening, debit, credit, closing; totals.
-- F7.4: General ledger: account range and dates; running balance; each line links to its entry.
-- F7.5: Journal report: one journal, date range, entries in number order, totals.
-- F7.6: Livre d'inventaire: for a closed year, the closing balance of every account, the bilan and the CPC in one export (`inventory_book`).
-- F7.7: CPC and bilan use the CGNC normal-model layouts in `rep.layout`, `rep.layout_line`, `rep.layout_map`, seeded by migration; the app has no write grant on them.
-- F7.8: Accounts map to rubrics by longest prefix; a sub-account inherits its parent's rubric.
-- F7.9: Each party's balance on a collective account is placed by its own sign (a customer in credit goes to customer advances in liabilities, never netted); a bank account in credit goes to treasury liabilities.
-- F7.10: Bilan assets show gross, depreciation and provisions, net.
-- F7.11: The bilan's "Résultat net de l'exercice" = the CPC result of that year, before and after it closes (its result reaches 1181 only through the next year's AN, F8.12); the N−1 column likewise.
-- F7.12: N−1 column from the previous closed year; empty for a first year.
-- F7.13: Assets ≠ liabilities → blocking alert naming the cause (balance on an unmapped prefix, e.g. class 8) and export refused (`SYNC-REP-02`).
-- F7.14: While opening entries are pending: banner "Opening entries not posted yet"; figures shown as they are.
-- F7.15: `with_drafts` is accepted only for screens; `core.export_log` refuses any parameter set with drafts.
+- F7.1: Reports use C13; official = validated entries only. "Preview with drafts" adds the live drafts (draft, submitted, rejected, the AN draft included), is labelled "Preview — not official" and is never exported; its totals may differ from the official ones.
+- F7.2: One fiscal year at a time: a `year_id`, or dates inside one year, bounds inclusive, `date_from ≤ date_to`; a date outside the year named, reversed or missing bounds, or a range across two years → `SYNC-REP-01`; an unknown year → not found (G6.1).
+- F7.3: Trial balance: level class, 2, 3 or 4 digits, or full; full = the exact accounts with lines in the year (old parents and inactive accounts included); a shorter level groups those exact rows by number prefix, each counted once; opening (from the year's start), debit, credit, closing; one total row.
+- F7.4: General ledger: the exact accounts from `account_from` to `account_to` inclusive, sub-accounts of `account_to` included; per account a running balance that starts from its balance in that year before `date_from` and adds debit − credit in (entry date, entry id, line number) order; each line carries its entry id and ref.
+- F7.5: Journal report: one journal, a date range; the entries dated in it in number order with their own numbers; totals. Over a whole year the numbers have no gap (C8.22).
+- F7.6: Livre d'inventaire (`inventory_book`): for a closed year only, the closing balance of every account with a line in the year, the bilan and the CPC, all read at one seal at or after the year's last sealed entry.
+- F7.7: CPC and bilan use the CGNC normal-model layouts in `rep.layout`, `rep.layout_line`, `rep.layout_map`, seeded by migration; the app has no write grant on them. A layout version applies from its `valid_from`; each column uses the latest version valid on its own date (greatest `valid_from`, then version): N at its date, N−1 at its year end.
+- F7.8: An account maps by its longest prefix in `rep.layout_map`; a sub-account inherits its parent's rubric. A map row names the line for a debit balance and the line for a credit balance (the same for most accounts) and the column: `gross`, `amort` or `net`.
+- F7.9: Balances are placed by sign per exact account, and per party on collective accounts (`needs_party`), before any netting: a customer in credit goes to customer advances in liabilities; a bank account in credit goes to treasury liabilities.
+- F7.10: Bilan assets show gross, amort (depreciation and provisions, a credit balance counted as a positive deduction) and net = gross − amort. Amounts on an asset line or a charge are debit − credit; on a liability line or a product, credit − debit.
+- F7.11: The bilan's "Résultat net de l'exercice" = the classes 6–7 credit − debit from the year's start through the bilan's date, at the same seal; at the year end it equals the CPC result, before and after the year closes (the result reaches 1181 only through the next year's AN, F8.12). The N−1 column likewise.
+- F7.12: N−1 column: the closed year that ends the day before N starts, at its year end, at the same seal; null for a first year; lines matched by code, a line only in N−1's version kept.
+- F7.13: A bilan is valid when its totals agree and no balance group is unmapped: an exact account, or account and party (F7.9), with a balance and no rubric, classes 8 and 9 and 1191/1199 included (F7.24). An invalid bilan gives a blocking alert listing the gaps, or the difference when there is none, and its export is refused (`SYNC-REP-02`).
+- F7.14: While opening entries are pending (F7.25): banner "Opening entries not posted yet"; figures shown as posted; exports allowed, with the same banner.
+- F7.15: `with_drafts` is for screens only: with a seal → `SYNC-REP-05`; `core.export_log` refuses any parameter set with drafts (`SYNC-EXP-02`).
 - F7.16: `rep.trial_balance(year_id, date_from, date_to, level, with_drafts, upto_seal)`: caller books readers.
 - F7.17: `rep.general_ledger(account_from, account_to, date_from, date_to, upto_seal)`: caller books readers.
 - F7.18: `rep.journal_report(journal, date_from, date_to, upto_seal)`: caller books readers.
-- F7.19: `rep.cpc(year_id, upto_seal)`: caller books readers; lines, N and N−1.
-- F7.20: `rep.bilan(year_id, as_of, upto_seal)`: caller books readers; lines (gross, amort, net), N and N−1, balanced flag.
-- F7.21: `rep.mapping_gaps(year_id)`: caller books readers; accounts with a balance and no rubric.
-- F7.22: `rep.bilan_balanced(year_id)` → boolean, the balanced flag of F7.20 at the year's last day, official figures: caller books readers and `sync_close`, which calls it in the annual close (F8.7).
+- F7.19: `rep.cpc(year_id, upto_seal)`: caller books readers; lines, N and N−1, over whole years.
+- F7.20: `rep.bilan(year_id, as_of, upto_seal)`: caller books readers; lines (gross, amort, net), N and N−1; with the valid flag (F7.13) and the pending flag (F7.25).
+- F7.21: `rep.mapping_gaps(year_id, as_of, upto_seal)` (as_of defaults to the year end): caller books readers; the unmapped balance groups (account, party, balance).
+- F7.22: `rep.bilan_balanced(year_id)` → boolean: F7.13's validity at the year's last day, official figures, no seal, whatever the year's status: caller books readers and `sync_close`, which calls it in the annual close (F8.7); it runs as `sync_rep`.
+- F7.23: Export check (stud 8, C16.20) of `cpc`, `bilan` and `inventory_book`, at the stamp's seal: a layout valid on the period's last day (`SYNC-REP-03`); a valid bilan for `bilan` and `inventory_book` (`SYNC-REP-02`); for `inventory_book` a closed year with no entry sealed above the stamp's seal (`SYNC-REP-04`).
+- F7.24: 1191 and 1199 have no rubric: the computed result line is the bilan's only result.
+- F7.25: Opening entries are pending for a year at a seal when no AN entry of that year is visible at that seal and either a live AN draft is dated the year's first day or an AN entry is sealed above it. A year that never needed one (a first year, or nothing to carry) is never pending.
+- F7.26: Report amounts are numeric with 2 decimals; totals are not bounded by the line amount limit (G1.1).
 
 ## Tables
 
@@ -35,28 +39,27 @@ Columns of the schema, until its migration exists (G0.2).
 
 ```sql
 rep.layout
-  code        text not null check (code in ('cpc','bilan_actif','bilan_passif'))
+  code        text not null check (code in ('cpc','bilan'))
   version     int  not null
   valid_from  date not null
   pk (code, version)
 
 rep.layout_line
   layout_code, layout_version, line_code text
+  side         text not null check (side in ('actif','passif','charge','produit','result'))
   label        text not null                       -- official French
-  parent_code  text null
   sort_order   int not null
-  kind         text not null check (kind in ('heading','rubric','total'))
+  kind         text not null check (kind in ('rubric','total'))
   formula      text null                           -- totals: '+A +B -C' over line codes
   pk (layout_code, layout_version, line_code)
 
 rep.layout_map
   layout_code, layout_version
   account_prefix  text not null
-  line_code       text not null
+  debit_line      text not null                    -- where a debit balance goes
+  credit_line     text not null                    -- where a credit balance goes
   column_kind     text not null default 'net' check (column_kind in ('gross','amort','net'))
-  sign_rule       text not null default 'any' check (sign_rule in ('any','debit','credit','by_party'))
-  alt_line_code   text null                        -- where an opposite-sign balance goes
-  pk (layout_code, layout_version, account_prefix, column_kind)
+  pk (layout_code, layout_version, account_prefix)
 ```
 
 ## Error codes
@@ -64,19 +67,26 @@ rep.layout_map
 Code · HTTP · message.
 
 - SYNC-REP-01 · 422 · One fiscal year at a time
-- SYNC-REP-02 · 409 · Bilan doesn't balance; see the unmapped accounts
+- SYNC-REP-02 · 409 · Bilan doesn't balance; see the mapping gaps
+- SYNC-REP-03 · 409 · Choose a period with a statement layout
+- SYNC-REP-04 · 409 · Close the year before exporting the inventory book
+- SYNC-REP-05 · 422 · Remove the seal cutoff to preview live drafts
 
 ## Tests
 
-- [F7-1] trial balance: total debit = total credit, and closing debits = closing credits.
-- [F7-2] every seeded postable account maps to exactly one rubric.
-- [F7-3] the demo bilan balances, and its result line equals the CPC result.
-- [F7-4] a customer with a credit balance appears in liabilities, not netted.
-- [F7-5] a preview with drafts is labelled and its export is refused.
-- [F7-6] the journal report lists entries in number order with no gap.
-- [F7-7] the N−1 column equals the closed year's own figures.
-- [F7-8] a range across two fiscal years → refused.
-- [F7-9] the livre d'inventaire of a closed year equals its closing trial balance, bilan and CPC.
-- [F7-10] a balance on a class 8 account → blocking alert naming the account; export → `SYNC-REP-02`.
-- [F7-11] reports of a year whose opening entries are pending show the banner.
-- [F7-12] a closed year's bilan still shows its result and balances; an annual close of a year whose bilan doesn't balance → `SYNC-CLO-01`.
+- [F7-1] trial balance: February 5161 gives (100, 0, 30, 70), one total row, debits = credits; levels group exact rows once; two 600 000 000 000,00 entries total 1 200 000 000 000,00.
+- [F7-2] every seeded postable account of classes 1–7 but 1191/1199 maps to exactly one rubric, its debit line and credit line on the side their signs belong to.
+- [F7-3] the bilan of a small year gives exact figures and balances; its result line equals the CPC result at the year end, and the result through June at a June date.
+- [F7-4] on 3421, customer A D 120 and customer B C 70 → 120 in assets and 70 in liabilities; a supplier in debit → assets; an overdrawn bank → liabilities.
+- [F7-5] a preview with a draft shows its amounts and is labelled; with a seal → `SYNC-REP-05`; its export → `SYNC-EXP-02`.
+- [F7-6] the journal report over a year has no gap; January alone gives its own numbers 1 and 3 in order, totals 40.
+- [F7-7] the N−1 column equals the closed year's own figures at its year end; a first year has none.
+- [F7-8] a range across two years, a date outside the year named, or reversed dates → `SYNC-REP-01`; an unknown year → not found.
+- [F7-9] the livre d'inventaire of a closed year equals its closing trial balance (old parent included), bilan and CPC at one seal.
+- [F7-10] a class 8 balance, and an unmapped 3421 with D 120 and C 120 on two customers → both listed as gaps though totals agree; bilan export → `SYNC-REP-02`, one refusal row, no export row.
+- [F7-11] the pending flag: none for a first year or after a rollover with nothing to carry; set while the AN draft is live and at a seal below its posting; cleared once posted.
+- [F7-12] a closed year's bilan still shows its result and balances; an annual close of a year with an unmapped balance → `SYNC-CLO-01`, nothing rolled.
+- [F7-13] buildings D 1000 with depreciation C 200 → (1000, 200, 800); a receivable of 120 with a provision of 20 → (120, 20, 100).
+- [F7-14] the general ledger of 5161 from 100: C 30 then D 10 on one day → 70 then 80, in entry id order; another account starts from its own balance.
+- [F7-15] at seal 0, 40 and 41 the trial balance, ledger, journal, bilan and CPC show only the entries sealed at or below it.
+- [F7-16] exports: an inventory book of an open year → `SYNC-REP-04`; a CPC before any layout → `SYNC-REP-03`; `rep.bilan_balanced` runs for `sync_close` and the books readers only.

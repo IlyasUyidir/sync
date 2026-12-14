@@ -211,6 +211,12 @@ Areas: close, bank, tva, reports
 SQL: no
 Verify: The close checklist asks for exactly the states that bank, TVA and reports can report.
 
+### reports-export
+Status: next
+Areas: reports, read-models, ledger, audit, close
+SQL: no
+Verify: Every statement and export reads one fiscal year at one seal, its checks refuse through core before anything is written, and the annual close's bilan check is the reports' own.
+
 ### year-close
 Status: next
 Areas: close, ledger, drafts, referentials, audit, invoices, tva

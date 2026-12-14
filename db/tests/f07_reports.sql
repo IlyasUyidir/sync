@@ -1,0 +1,328 @@
+-- Reports (features/reports.md).
+
+INSERT INTO core.party (kind, name, is_professional, ice) VALUES
+  ('customer', 'Souk', true, '000000000000388'), ('customer', 'Medina', true, '000000000000194');
+
+-- ---------------------------------------------------------------- helpers of this file
+
+CREATE FUNCTION t.today(d date) RETURNS void
+  LANGUAGE sql
+BEGIN ATOMIC
+  UPDATE core.company SET demo_today = d;
+END;
+
+-- An entry written by hand, posted: lines [[account, debit, credit, party name]].
+CREATE FUNCTION t.hand(on_date date, lines jsonb, journal text DEFAULT 'OD') RETURNS bigint
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  d uuid := t.must('salma', format(
+    'INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES (%L, %L, ''By hand'', ''H-1'') RETURNING id', journal, on_date));
+BEGIN
+  PERFORM t.must('salma', format(
+    'INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, party_id) SELECT %L, n, l ->> 0, (l ->> 1)::numeric, (l ->> 2)::numeric, (l ->> 3)::uuid FROM jsonb_array_elements(%L) WITH ORDINALITY x(l, n)',
+    d, (SELECT jsonb_agg(CASE WHEN l ->> 3 IS NULL THEN l ELSE jsonb_set(l, '{3}', to_jsonb(t.party(l ->> 3))) END ORDER BY n)
+          FROM jsonb_array_elements(lines) WITH ORDINALITY x(l, n))));
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  RETURN t.must('kenza', t.approve(d))::bigint;
+END
+$$;
+
+CREATE FUNCTION t.y(label text DEFAULT '2025') RETURNS int
+  LANGUAGE sql STABLE
+  RETURN (SELECT id FROM core.fiscal_year WHERE fiscal_year.label = y.label);
+
+CREATE FUNCTION t.seal() RETURNS bigint
+  LANGUAGE sql STABLE
+  RETURN (SELECT coalesce(max(id), 0) FROM core.entry_seal);
+
+-- A report as text, read as Salma: its rows joined by ' | ', each row's columns by spaces.
+CREATE FUNCTION t.rep(q text) RETURNS text
+  LANGUAGE sql
+  RETURN t.must('salma', format($f$SELECT string_agg(concat_ws(' ', VARIADIC (SELECT array_agg(v) FROM json_each_text(row_to_json(x)) j(k, v))), ' | ') FROM (%s) x$f$, q));
+
+-- Lines of the bilan with an amount: code gross/amort/net.
+CREATE FUNCTION t.bilan(year_label text DEFAULT '2025', as_of date DEFAULT NULL, seal bigint DEFAULT NULL) RETURNS text
+  LANGUAGE sql
+  RETURN t.must('salma', format($q$SELECT string_agg(line_code || ' ' || concat_ws('/', gross, amort, net), ' | ')
+                                    FROM rep.bilan(%s, %L, %L) WHERE kind = 'rubric' AND net <> 0$q$, t.y(year_label), as_of, seal));
+
+CREATE FUNCTION t.line(year_label text, code text, as_of date DEFAULT NULL) RETURNS numeric
+  LANGUAGE sql
+  RETURN t.must('salma', format('SELECT net FROM rep.bilan(%s, %L) WHERE line_code = %L', t.y(year_label), as_of, code))::numeric;
+
+CREATE FUNCTION t.export(kind text, params jsonb) RETURNS text
+  LANGUAGE sql IMMUTABLE
+  RETURN format('SELECT core.export_log(%L, %L)', kind, params);
+
+-- ---------------------------------------------------------------- tests
+
+CREATE FUNCTION test."F7-1 trial balance by month and level, one total, unbounded totals"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  tb text := 'SELECT * FROM rep.trial_balance(%s, %L, %L, %L)';
+BEGIN
+  PERFORM t.hand('2025-01-10', '[["5161", 100, 0], ["1111", 0, 100]]');
+  PERFORM t.hand('2025-02-10', '[["6111", 30, 0], ["5161", 0, 30]]');
+  RETURN NEXT is(t.rep(format(tb, t.y(), '2025-02-01', '2025-02-28', 'full')),
+                 '1111 Capital social -100.00 0.00 0.00 -100.00 | 5161 Caisses 100.00 0.00 30.00 70.00 | 6111 Achats de marchandises (groupe A) 0.00 30.00 0.00 30.00 | Total 0.00 30.00 30.00 0.00',
+                 'February: openings, movements, closings and one total row');
+  RETURN NEXT is(t.rep(format(tb, t.y(), '2025-01-01', '2025-02-28', '2')),
+                 '11 0.00 0.00 100.00 -100.00 | 51 0.00 100.00 30.00 70.00 | 61 0.00 30.00 0.00 30.00 | Total 0.00 130.00 130.00 0.00',
+                 'by 2 digits: each exact row counted once');
+  PERFORM t.hand('2025-03-10', '[["5161", 600000000000, 0], ["1111", 0, 600000000000]]');
+  PERFORM t.hand('2025-03-11', '[["5161", 600000000000, 0], ["1111", 0, 600000000000]]');
+  RETURN NEXT is(t.must('salma', format('SELECT closing FROM rep.trial_balance(%s, NULL, NULL) WHERE account_no = ''5161''', t.y())),
+                 '1200000000070.00', 'a total past the line limit');
+END $$;
+
+CREATE FUNCTION test."F7-2 every seeded account has one rubric, on the side its sign belongs to"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN NEXT is((SELECT string_agg(a.number, ', ') FROM core.account a
+                   WHERE core.is_postable(a.number) AND a.class BETWEEN 1 AND 7 AND a.number NOT IN ('1191', '1199')
+                     AND (rep.map_of(CASE WHEN a.class IN (6, 7) THEN 'cpc' ELSE 'bilan' END, 1, a.number)).account_prefix IS NULL),
+                 NULL, 'no seeded account without a rubric');
+  RETURN NEXT is((SELECT count(*) FROM rep.layout_map m WHERE m.account_prefix LIKE '119%'), 0::bigint, 'none for 1191 and 1199');
+  RETURN NEXT is((SELECT string_agg(m.account_prefix, ', ') FROM rep.layout_map m
+                   JOIN rep.layout_line d ON (d.layout_code, d.layout_version, d.line_code) = (m.layout_code, m.layout_version, m.debit_line)
+                   JOIN rep.layout_line c ON (c.layout_code, c.layout_version, c.line_code) = (m.layout_code, m.layout_version, m.credit_line)
+                  WHERE m.debit_line <> m.credit_line AND (d.side <> 'actif' OR c.side <> 'passif')),
+                 NULL, 'a split row sends a debit to assets and a credit to liabilities');
+  RETURN NEXT is((SELECT count(*) FROM rep.layout_line WHERE kind = 'rubric'
+                   AND line_code NOT IN (SELECT debit_line FROM rep.layout_map UNION SELECT credit_line FROM rep.layout_map UNION SELECT 'P_RESULTAT')),
+                 0::bigint, 'every rubric is reachable');
+  RETURN NEXT is((t.run('salma', $q$INSERT INTO rep.layout (code, version, valid_from) VALUES ('cpc', 9, '2025-01-01')$q$)).code, '42501',
+                 'the app cannot write a layout');
+END $$;
+
+CREATE FUNCTION test."F7-3 a small year's bilan balances; its result is the CPC's, and June's own"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.today('2025-12-31');
+  PERFORM t.hand('2025-01-10', '[["5141", 1000, 0], ["1111", 0, 1000]]', 'BQ');
+  PERFORM t.hand('2025-03-10', '[["5161", 100, 0], ["7111", 0, 100]]');
+  PERFORM t.hand('2025-10-10', '[["6111", 60, 0], ["5161", 0, 60]]');
+  RETURN NEXT is(t.bilan(), 'A_BANQ 1000.00/0.00/1000.00 | A_CAISSE 40.00/0.00/40.00 | P_CAP 1000.00 | P_RESULTAT 40.00', 'year end');
+  RETURN NEXT is(t.line('2025', 'A_TG') || '/' || t.line('2025', 'P_TG'), '1040.00/1040.00', 'it balances');
+  RETURN NEXT is(t.must('salma', format($q$SELECT string_agg(line_code || ' ' || amount, ' | ') FROM rep.cpc(%s) WHERE kind = 'rubric' AND amount <> 0$q$, t.y())),
+                 'C_VM 100.00 | C_ARM 60.00', 'the CPC');
+  RETURN NEXT is(t.must('salma', format($q$SELECT amount FROM rep.cpc(%s) WHERE line_code = 'C_RN'$q$, t.y()))::numeric, t.line('2025', 'P_RESULTAT'),
+                 'the bilan''s result is the CPC''s');
+  RETURN NEXT is(t.bilan('2025', '2025-06-30'), 'A_BANQ 1000.00/0.00/1000.00 | A_CAISSE 100.00/0.00/100.00 | P_CAP 1000.00 | P_RESULTAT 100.00',
+                 'at 30 June: the result through June');
+  RETURN NEXT is(t.must('salma', format($q$SELECT bool_and(valid) FROM rep.bilan(%s, '2025-06-30')$q$, t.y())), 'true', 'valid');
+END $$;
+
+CREATE FUNCTION test."F7-4 balances are placed by their own sign, per party"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.hand('2025-03-10', '[["3421", 120, 0, "Souk"], ["7111", 0, 120]]');
+  PERFORM t.hand('2025-03-11', '[["5161", 70, 0], ["3421", 0, 70, "Medina"]]');
+  PERFORM t.hand('2025-03-12', '[["4411", 50, 0, "Atlas"], ["5161", 0, 50]]');
+  PERFORM t.hand('2025-03-13', '[["6111", 500, 0], ["5141", 0, 500]]', 'BQ');
+  RETURN NEXT is(t.bilan(), 'A_FDAA 50.00/0.00/50.00 | A_CLIENTS 120.00/0.00/120.00 | A_CAISSE 20.00/0.00/20.00 | P_RESULTAT -380.00 | P_CLCRED 70.00 | P_BANQ 500.00',
+                 'customer A in assets, customer B in liabilities, a supplier in debit in assets, the overdrawn bank in liabilities');
+  RETURN NEXT is(t.line('2025', 'A_TG'), t.line('2025', 'P_TG'), 'balanced');
+END $$;
+
+CREATE FUNCTION test."F7-5 a preview adds the drafts, never with a seal nor in an export"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  q text := 'SELECT debit FROM rep.trial_balance(%s, NULL, NULL, ''full'', %L) WHERE account_no = ''6131''';
+BEGIN
+  PERFORM t.posted('2025-05-10', 300);
+  PERFORM t.draft('2025-05-12', 'salma', 1000);
+  RETURN NEXT is(t.must('salma', format(q, t.y(), false)), '300.00', 'official: the validated entry');
+  RETURN NEXT is(t.must('salma', format(q, t.y(), true)), '1300.00', 'preview: with the draft');
+  RETURN NEXT is((t.run('salma', format('SELECT * FROM rep.trial_balance(%s, NULL, NULL, ''full'', true, 5)', t.y()))).code, 'SYNC-REP-05',
+                 'a preview with a seal is refused');
+  RETURN NEXT is((t.run('salma', t.export('trial_balance', jsonb_build_object('year_id', t.y(), 'with_drafts', true)))).code, 'SYNC-EXP-02',
+                 'its export is refused');
+END $$;
+
+CREATE FUNCTION test."F7-6 the journal report keeps each entry's own number"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.hand('2025-01-10', '[["6111", 10, 0], ["1111", 0, 10]]');
+  PERFORM t.hand('2025-02-02', '[["6111", 20, 0], ["1111", 0, 20]]');
+  PERFORM t.hand('2025-01-20', '[["6111", 30, 0], ["1111", 0, 30]]');
+  RETURN NEXT is(t.rep(format($q$SELECT number, debit, credit FROM rep.journal_report('OD', '2025-01-01', '2025-12-31')$q$)),
+                 '1 10.00 10.00 | 2 20.00 20.00 | 3 30.00 30.00 | 60.00 60.00', 'the year: no gap');
+  RETURN NEXT is(t.rep(format($q$SELECT number, debit, credit FROM rep.journal_report('OD', '2025-01-01', '2025-01-31')$q$)),
+                 '1 10.00 10.00 | 3 30.00 30.00 | 40.00 40.00', 'January: its own numbers 1 and 3, totals 40');
+END $$;
+
+CREATE FUNCTION test."F7-7 the N-1 column is the closed year's own figures"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.hand('2025-03-10', '[["5161", 100, 0], ["7111", 0, 100]]');
+  RETURN NEXT is(t.must('salma', format('SELECT count(*) FROM rep.bilan(%s) WHERE net_n1 IS NOT NULL', t.y())), '0', 'a first year has none');
+  PERFORM t.opening_draft();
+  RETURN NEXT is(t.rep(format('SELECT line_code, net_n1 FROM rep.bilan(%s)', t.y('2026'))),
+                 t.rep(format('SELECT line_code, net FROM rep.bilan(%s)', t.y('2025'))), 'the bilan''s N-1 = 2025''s own');
+  RETURN NEXT ok(t.rep(format('SELECT line_code, net_n1 FROM rep.bilan(%s)', t.y('2026'))) LIKE '%P_RESULTAT 100.00%', 'its result included');
+  RETURN NEXT is(t.rep(format('SELECT line_code, amount_n1 FROM rep.cpc(%s)', t.y('2026'))),
+                 t.rep(format('SELECT line_code, amount FROM rep.cpc(%s)', t.y('2025'))), 'the CPC''s too');
+END $$;
+
+CREATE FUNCTION test."F7-8 one fiscal year at a time"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  tb text := 'SELECT * FROM rep.trial_balance(%s, %L, %L)';
+BEGIN
+  RETURN NEXT is((t.run('salma', format(tb, 'NULL', '2025-12-01', '2026-01-31'))).code, 'SYNC-REP-01', 'across two years');
+  RETURN NEXT is((t.run('salma', format(tb, t.y(), '2024-12-01', '2024-12-31'))).code, 'SYNC-REP-01', 'outside the year named');
+  RETURN NEXT is((t.run('salma', format(tb, t.y(), '2025-06-30', '2025-06-01'))).code, 'SYNC-REP-01', 'reversed');
+  RETURN NEXT is((t.run('salma', $q$SELECT * FROM rep.general_ledger('5', '5', '2025-12-01', '2026-01-31')$q$)).code, 'SYNC-REP-01', 'the ledger too');
+  RETURN NEXT is((t.run('salma', format(tb, 99999, NULL, NULL))).code, 'P0002', 'an unknown year: not found');
+END $$;
+
+CREATE FUNCTION test."F7-9 the livre d'inventaire of a closed year, at one seal"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  st json;
+BEGIN
+  PERFORM t.hand('2025-03-10', '[["3111", 80, 0], ["1111", 0, 80]]');
+  PERFORM t.must('salma', $q$INSERT INTO core.account (number, label) VALUES ('31111', 'Marchandises A')$q$);
+  PERFORM t.hand('2025-03-11', '[["31111", 20, 0], ["1111", 0, 20]]');
+  RETURN NEXT is((t.run('salma', t.export('inventory_book', jsonb_build_object('year_id', t.y())))).code, 'SYNC-REP-04', 'an open year: refused');
+  PERFORM t.opening_draft();
+  st := t.must('salma', t.export('inventory_book', jsonb_build_object('year_id', t.y())))::json;
+  RETURN NEXT is((st ->> 'upto_seal')::bigint, t.seal(), 'closed: stamped at the last seal');
+  RETURN NEXT is(t.rep(format($q$SELECT account_no, closing FROM rep.trial_balance(%s, NULL, NULL, 'full', false, %s) WHERE account_no IS NOT NULL$q$,
+                             t.y(), st ->> 'upto_seal')),
+                 '1111 -100.00 | 3111 80.00 | 31111 20.00', 'its closing trial balance, the old parent included');
+  RETURN NEXT is(t.rep(format($q$SELECT account_no, closing FROM rep.trial_balance(%s, NULL, NULL, '4', false, %s) WHERE account_no IS NOT NULL$q$,
+                             t.y(), st ->> 'upto_seal')),
+                 '1111 -100.00 | 3111 100.00', 'by 4 digits, once');
+  RETURN NEXT is(t.bilan('2025', NULL, (st ->> 'upto_seal')::bigint), 'A_MARCH 100.00/0.00/100.00 | P_CAP 100.00', 'its bilan at that seal');
+END $$;
+
+CREATE FUNCTION test."F7-10 unmapped balances are listed though the totals agree"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  n  bigint := (SELECT max(id) FROM core.audit_log);
+  ex bigint := (SELECT count(*) FROM core.export_log);
+BEGIN
+  -- class 8 accounts, added as the migrations would; 342 unmapped by hand
+  INSERT INTO core.account (number, label) VALUES ('8811', 'Résultat test'), ('8812', 'Résultat test 2');
+  DELETE FROM rep.layout_map WHERE account_prefix = '342';
+  PERFORM t.hand('2025-03-10', '[["8811", 100, 0], ["8812", 0, 100]]');
+  PERFORM t.hand('2025-03-11', '[["3421", 120, 0, "Souk"], ["3421", 0, 120, "Medina"]]');
+  RETURN NEXT is(t.line('2025', 'A_TG'), t.line('2025', 'P_TG'), 'the totals agree');
+  RETURN NEXT is(t.rep(format('SELECT account_no, party_name, balance FROM rep.mapping_gaps(%s)', t.y())),
+                 '3421 Medina -120.00 | 3421 Souk 120.00 | 8811 100.00 | 8812 -100.00', 'every group listed, per party');
+  RETURN NEXT is(t.must('salma', format('SELECT bool_and(NOT valid) FROM rep.bilan(%s)', t.y())), 'true', 'the bilan is not valid');
+  n := (SELECT max(id) FROM core.audit_log);
+  RETURN NEXT is((t.run('salma', t.export('bilan', jsonb_build_object('year_id', t.y())))).code, 'SYNC-REP-02', 'its export is refused');
+  RETURN NEXT results_eq(format('SELECT category, action FROM core.audit_log WHERE id > %s', n), $q$VALUES ('refusal', 'export_log')$q$,
+                         'one refusal row');
+  RETURN NEXT is((SELECT count(*) FROM core.export_log), ex, 'no export row');
+END $$;
+
+CREATE FUNCTION test."F7-11 the pending flag"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  pend text := 'SELECT bool_and(pending) FROM rep.bilan(%s, NULL, %L)';
+  d    uuid;
+  s0   bigint;
+BEGIN
+  RETURN NEXT is(t.must('salma', format(pend, t.y(), NULL)), 'false', 'a first year: never');
+  PERFORM t.opening_draft();
+  RETURN NEXT is(t.must('salma', format(pend, t.y('2026'), NULL)), 'false', 'nothing carried: never');
+  -- an AN draft, as the builder would make it
+  INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref, created_by)
+  VALUES ('AN', '2026-01-01', 'Opening entries 2026', 'AN-2026', (SELECT id FROM core.app_user WHERE role = 'system'))
+  RETURNING id INTO d;
+  INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit) VALUES (d, 1, '5161', 10, 0), (d, 2, '1111', 0, 10);
+  UPDATE core.draft_entry SET status = 'submitted', submitted_at = now() WHERE id = d;
+  RETURN NEXT is(t.must('salma', format(pend, t.y('2026'), NULL)), 'true', 'while the AN draft is live');
+  s0 := t.seal();
+  PERFORM t.must('kenza', t.approve(d));
+  RETURN NEXT is(t.must('salma', format(pend, t.y('2026'), NULL)), 'false', 'cleared once posted');
+  RETURN NEXT is(t.must('salma', format(pend, t.y('2026'), s0)), 'true', 'still pending at a seal before its posting');
+END $$;
+
+CREATE FUNCTION test."F7-12 the annual close checks the reports' bilan"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  r t.result;
+BEGIN
+  -- a class 5 account with no rubric, added as the migrations would
+  INSERT INTO core.account (number, label) VALUES ('5211', 'Compte test');
+  PERFORM t.hand('2025-03-10', '[["5161", 90, 0], ["1111", 0, 90]]');
+  PERFORM t.hand('2025-03-11', '[["5161", 40, 0], ["7111", 0, 40]]');
+  PERFORM t.hand('2025-03-12', '[["5211", 25, 0], ["5161", 0, 25]]');
+  PERFORM t.today('2026-01-10');
+  PERFORM t.close_upto('2025-12-31');
+  r := t.run('kenza', format('SELECT close.year_close(%s)', t.y()));
+  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-CLO-01 Year can''t close: Bilan doesn''t balance; see the unmapped accounts',
+                 'an unmapped balance refuses the close, through the reports');
+  RETURN NEXT is((SELECT count(*) FROM core.fiscal_year), 1::bigint, 'nothing rolled');
+  PERFORM t.must('kenza', format('SELECT core.period_reopen(%s, %L)', t.month('2025-12-01'), 'Clear account 5211'));
+  PERFORM t.hand('2025-12-31', '[["5161", 25, 0], ["5211", 0, 25]]');
+  PERFORM t.must('kenza', t.close('2025-12-01'));
+  RETURN NEXT is((t.run('kenza', format('SELECT close.year_close(%s)', t.y()))).code, NULL, 'cleared: the year closes');
+  RETURN NEXT is(t.bilan(), 'A_CAISSE 130.00/0.00/130.00 | P_CAP 90.00 | P_RESULTAT 40.00', 'closed, its bilan still shows its result');
+  RETURN NEXT is(t.must('salma', format('SELECT bool_and(valid) FROM rep.bilan(%s)', t.y())), 'true', 'and balances');
+END $$;
+
+CREATE FUNCTION test."F7-13 assets show gross, depreciation and provisions, net"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.hand('2025-03-10', '[["2321", 1000, 0], ["1111", 0, 1000]]');
+  PERFORM t.hand('2025-03-11', '[["6193", 200, 0], ["2832", 0, 200]]');
+  PERFORM t.hand('2025-03-12', '[["3421", 120, 0, "Souk"], ["7111", 0, 120]]');
+  PERFORM t.hand('2025-03-13', '[["6193", 20, 0], ["3942", 0, 20]]');
+  RETURN NEXT is(t.bilan(), 'A_CONS 1000.00/200.00/800.00 | A_CLIENTS 120.00/20.00/100.00 | P_CAP 1000.00 | P_RESULTAT -100.00',
+                 'buildings and a receivable, with their deductions');
+  RETURN NEXT is(t.must('salma', format($q$SELECT concat_ws('/', gross, amort, net) FROM rep.bilan(%s) WHERE line_code = 'A_CORP'$q$, t.y())),
+                 '1000.00/200.00/800.00', 'and their totals');
+END $$;
+
+CREATE FUNCTION test."F7-14 the general ledger runs from each account's own balance"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.hand('2025-04-10', '[["5161", 100, 0], ["1111", 0, 100]]');
+  PERFORM t.hand('2025-05-02', '[["6111", 30, 0], ["5161", 0, 30]]');
+  PERFORM t.hand('2025-05-02', '[["5161", 10, 0], ["1111", 0, 10]]');
+  RETURN NEXT is(t.rep($q$SELECT account_no, label, balance FROM rep.general_ledger('5161', '5161', '2025-05-01', '2025-05-31')$q$),
+                 '5161 Opening balance 100.00 | 5161 By hand 70.00 | 5161 By hand 80.00', '70 then 80, in entry order');
+  RETURN NEXT is(t.rep($q$SELECT account_no, balance FROM rep.general_ledger('1111', '5161', '2025-05-01', '2025-05-31') WHERE account_no = '1111'$q$),
+                 '1111 -100.00 | 1111 -110.00', 'another account from its own balance');
+  RETURN NEXT is(t.must('salma', $q$SELECT count(*) FROM rep.general_ledger('1111', '5161', '2025-05-01', '2025-05-31') WHERE entry_id IS NULL AND label <> 'Opening balance'$q$),
+                 '0', 'each line names its entry');
+END $$;
+
+CREATE FUNCTION test."F7-15 every report reads only what is sealed at its seal"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s1 bigint;
+BEGIN
+  PERFORM t.hand('2025-03-10', '[["5161", 100, 0], ["7111", 0, 100]]');
+  s1 := t.seal();
+  PERFORM t.hand('2025-03-09', '[["6111", 40, 0], ["5161", 0, 40]]');
+  RETURN NEXT is(t.must('salma', format($q$SELECT debit FROM rep.trial_balance(%s, NULL, NULL, 'full', false, 0) WHERE account_no IS NULL$q$, t.y())),
+                 '0.00', 'seal 0: nothing');
+  RETURN NEXT is(t.must('salma', format($q$SELECT debit FROM rep.trial_balance(%s, NULL, NULL, 'full', false, %s) WHERE account_no IS NULL$q$, t.y(), s1)),
+                 '100.00', 'the first seal: the first entry only, though the second is dated earlier');
+  RETURN NEXT is(t.rep(format($q$SELECT balance FROM rep.general_ledger('5161', '5161', '2025-01-01', '2025-12-31', %s)$q$, s1)), '0.00 | 100.00', 'the ledger');
+  RETURN NEXT is(t.rep(format($q$SELECT number FROM rep.journal_report('OD', '2025-01-01', '2025-12-31', %s) WHERE number IS NOT NULL$q$, s1)), '1', 'the journal');
+  RETURN NEXT is(t.bilan('2025', NULL, s1), 'A_CAISSE 100.00/0.00/100.00 | P_RESULTAT 100.00', 'the bilan');
+  RETURN NEXT is(t.must('salma', format($q$SELECT amount FROM rep.cpc(%s, %s) WHERE line_code = 'C_RN'$q$, t.y(), s1)), '100.00', 'the CPC');
+  RETURN NEXT is(t.bilan(), 'A_CAISSE 60.00/0.00/60.00 | P_RESULTAT 60.00', 'unpinned: both');
+END $$;
+
+CREATE FUNCTION test."F7-16 statement exports are checked; the bilan check is for close and the readers only"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN NEXT is((t.run('kenza', t.export('inventory_book', jsonb_build_object('year_id', t.y())))).code, 'SYNC-REP-04', 'an inventory book of an open year');
+  RETURN NEXT is((t.run('kenza', t.export('bilan', jsonb_build_object('year_id', t.y())))).code, NULL, 'a valid bilan exports');
+  UPDATE rep.layout SET valid_from = '2030-01-01';
+  RETURN NEXT is((t.run('kenza', t.export('cpc', jsonb_build_object('year_id', t.y())))).code, 'SYNC-REP-03', 'a CPC before any layout');
+  RETURN NEXT results_eq($q$SELECT r FROM unnest(ARRAY['accountant', 'finance_manager', 'auditor', 'sync_close', 'sysadmin', 'sync_inv', 'sync_tva', 'sync_bank']) r
+                             WHERE has_function_privilege(r, 'rep.bilan_balanced(int)', 'EXECUTE') ORDER BY 1$q$,
+                         $q$VALUES ('accountant'), ('auditor'), ('finance_manager'), ('sync_close')$q$, 'rep.bilan_balanced: books readers and sync_close');
+  RETURN NEXT is((t.run('ilyas', format('SELECT rep.bilan_balanced(%s)', t.y()))).code, '42501', 'not the Sysadmin');
+END $$;

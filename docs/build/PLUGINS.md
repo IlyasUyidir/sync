@@ -4,7 +4,7 @@ SQL: `core_plugins`
 
 ## C16 Plugin contract (studs)
 
-- C16.1: Each plugin owns one schema through its own owner role and reaches core only through studs 1–7 (a stud function may call an inner `_put` function of core, so that one is granted too; `core.draft_create_system`, `core.year_rollover`, `core.close_check_messages`: non-stud entries of `sync_close`, F8).
+- C16.1: Each plugin owns one schema through its own owner role and reaches core only through studs 1–8 (a stud function may call an inner `_put` function of core, so that one is granted too; `core.draft_create_system`, `core.year_rollover`, `core.close_check_messages`: non-stud entries of `sync_close`, F8).
 - C16.2: Stud 1, read: SELECT on core views and on the core tables listed in its migration, each with one `<role>_select` policy written there, and EXECUTE on `core.today()` and the core read functions its rules call.
 - C16.3: Stud 2, create drafts: EXECUTE `core.draft_from_template`, `core.draft_regenerate`, `core.draft_create_lines`, `core.template_preview`, and `core.draft_discard` to replace a draft it made; drafts are made and discarded as the calling user (`core.me()`).
 - C16.4: Stud 3, attach data: EXECUTE `core.draft_set_meta`, writing only `meta -> <its meta key>`; meta is copied to the entry at validation.
@@ -23,6 +23,7 @@ SQL: `core_plugins`
 - C16.17: The `tva` migration also grants SELECT on `tva.nondeductible_prefix` to `sync_engine` (C6.39).
 - C16.18: `core.draft_create_lines` and `core.draft_set_meta` find the calling plugin from its proof: the row of `core.plugin_secret` that only its role can read (the backup role's dump, P5.3, is the exception, as in R.44).
 - C16.19: `core.close_check_messages(period_id)`: `core.period_blockers` with each message's check code and label; caller `sync_close`.
+- C16.20: Stud 8, check an export: a row in `core.export_check (code, plugin, fn)`; `fn(kind text, params jsonb, upto_seal bigint)` raises a `SYNC-…` code to refuse; `core.export_log` runs every check after taking the stamp's seal.
 
 ## Tests
 

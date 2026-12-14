@@ -77,7 +77,8 @@ BEGIN
                          'invoice', 'ledger_csv', 'inventory_book', 'party_data', 'audit_extract', 'security_log']) k LOOP
     FOREACH who IN ARRAY ARRAY['salma', 'kenza', 'omar', 'ilyas'] LOOP
       code := (t.run(who, t.export(x.k, '{"date_from": "2025-01-01", "date_to": "2025-06-30", "invoice_id": "1"}'))).code;
-      RETURN NEXT is(code, CASE WHEN who = ANY (x.allowed) THEN NULL ELSE 'SYNC-EXP-01' END, x.k || ' by ' || who);
+      -- an allowed role passes the role check; an inventory book of this open year then meets F7.23
+      RETURN NEXT is(code, CASE WHEN who <> ALL (x.allowed) THEN 'SYNC-EXP-01' WHEN x.k = 'inventory_book' THEN 'SYNC-REP-04' END, x.k || ' by ' || who);
     END LOOP;
   END LOOP;
 END $$;
@@ -91,4 +92,52 @@ BEGIN
   PERFORM t.must('salma', t.export('invoice', jsonb_build_object('invoice_id', upper(i))));
   PERFORM t.must('salma', t.export('invoice', jsonb_build_object('invoice_id', ' ' || i || ' ')));
   RETURN NEXT is((SELECT string_agg(copy_no::text, ' ' ORDER BY id) FROM core.export_log WHERE kind = 'invoice'), '1 2 3', 'copies 1, 2, 3');
+END $$;
+
+CREATE FUNCTION test."C15-8 an export's period lies in its year"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  y int := (SELECT id FROM core.fiscal_year WHERE label = '2025');
+BEGIN
+  RETURN NEXT is((t.run('salma', t.export('trial_balance', jsonb_build_object('year_id', y, 'date_from', '2024-12-01', 'date_to', '2024-12-31')))).code,
+                 'SYNC-REP-01', 'dates outside the year named');
+  RETURN NEXT is((t.run('salma', t.export('trial_balance', jsonb_build_object('date_from', '2025-06-30', 'date_to', '2025-06-01')))).code,
+                 'SYNC-REP-01', 'reversed dates');
+  RETURN NEXT is((t.must('salma', t.export('bilan', jsonb_build_object('year_id', y, 'as_of', '2025-06-30'))))::json ->> 'period_to',
+                 '2025-06-30', 'an as_of ends the period');
+  RETURN NEXT is((t.run('salma', t.export('trial_balance', '{"year_id": 99999}'))).code, 'P0002', 'an unknown year: not found');
+END $$;
+
+-- C15-9: an export check that refuses a journal export and records the seal it was given.
+CREATE TABLE t.seen (seal bigint);
+GRANT USAGE ON SCHEMA t TO sync_engine;
+GRANT INSERT ON t.seen TO sync_engine;
+CREATE FUNCTION t.export_stub(kind text, params jsonb, upto_seal bigint) RETURNS void
+  LANGUAGE plpgsql
+AS $$
+BEGIN
+  INSERT INTO t.seen VALUES (upto_seal);
+  IF kind = 'journal' THEN
+    RAISE EXCEPTION USING ERRCODE = 'PT409', MESSAGE = 'Choose a period with a statement layout', HINT = 'SYNC-REP-03';
+  END IF;
+END
+$$;
+GRANT EXECUTE ON FUNCTION t.export_stub(text, jsonb, bigint) TO sync_engine;
+
+CREATE FUNCTION test."C15-9 an export check refuses before anything is written"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  n  bigint;
+  ex bigint := (SELECT count(*) FROM core.export_log);
+  st json;
+BEGIN
+  INSERT INTO core.export_check (code, plugin, fn) VALUES ('stub', 'rep', 't.export_stub(text, jsonb, bigint)');
+  PERFORM t.posted('2025-06-10');
+  n := (SELECT max(id) FROM core.audit_log);
+  RETURN NEXT is((t.run('salma', t.export('journal', '{"date_from": "2025-01-01", "date_to": "2025-06-30"}'))).code, 'SYNC-REP-03', 'its code');
+  RETURN NEXT results_eq(format('SELECT category, action FROM core.audit_log WHERE id > %s', n), $q$VALUES ('refusal', 'export_log')$q$, 'one refusal row');
+  RETURN NEXT is((SELECT count(*) FROM core.export_log), ex, 'no export row');
+  DELETE FROM t.seen;
+  st := t.must('salma', t.export('trial_balance'))::json;
+  RETURN NEXT is((SELECT array_agg(seal) FROM t.seen), ARRAY[(st ->> 'upto_seal')::bigint], 'the check got the stamp''s seal');
 END $$;

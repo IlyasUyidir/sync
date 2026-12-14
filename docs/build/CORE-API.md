@@ -101,3 +101,4 @@ Read only for plugins (C16.2). `?` = may be null; `→` = foreign key.
 - `core.plugin`: code text, db_role name, meta_key text, reaction_order? smallint
 - `core.draft_check`: code text, plugin text → plugin, fn regprocedure
 - `core.close_check`: code text, plugin text → plugin, fn regprocedure, label text
+- `core.export_check`: code text, plugin text → plugin, fn regprocedure
