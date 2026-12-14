@@ -174,5 +174,5 @@ Code · HTTP · message.
 - [F6-81] a TVA line validated while a settlement holds the `tva` lock → waits before it is numbered.
 - [F6-82] refresh while the `tva` lock is held shared → waits before its discard takes the audit chain.
 - [F6-83] closing a month while a return is being prepared → the close check waits.
-- [F6-84] an AN with a TVA balance validates in a locked month; a return of a closed year → `SYNC-ECR-07`.
-- [F6-85] a refused preparation (a period not yet ended, a closed year) writes one refusal row and nothing else; the AN check called without a user → refused.
+- [F6-84] an AN with a TVA balance validates in a locked month, a coded line on it or on a hand-made AN draft is still walled; a return of a closed year → `SYNC-ECR-07`, one refusal row.
+- [F6-85] a refused preparation (in no fiscal year, not yet ended, or refused once its return is written) or refresh leaves one refusal row and nothing else; a technical error raises with none; the AN check called without a user → refused, no session.

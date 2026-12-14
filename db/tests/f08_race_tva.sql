@@ -15,6 +15,10 @@ BEGIN
   RETURN NEXT ok(r.blocked, 'the prepare waits for the annual close');
   RETURN NEXT is((r.first).code, NULL, 'the annual close succeeds');
   RETURN NEXT is((r.second).code, 'SYNC-ECR-07', 'then the prepare is refused');
+  RETURN NEXT is((SELECT status FROM core.fiscal_year WHERE label = '2025') || ' ' ||
+                 (SELECT count(*) FROM tva.return WHERE period_to = '2025-12-31') || ' ' ||
+                 (SELECT count(*) FROM core.audit_log WHERE category = 'refusal' AND action = 'tva_prepare' AND object_id = '2025-12-01/2025-12-31'),
+                 'closed 0 1', 'committed: 2025 closed, no December return, one refusal row');
 
   -- 2026 with a cash sale in December, every month closed before any return.
   PERFORM dblink_exec('s', $q$UPDATE core.company SET demo_today = '2026-12-20'$q$);
@@ -29,6 +33,12 @@ BEGIN
   RETURN NEXT is((r.first).code, NULL, 'the return is prepared');
   RETURN NEXT is((r.second).code, 'SYNC-CLO-01', 'then the annual close is refused');
   RETURN NEXT ok((r.second).message LIKE '%12/2026: TVA return for 12/2026 is not validated%', 'naming the return: ' || (r.second).message);
+  RETURN NEXT is((SELECT status FROM core.fiscal_year WHERE label = '2026') || ' ' ||
+                 (SELECT count(*) FROM core.fiscal_year WHERE starts_on > '2026-12-31') || ' ' ||
+                 (SELECT count(*) FROM tva.return x JOIN core.draft_entry d ON d.id = x.draft_id
+                   WHERE x.period_to = '2026-12-31' AND d.status IN ('draft', 'submitted')) || ' ' ||
+                 (SELECT count(*) FROM tva.lock WHERE period_to = '2026-12-31'),
+                 'open 0 1 0', 'committed: 2026 open, no 2027, one December return with a live settlement, no lock');
   PERFORM t.disconnect('s');
 END $$;
 

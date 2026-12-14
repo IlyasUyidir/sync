@@ -63,7 +63,7 @@ Code · HTTP · message.
 - [F8-16] a reopen and an annual close of its year at the same moment → whichever starts first wins; never a closed year with an open month.
 - [F8-17] a rebuild waiting for the approval of the replacement AN draft → refused; one AN entry.
 - [F8-18] a tick on a closed month, on an inactive item, and a scope change of a ticked item → refused; an untick committed while the month closes → the close waits and is refused, or the untick waits and is refused.
-- [F8-19] a TVA return prepared while its year closes → whichever starts first wins: the prepare then gets `SYNC-ECR-07`, or the year close is refused.
+- [F8-19] a TVA return prepared while its year closes → whichever starts first wins: the prepare then gets `SYNC-ECR-07`, or the year close is refused; the committed years, returns and locks match.
 - [F8-20] two rebuilds of one rejected AN draft at the same moment → one replacement, the other `SYNC-ECR-10`.
 - [F8-21] an annual close waiting for a TVA return or the item list holds no audit lock meanwhile.
 - [F8-22] two groups carried onto one sub-account add up; a rebuild that would come to nothing is refused and leaves the draft rejected.

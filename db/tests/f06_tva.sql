@@ -827,15 +827,23 @@ DECLARE
   b uuid := t.sale(jsonb_build_array(t.sitem(500)));
   r uuid;
   d uuid;
+  n bigint;
 BEGIN
   PERFORM t.pay(a, '2025-06-20');
   r := t.prep('2025-06-01', '2025-06-30');
   d := t.settle(r);
   PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
   PERFORM t.pay(b, '2025-06-25');
+  n := (SELECT max(id) FROM core.audit_log);
   RETURN NEXT is((t.run('salma', format('SELECT tva.refresh(%L)', r))).code, 'SYNC-ECR-10', 'submitted: withdraw it first');
+  RETURN NEXT results_eq(format('SELECT category, action, object_type, object_id, user_email, reason FROM core.audit_log WHERE id > %s', n),
+    format($q$VALUES ('refusal', 'tva_refresh', 'tva_return', %L, 'salma@sync.test', 'SYNC-ECR-10 Wrong state for this action (e.g. already validated)')$q$, r),
+    'one refusal row');
   PERFORM t.must('salma', format('SELECT core.draft_withdraw(%L)', d));
+  n := (SELECT max(id) FROM core.audit_log);
   RETURN NEXT is((t.run('youssef', format('SELECT tva.refresh(%L)', r))).code, 'SYNC-PERM-01', 'by its maker');
+  RETURN NEXT results_eq(format('SELECT action, object_id, user_email, reason FROM core.audit_log WHERE id > %s', n),
+    format($q$VALUES ('tva_refresh', %L, 'youssef@sync.test', 'SYNC-PERM-01 Not allowed for your role')$q$, r), 'one refusal row');
   PERFORM t.must('salma', format('SELECT tva.refresh(%L)', r));
   RETURN NEXT is((SELECT status FROM core.draft_entry WHERE id = d), 'discarded'::core.draft_status, 'the old draft discarded');
   RETURN NEXT is(t.lines(t.settle(r)), '4455 D 300.00 | 4456 C 300.00', 'the new one');
@@ -1456,6 +1464,8 @@ CREATE FUNCTION test."F6-84 opening entries pass the lock; a month of a closed y
 DECLARE
   an uuid;
   d  uuid;
+  e  bigint;
+  n  bigint;
 BEGIN
   -- an unpaid sale under encaissements: its TVA stays on the collected account at year end
   PERFORM t.today('2025-12-20');
@@ -1463,13 +1473,31 @@ BEGIN
   an := t.opening_draft();
   RETURN NEXT ok(EXISTS (SELECT 1 FROM core.draft_line l WHERE l.draft_id = an AND tva.is_tva_account(l.account_no)), 'the AN carries a TVA balance');
   PERFORM t.today('2026-02-05');
+  n := (SELECT max(id) FROM core.audit_log);
   RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-12-01', '2025-12-31')$q$)).code, 'SYNC-ECR-07', 'December 2025: its year is closed');
+  RETURN NEXT results_eq(format('SELECT category, action, object_id FROM core.audit_log WHERE id > %s', n),
+    $q$VALUES ('refusal', 'tva_prepare', '2025-12-01/2025-12-31')$q$, 'one refusal row');
+  RETURN NEXT is((SELECT count(*) FROM tva.return), 0::bigint, 'no return');
   RETURN NEXT is((t.must('salma', $q$SELECT tva.prepare('2026-01-01', '2026-01-31')$q$))::json ->> 'draft_id', NULL, 'January 2026: a nil return');
   RETURN NEXT ok(EXISTS (SELECT 1 FROM tva.lock k WHERE '2026-01-01'::date BETWEEN k.period_from AND k.period_to), 'its lock covers the AN date');
   RETURN NEXT ok(NOT EXISTS (SELECT 1 FROM core.draft_line WHERE draft_id = an AND tax_code IS NOT NULL), 'the AN has no tax code');
   RETURN NEXT is(t.must('kenza', format($q$SELECT count(*) FROM core.draft_problems(%L) WHERE severity = 'block'$q$, an)), '0',
                  'no blocker on it');
   RETURN NEXT is((t.run('kenza', t.approve(an))).code, NULL, 'the opening entries still validate');
+  e := (SELECT id FROM core.entry WHERE draft_id = an);
+  RETURN NEXT is((t.run('postgres', format(
+    'INSERT INTO core.entry_line (entry_id, line_no, account_no, debit, credit, tax_code) VALUES (%s, 99, ''4455'', 0, 1, ''T20'')', e))).code,
+    'SYNC-TVA-01', 'a coded line on the AN entry is still walled');
+  RETURN NEXT is((t.run('postgres', format(
+    'INSERT INTO core.entry_line (entry_id, line_no, account_no, debit, credit) VALUES (%s, 99, ''4455'', 0, 1)', e))).code,
+    'SYNC-ECR-00', 'an uncoded one passes the wall, only the seal refuses it');
+  -- an AN draft with a coded line is not exempt (built here by hand; the builder never codes a line)
+  INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref, created_by)
+  VALUES ('AN', '2026-01-01', 'Coded AN', 'AN-X', (SELECT id FROM core.app_user WHERE role = 'system')) RETURNING id INTO d;
+  INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code)
+  VALUES (d, 1, '5161', 1, 0, NULL), (d, 2, '4455', 0, 1, 'T20');
+  RETURN NEXT is(t.must('kenza', format($q$SELECT count(*) FROM core.draft_problems(%L) WHERE message LIKE '%%SYNC-TVA-01%%'$q$, d)), '1',
+                 'a coded AN draft gets the tva_locked blocker');
   d := t.must('salma', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES ('CAI', '2026-01-20', 'Sale', 'T-2') RETURNING id$q$);
   PERFORM t.must('salma', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code)
     VALUES (%1$L, 1, '5161', 120, 0, NULL), (%1$L, 2, '7111', 0, 100, 'T20'), (%1$L, 3, '4455', 0, 20, 'T20')$q$, d));
@@ -1480,24 +1508,78 @@ END $$;
 CREATE FUNCTION test."F6-85 a refused preparation leaves one refusal row and nothing else"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE
-  n      bigint := (SELECT max(id) FROM core.audit_log);
-  counts text := 'SELECT format(''%s %s'', (SELECT count(*) FROM tva.return), (SELECT count(*) FROM core.draft_entry))';
+  n      bigint;
+  counts text := $q$SELECT format('%s %s %s', (SELECT count(*) FROM tva.return), (SELECT count(*) FROM tva.lock),
+                                   (SELECT count(*) FROM core.draft_entry))$q$;
   before text;
+  r      uuid;
+  d      uuid;
   an     uuid;
+  res    t.result;
 BEGIN
   EXECUTE counts INTO before;
+  -- a period in no fiscal year, before any return (so the period order doesn't answer first)
+  n := (SELECT max(id) FROM core.audit_log);
+  RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2024-12-01', '2024-12-31')$q$)).code, 'SYNC-ECR-07', 'December 2024: in no fiscal year');
+  RETURN NEXT results_eq(format('SELECT category, action, object_type, object_id, user_email, reason FROM core.audit_log WHERE id > %s', n),
+    $q$VALUES ('refusal', 'tva_prepare', 'tva_return', '2024-12-01/2024-12-31', 'salma@sync.test', 'SYNC-ECR-07 No open fiscal year for this date')$q$,
+    'one refusal row');
+  n := (SELECT max(id) FROM core.audit_log);
   RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-07-01', '2025-07-31')$q$)).code, 'SYNC-TVA-08', 'July has not ended');
-  RETURN NEXT results_eq(format('SELECT category, action, object_type, object_id, user_email FROM core.audit_log WHERE id > %s ORDER BY id', n),
-    $q$VALUES ('refusal', 'tva_prepare', 'tva_return', '2025-07-01/2025-07-31', 'salma@sync.test')$q$, 'one refusal row');
-  RETURN NEXT is(t.must('postgres', counts), before, 'nothing else');
+  RETURN NEXT results_eq(format('SELECT action, object_id FROM core.audit_log WHERE id > %s', n),
+    $q$VALUES ('tva_prepare', '2025-07-01/2025-07-31')$q$, 'one refusal row');
+  RETURN NEXT is(t.must('postgres', counts), before, 'no return, lock or draft');
+
+  -- A refusal after the work began: the settlement draft refused as it is created, once the return row exists.
+  PERFORM t.pay(t.sale(jsonb_build_array(t.sitem(1000))), '2025-06-20');
+  EXECUTE counts INTO before;
+  PERFORM set_config('t.fail', 'business', true);
+  n := (SELECT max(id) FROM core.audit_log);
+  RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)).code, 'SYNC-ECR-14', 'June refused while it is built');
+  RETURN NEXT is(t.must('postgres', counts), before, 'its return and draft undone');
+  RETURN NEXT results_eq(format('SELECT action FROM core.audit_log WHERE id > %s', n), $q$VALUES ('tva_prepare')$q$, 'one refusal row only');
+  PERFORM set_config('t.fail', 'technical', true);
+  n := (SELECT max(id) FROM core.audit_log);
+  RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)).code, '22012', 'a technical error is raised');
+  RETURN NEXT is((SELECT count(*) FROM core.audit_log WHERE id > n), 0::bigint, 'with no refusal row');
+  PERFORM set_config('t.fail', '', true);
+  r := (t.must('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$))::json ->> 'return_id';
+  d := t.settle(r);
+  PERFORM set_config('t.fail', 'business', true);
+  n := (SELECT max(id) FROM core.audit_log);
+  RETURN NEXT is((t.run('salma', format('SELECT tva.refresh(%L)', r))).code, 'SYNC-ECR-14', 'a refresh refused while it rebuilds');
+  RETURN NEXT is((SELECT format('%s %s', t.settle(r) = d, status) FROM core.draft_entry WHERE id = d), 't draft', 'its old draft kept as it was');
+  RETURN NEXT results_eq(format('SELECT action FROM core.audit_log WHERE id > %s', n), $q$VALUES ('tva_refresh')$q$, 'no discard row, one refusal row');
+  PERFORM set_config('t.fail', '', true);
+
+  -- the AN draft of a year with a TVA balance
   PERFORM t.today('2025-12-20');
   PERFORM t.sale(jsonb_build_array(t.sitem(100)), '2025-12-10');
   an := t.opening_draft();
   RETURN NEXT isnt(an, NULL, 'an AN draft with a TVA balance');
-  PERFORM t.today('2026-02-05');
-  n := (SELECT max(id) FROM core.audit_log);
-  RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-12-01', '2025-12-31')$q$)).code, 'SYNC-ECR-07', 'a closed year');
-  RETURN NEXT is((SELECT count(*) FROM core.audit_log WHERE id > n AND category = 'refusal' AND action = 'tva_prepare'), 1::bigint, 'recorded too');
-  RETURN NEXT isnt((t.run('sync_engine', format($q$SELECT * FROM tva.check_locked_an(%L, 'approve')$q$, an))).code, NULL,
-                   'the AN check called without a user is refused');
+
+  -- the AN wrapper of tva_locked
+  res := t.run('sync_engine', format($q$SELECT * FROM tva.check_locked_an(%L, 'approve')$q$, an));
+  RETURN NEXT is(res.code, 'SYNC-AUTH-03', 'called without a user: refused');
+  RETURN NEXT is((SELECT count(*) FROM core.draft_check WHERE code = 'tva_locked' AND plugin = 'tva'
+                    AND fn = 'tva.check_locked_an(uuid,text)'::regprocedure), 1::bigint, 'and it is the registered check');
 END $$;
+
+-- F6-85: a settlement draft refused as it is created, when the test sets t.fail.
+CREATE FUNCTION public.fail_settlement() RETURNS trigger
+  LANGUAGE plpgsql
+  SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+  IF NEW.meta #>> '{tva,kind}' = 'settlement' THEN
+    IF current_setting('t.fail', true) = 'business' THEN
+      RAISE EXCEPTION USING ERRCODE = 'PT422', MESSAGE = 'At most 500 lines per entry', HINT = 'SYNC-ECR-14';
+    ELSIF current_setting('t.fail', true) = 'technical' THEN
+      RAISE EXCEPTION USING ERRCODE = 'division_by_zero', MESSAGE = 'division by zero';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$$;
+GRANT EXECUTE ON FUNCTION public.fail_settlement() TO PUBLIC;
+CREATE TRIGGER z_fail BEFORE INSERT ON core.draft_entry FOR EACH ROW EXECUTE FUNCTION public.fail_settlement();
