@@ -9,7 +9,7 @@ SQL: `core_rules`, `core_engine`, `core_engine_dates`, `core_template_tva`
 - C6.1: TVA codes are rows of `core.tva_code`, added by `finance_manager`, who may also rename or deactivate one; the treatment never changes.
 - C6.2: Treatments: `taxable`, `exempt_with_deduction`, `exempt_without_deduction`, `export`, `suspension`, `out_of_scope`.
 - C6.3: Only `taxable` codes have a rate above 0 (`SYNC-RULE-06`).
-- C6.4: Seeded codes: `T20`, `T10` (taxable), `T14`, `T7` (taxable, history for old periods), `EXO_D` (exempt with deduction), `EXO` (exempt without deduction), `EXPORT`, `SUSP` (suspension), `HC` (out of scope).
+- C6.4: Seeded codes: `T20`, `T10` (taxable), `T14` (taxable, 14 % → 20 %: electricity, other transport), `T7` (taxable, 7 % → 10 %: refined sugar, water), `T14_TR` (14 % → 10 %: urban and road transport), `T14_RI` (14 % → 10 %: renewable electricity, insurance brokers), `T7_EM` (7 % → 20 %: electricity meter rental), `EXO_D` (exempt with deduction), `EXO` (exempt without deduction), `EXPORT`, `SUSP` (suspension), `HC` (out of scope).
 - C6.5: Rates are rows of `core.tva_rate (code, rate, valid_from, label)`, unique per (code, valid_from).
 - C6.6: Rate for a date = the code's row with the latest `valid_from` on or before that date.
 - C6.7: The document date picks the rate, never the typing date.
@@ -34,7 +34,7 @@ SQL: `core_rules`, `core_engine`, `core_engine_dates`, `core_template_tva`
 - C6.26: `SUPP_PAY` BQ: D 4411 amount party · C {journal} amount. `SUPP_PAY_CASH` CAI: same lines.
 - C6.27: `BANK_FEE` BQ: D 6147 ht · D 34552 tva · C {journal} ttc.
 - C6.28: `TVA_PAY` BQ: D 4456 amount · C {journal} amount.
-- C6.29: `TVA_NONDED` OD: D {expense:6} amount · C 34552 amount.
+- C6.29: `TVA_NONDED` OD: D {expense:6} amount · C 34552 amount; retired by `ref_fixes`: its 34552 line carries no TVA code (F6.40), and non-deductible TVA is posted by `tva.nonded_draft` (F6.56).
 - C6.30: `CUST_ADVANCE` BQ: D {journal} amount · C 4421 amount party, the 4421 line carrying the TVA code, which is required.
 - C6.31: `ADVANCE_APPLY` OD: D 4421 amount party · C 3421 amount party.
 - C6.32: Engine = `core.engine_lines(template, version, params) returns setof draft line`.
