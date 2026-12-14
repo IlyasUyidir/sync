@@ -181,7 +181,7 @@ SQL: no
 Verify: The path from an uploaded document to a draft invoice loses nothing and duplicates nothing.
 
 ### cash
-Status: optional
+Status: done
 Areas: bank, invoices, referentials, ledger, read-models, audit
 SQL: no
 Verify: A bank line is matched to an invoice once, and the match changes the invoice and the accounts exactly as F4 and F5 say.

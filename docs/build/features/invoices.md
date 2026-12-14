@@ -2,7 +2,7 @@
 
 Touches: `core/ledger.md`, `core/rules-engine.md`, `features/tva.md`
 
-SQL: `inv`
+SQL: `inv`, `inv_fixes`
 
 ## F4 Invoices, payments, matching
 
@@ -30,21 +30,21 @@ SQL: `inv`
 - F4.22: A credit note references one posted invoice of the same party that is not `cancelled` (by a reversal, or by other credit notes): a `sale_credit` a `sale`, a `purchase_credit` a `purchase`, never a credit note (`SYNC-INV-15`). Each item names a line of the credited invoice, a line at most once per credit note, and copies its description, TVA code, account and discount; its quantity and unit price are at most that line's, and its HT at most what the other credit notes leave of that line's HT (`SYNC-INV-17`). Total credited never exceeds the invoice TTC (`SYNC-INV-03`, with the remaining amount): when made and at submit, counting credit notes posted or submitted; at validation, counting those posted; at submit and validation under an advisory lock on the credited invoice. A reversed credit note counts for nothing.
 - F4.23: A sale or credit note entry is never reversed: it is cancelled by a credit note (`SYNC-INV-04`).
 - F4.24: A purchase or purchase credit entry can be reversed; the invoice becomes `cancelled`.
-- F4.25: "Record payment" from one or more `sale` or `purchase` invoices of one party: `CUST_PAY` / `SUPP_PAY` (bank) or `CUST_PAY_CASH` / `SUPP_PAY_CASH`, never a `compensation` (`SYNC-INV-14`, F4.28); each planned allocation defaults to its invoice's open amount; the amount defaults to their sum and may exceed it (F4.40) but not fall below it (`SYNC-INV-19`); planned allocation in `meta.inv.allocate`; matches created when the payment entry is validated.
+- F4.25: "Record payment" from one or more `sale` or `purchase` invoices of one party: `CUST_PAY` / `SUPP_PAY` (bank) or `CUST_PAY_CASH` / `SUPP_PAY_CASH`, never a `compensation` (`SYNC-INV-14`, F4.28), nor in a journal given that is neither bank nor cash (`SYNC-INV-14`); each planned allocation defaults to its invoice's open amount; the amount defaults to their sum and may exceed it (F4.40) but not fall below it (`SYNC-INV-19`); planned allocation in `meta.inv.allocate`; matches created when the payment entry is validated.
 - F4.26: Payment evidence: method `transfer`, `cheque`, `card`, `bill`, `compensation` or `cash`, stored in `inv.payment`.
 - F4.27: Proof: cheque number, transfer reference, bill number or card authorisation number in `reference` (`SYNC-INV-13`); `compensation` needs the signed agreement attached (`offset_doc_id`, a document that exists).
-- F4.28: A cash journal takes only `cash`; a general journal (`OD`) only `compensation`, which moves no money, posted by hand with its evidence added (F4.30); a bank journal the other methods (`SYNC-INV-14`).
+- F4.28: A cash journal takes only `cash`; a general journal (`OD`) only `compensation`, which moves no money, posted by hand with its evidence added (F4.30); a bank journal the other methods (`SYNC-INV-14`). A compensation's entry has no line on a bank or cash journal's account or a sub-account of it (`SYNC-INV-14`).
 - F4.29: TVA reads payment evidence from `inv.payment`; a payment counts as cash for the cash limits when its journal is a cash journal, so with or without its row (F4.28, F4.48).
 - F4.30: A payment posted by hand gets its record through `inv.payment_evidence_add` (same checks as `inv_payment_evidence`; audited, category `plugin`; refused if a row exists, `SYNC-INV-12`).
 - F4.31: Manual matching: a debit line and a credit line of the same party on the same collective account, with an amount (`SYNC-INV-08`).
 - F4.32: Partial matching is allowed; never beyond a line's remaining amount (`SYNC-INV-09`), checked under an advisory lock on the party.
 - F4.33: Unmatching adds an `unmatch` row pointing at the match, with a reason; nothing is edited.
 - F4.34: Matching writes no ledger line and never changes a balance.
-- F4.35: Not matchable: lines in journal `AN`, lines of reversed entries or of entries with a live reversal draft, lines of reversals (`SYNC-INV-20`).
+- F4.35: Not matchable: lines in journal `AN`, lines of reversed entries or of entries with a live reversal draft, lines of reversals (`SYNC-INV-20`); checked under the party's lock (F4.32), which `inv_reverse` takes first for each party of its target, in order, so a match and a reversal request never both pass.
 - F4.36: An allocation's date (`on_date`): a match's = the later `entry_date` of its two lines; an unmatch's = `core.today()` when written; set by the BEFORE INSERT trigger.
 - F4.37: Advance: "Record advance" (`inv.advance_draft`) posts `CUST_ADVANCE` (bank → 4421, full amount, with its TVA code), with payment evidence as F4.26–F4.28; its 4421 line keeps its TVA code (`SYNC-INV-22`).
 - F4.38: When the invoice exists, "Apply advance" (`inv.advance_apply`) posts `ADVANCE_APPLY` (4421 → 3421, same party), on an invoice whose items are all at the advance's TVA code (`SYNC-INV-21`); at validation its 4421 line is matched to the advance's line and its 3421 line to the invoice, as F4.49 does for a payment.
-- F4.39: Cash to one supplier above the `tva.cash_limit` per day or per month → warning on a draft of a cash journal that TVA above the limit will not be deductible; the cash is counted as F6.17 (every cash journal entry to the supplier, with or without its `inv.payment` row).
+- F4.39: Cash to one supplier above the `tva.cash_limit` per day or per month → warning on a draft of a cash journal that TVA above the limit will not be deductible, naming the supplier; each supplier the draft pays is checked on its own; the cash is counted as F6.17 (every cash journal entry to the supplier, with or without its `inv.payment` row).
 - F4.40: An overpayment stays unapplied on the party, shows in the aged balance and can be matched later.
 - F4.41: Statuses are computed, never stored: before posting from the draft (`draft`, `submitted`, `rejected`, `discarded`); after posting the first that applies, in this order: `cancelled` (entry reversed, or credit notes posted and not reversed for its whole TTC), `paid` (open amount 0), `overdue` (F4.42), `partly_paid` (open amount below its TTC minus its posted credit notes), `credited` (a posted credit note), `open`.
 - F4.42: `overdue` = a `sale` or `purchase` with an open amount above 0 and a due date before `core.today()`, with days late.
@@ -58,7 +58,7 @@ SQL: `inv`
 - F4.50: `inv.allocation` BEFORE INSERT for a match: both lines on the same collective account and party; debit line has a debit, credit line a credit; neither in journal `AN`; neither entry reversed nor a reversal; amount ≤ what remains on each line. With the `tva` plugin, a match or unmatch takes the `tva` lock shared (F6.39).
 - F4.51: `inv.allocation` BEFORE INSERT for an unmatch: target is an active match (`SYNC-INV-18`); same lines and amount; reason required (`SYNC-PER-04`).
 - F4.52: Draft check `inv_consistency` (block, modes `submit` and `approve`): invoice draft lines, journal and date equal what F4.11 gives for its items; credit note as F4.22; sale needs `core.company_ready_for_sales()` and a professional customer's ICE; supplier number free.
-- F4.53: Draft check `inv_payment_evidence` (block): a payment draft with `meta.inv.payment` follows F4.27 and F4.28, and an advance keeps its TVA code (F4.37).
+- F4.53: Draft check `inv_payment_evidence` (block): a payment draft with `meta.inv.payment` follows F4.27 and F4.28, and every `CUST_ADVANCE` draft, with or without `meta.inv.payment`, keeps its TVA code (F4.37).
 - F4.54: Draft check `inv_cash_limit` (warn): F4.39.
 - F4.55: Draft check `inv_reverse` (block, mode `reverse`, and mode `approve` for a reversal draft): target entry belongs to a `sale` or `sale_credit` (`SYNC-INV-04`), or a line of it is in an active match (`SYNC-INV-10`).
 - F4.56: `inv.v_allocation_active`: match rows with no unmatch row.
@@ -155,3 +155,8 @@ Code · HTTP · message.
 - [F4-49] an accountant, a finance manager and an auditor read `inv.v_open_item`.
 - [F4-50] June's return validated, May open → an invoice dated 15/05 is posted on 15/05; one dated 15/06 on 01/07.
 - [F4-51] the company ICE cleared after a sale passed its checks and before it is numbered → `SYNC-INV-06`, no number.
+- [F4-52] a reversal request and a match of its payment at the same moment → the match waits, then `SYNC-INV-20`; the invoice stays open.
+- [F4-53] compensation evidence on an `OD` entry crediting 5141, or a sub-account of 5161 → `SYNC-INV-14`.
+- [F4-54] a `CUST_ADVANCE` draft made from the template alone, its code taken off by hand → refused at submit (`SYNC-INV-22`).
+- [F4-55] one cash draft paying Hassan 100,00 and Atlas 6 000,00 → the warning names Atlas, not Hassan.
+- [F4-56] a payment draft in `OD` → `SYNC-INV-14`.

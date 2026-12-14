@@ -104,3 +104,12 @@ BEGIN
   RETURN NEXT is((SELECT count(*) FROM core.company), 1::bigint, 'one row');
   RETURN NEXT is((t.run('kenza', $q$SELECT core.company_update('{"name": "Atlas SARL"}')$q$)).code, NULL, 'the Finance manager names it');
 END $$;
+
+CREATE FUNCTION test."C5-10 AN is the only opening journal"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN NEXT is((t.run('kenza', $q$SELECT core.journal_create('OP', 'Other opening', 'opening')$q$)).code, '22023', 'a second opening journal: refused');
+  RETURN NEXT throws_ok($q$INSERT INTO core.journal (code, label, kind) VALUES ('OP', 'Other opening', 'opening')$q$, '23505', NULL,
+                        'the unique index is the backstop');
+  RETURN NEXT is((t.run('kenza', $q$SELECT core.journal_create('ODX', 'Other general', 'general')$q$)).code, NULL, 'other kinds: as before');
+END $$;

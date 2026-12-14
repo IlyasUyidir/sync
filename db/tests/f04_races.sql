@@ -19,6 +19,36 @@ BEGIN
 END
 $$;
 
+-- A posted purchase of 120,00 from Atlas.
+CREATE FUNCTION t.posted_purchase() RETURNS uuid
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  i uuid := t.must('salma', format('SELECT inv.invoice_create(%L)', jsonb_build_object('kind', 'purchase', 'party_id', t.party('Atlas'),
+              'supplier_number', 'R-120', 'invoice_date', '2025-06-10', 'items', jsonb_build_array(jsonb_build_object('description', 'Supplies',
+              'quantity', 1, 'unit_price', 100, 'tva_code', 'T20', 'account_no', '6111')))))::uuid;
+  d uuid := (SELECT draft_id FROM inv.invoice WHERE id = i);
+BEGIN
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  PERFORM t.must('kenza', t.approve(d));
+  RETURN i;
+END
+$$;
+
+-- 120,00 paid to Atlas from the bank, posted by hand; returns the entry.
+CREATE FUNCTION t.paid_by_hand() RETURNS bigint
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  d uuid := t.must('salma', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES ('BQ', '2025-06-20', 'By hand', 'H-1') RETURNING id$q$);
+BEGIN
+  PERFORM t.must('salma', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, party_id, debit, credit)
+                                   VALUES (%1$L, 1, '4411', %2$L, 120, 0), (%1$L, 2, '5141', NULL, 0, 120)$q$, d, t.party('Atlas')));
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  RETURN t.must('kenza', t.approve(d))::bigint;
+END
+$$;
+
 CREATE FUNCTION test."F4-29 two credit notes submitted at once never credit more than the invoice"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE
@@ -105,4 +135,24 @@ BEGIN
   RETURN NEXT is((SELECT count(*) FROM inv.invoice_number WHERE invoice_id = i2), 0::bigint, 'no number, no snapshot without the ICE');
   PERFORM t.on('s', 'postgres', $q$UPDATE core.company SET ice = '000000000000291'$q$);
   PERFORM t.disconnect('s', 'a', 'b');
+END $$;
+
+CREATE FUNCTION test."F4-52 a reversal request and a match of its payment at once: the match waits and is refused"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid;
+  e bigint;
+  r record;
+BEGIN
+  PERFORM t.connect('s');
+  i := btrim((t.on('s', 'postgres', 'SELECT t.posted_purchase()')).value, '"');
+  e := (t.on('s', 'postgres', 'SELECT t.paid_by_hand()')).value::bigint;
+  PERFORM t.disconnect('s');
+  r := t.race('salma', format('SELECT core.entry_reverse(%s)', e),
+              'youssef', format('SELECT inv.allocate(%s, %s, 120)', (SELECT id FROM core.entry_line WHERE entry_id = e AND account_no = '4411'),
+                                (SELECT party_line_id FROM inv.v_invoice WHERE id = i)));
+  RETURN NEXT ok(r.blocked, 'the match waits for the reversal request');
+  RETURN NEXT is((r.first).code, NULL, 'the reversal is requested');
+  RETURN NEXT is((r.second).code, 'SYNC-INV-20', 'the match then sees it');
+  RETURN NEXT is((SELECT open_amount FROM inv.v_invoice WHERE id = i), 120.00, 'the invoice is still open');
 END $$;

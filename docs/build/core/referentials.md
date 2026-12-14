@@ -2,7 +2,7 @@
 
 Touches: `core/rules-engine.md`, `core/ledger.md`, `platform/migrations.md`, `features/tva.md`, `features/close.md`, `features/bank.md`
 
-SQL: `core_referentials`
+SQL: `core_referentials`, `core_one_opening_journal`
 
 ## C3 Chart of accounts
 
@@ -41,7 +41,7 @@ SQL: `core_referentials`
 - C5.5: `demo_today` is set only when `mode = 'demo'` (`SYNC-REF-08`).
 - C5.6: `core.company_ready_for_sales()` returns the missing company fields among ICE, IF, RC, address.
 - C5.7: Seeded journals: `ACH` Purchases, `VTE` Sales, `BQ` Bank, `CAI` Cash, `OD` General, `AN` Opening (`system_only`).
-- C5.8: Journal kinds: `purchases`, `sales`, `bank`, `cash`, `general`, `opening`.
+- C5.8: Journal kinds: `purchases`, `sales`, `bank`, `cash`, `general`, `opening`; `opening` is `AN`'s alone (N.10): a second opening journal is refused, a unique index as backstop.
 - C5.9: `finance_manager` creates journals (code matches `^[A-Z]{2,4}$`, never changes) and edits labels.
 - C5.10: A journal of kind `bank` or `cash` has a default account; other kinds have none.
 - C5.11: An entry in a bank or cash journal has at least one line on that journal's account or one of its sub-accounts (`SYNC-ECR-13`).
@@ -102,3 +102,4 @@ Code · HTTP · message.
 - [C5-7] a first year of 18 months → allowed, with calendar-month periods; 25 months → refused.
 - [C5-8] `fiscal_year_open` when a fiscal year already exists → refused.
 - [C5-9] after the migrations `core.company` has its one row, counted in the seed audit row; the Finance manager renames it.
+- [C5-10] a second journal of kind `opening` → refused, by the function and by the index; a second general journal → accepted.

@@ -704,14 +704,14 @@ BEGIN
   r := t.pay_draft('Atlas', ARRAY[i], 'cash', NULL, '2025-06-20', NULL, 'CAI');
   r := t.run('salma', format('SELECT core.draft_submit(%L)', btrim(r.value, '"')));
   RETURN NEXT is(r.code, NULL, 'submitted');
-  RETURN NEXT ok(r.value LIKE '%inv_cash_limit: cash to this supplier reaches 7 000,00 this day%', 'with the warning');
+  RETURN NEXT ok(r.value LIKE '%inv_cash_limit: cash to Atlas reaches 7 000,00 this day%', 'with the warning');
   -- 4 000,00 cash by hand without its record, then 4 000,00 through a payment the same day
   PERFORM t.hand('CAI', '2025-06-21', '[["4411", 4000, 0, null, "Atlas"], ["5161", 0, 4000]]');
   i := t.buy('Atlas', 'CL-2', jsonb_build_array(t.pitem(3333.33)));
   PERFORM t.post(i);
   r := t.pay_draft('Atlas', ARRAY[i], 'cash', NULL, '2025-06-21', NULL, 'CAI');
   r := t.run('salma', format('SELECT core.draft_submit(%L)', btrim(r.value, '"')));
-  RETURN NEXT ok(r.value LIKE '%inv_cash_limit: cash to this supplier reaches 8 000,00 this day%', 'the cash posted by hand counts');
+  RETURN NEXT ok(r.value LIKE '%inv_cash_limit: cash to Atlas reaches 8 000,00 this day%', 'the cash posted by hand counts');
 END $$;
 
 CREATE FUNCTION test."F4-36 a credit note copies and only reduces lines of a posted invoice"() RETURNS SETOF text
@@ -978,4 +978,62 @@ BEGIN
   RETURN NEXT is((SELECT posting_date FROM inv.invoice WHERE id = i), '2025-05-15'::date, 'May is open and not filed: its own date');
   i := t.sale('Souk', jsonb_build_array(t.sitem(100)), '{"invoice_date": "2025-06-15"}');
   RETURN NEXT is((SELECT posting_date FROM inv.invoice WHERE id = i), '2025-07-01'::date, 'June is filed: the day after');
+END $$;
+
+CREATE FUNCTION test."F4-53 a compensation that moves bank or cash money is refused"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i   uuid := t.buy('Atlas', 'OD-120', jsonb_build_array(t.pitem(100)));
+  e   bigint;
+  doc text;
+BEGIN
+  PERFORM t.post(i);
+  PERFORM t.must('salma', $q$INSERT INTO core.account (number, label) VALUES ('51611', 'Till 1')$q$);
+  doc := t.must('salma', t.upload($b$convert_to('%PDF-agreement', 'UTF8')$b$));
+  e := t.hand('OD', '2025-06-20', '[["4411", 120, 0, null, "Atlas"], ["5141", 0, 120]]');
+  RETURN NEXT is((t.run('salma', format($q$SELECT inv.payment_evidence_add(%s, 'compensation', NULL, NULL, %L)$q$, e, doc))).code,
+                 'SYNC-INV-14', 'an OD entry paying from the bank, as a compensation: refused');
+  e := t.hand('OD', '2025-06-20', '[["4411", 120, 0, null, "Atlas"], ["51611", 0, 120]]');
+  RETURN NEXT is((t.run('salma', format($q$SELECT inv.payment_evidence_add(%s, 'compensation', NULL, NULL, %L)$q$, e, doc))).code,
+                 'SYNC-INV-14', 'from a sub-account of the cash account: refused');
+  RETURN NEXT is((SELECT count(*) FROM inv.payment), 0::bigint, 'no evidence stored');
+END $$;
+
+CREATE FUNCTION test."F4-54 an advance made from its template alone keeps its TVA code"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid := t.must('salma', format('SELECT core.draft_from_template(''CUST_ADVANCE'', %L)', jsonb_build_object(
+              'party_id', t.party('Souk'), 'amount', 120, 'tva_code', 'T20', 'date', '2025-06-05', 'piece_ref', 'ADV-1')))::uuid;
+BEGIN
+  RETURN NEXT ok((SELECT NOT meta ? 'inv' FROM core.draft_entry WHERE id = d), 'no payment meta');
+  PERFORM t.must('salma', format($q$UPDATE core.draft_line SET tax_code = NULL WHERE draft_id = %L AND account_no = '4421'$q$, d));
+  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', d))).message,
+                 'Blocked by: An advance needs its TVA code (SYNC-INV-22)', 'its code taken off by hand: refused at submit');
+END $$;
+
+CREATE FUNCTION test."F4-55 cash to two suppliers in one draft: each is checked against the limit"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid := t.must('salma', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref)
+                               VALUES ('CAI', '2025-06-20', 'Two suppliers', 'CAI-2') RETURNING id$q$)::uuid;
+  r t.result;
+BEGIN
+  PERFORM t.must('salma', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, party_id, debit, credit) VALUES
+    (%1$L, 1, '4411', %2$L, 100, 0), (%1$L, 2, '4411', %3$L, 6000, 0), (%1$L, 3, '5161', NULL, 0, 6100)$q$, d, t.party('Hassan'), t.party('Atlas')));
+  r := t.run('salma', format('SELECT core.draft_submit(%L)', d));
+  RETURN NEXT is(r.code, NULL, 'submitted');
+  RETURN NEXT ok(r.value LIKE '%inv_cash_limit: cash to Atlas reaches 6 000,00 this day%', 'the supplier above the limit is warned of');
+  RETURN NEXT ok(r.value NOT LIKE '%cash to Hassan%', 'the one under it is not');
+END $$;
+
+CREATE FUNCTION test."F4-56 a payment in a journal that is neither bank nor cash is refused"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.buy('Atlas', 'OD-121', jsonb_build_array(t.pitem(100)));
+  r t.result;
+BEGIN
+  PERFORM t.post(i);
+  r := t.pay_draft('Atlas', ARRAY[i], 'transfer', 'V-OD', '2025-06-20', 120, 'OD');
+  RETURN NEXT is(r.code, 'SYNC-INV-14', 'refused');
+  RETURN NEXT is(r.message, 'Method transfer doesn''t fit journal OD', 'naming the method and the journal');
 END $$;

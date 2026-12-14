@@ -38,7 +38,7 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.session_revoke(id uuid)` → `json` · sysadmin
 - `core.company_update(fields jsonb)` → `void` · finance_manager · C5.23
 - `core.company_ready_for_sales()` → `SETOF text` · accountant, finance_manager, auditor · C5.6
-- `core.journal_create(code text, label text, kind text, account_no text DEFAULT NULL)` → `void` · finance_manager · C5.22
+- `core.journal_create(code text, label text, kind text, account_no text DEFAULT NULL)` → `void` · finance_manager · C5.22, C5.8
 - `core.journal_update(code text, label text DEFAULT NULL, active boolean DEFAULT NULL)` → `void` · finance_manager
 - `core.fiscal_year_open(label text, starts_on date, ends_on date)` → `int` · finance_manager · C5.21
 - `core.tva_rate_add(code text, rate numeric, valid_from date, label text)` → `json` · finance_manager · C6.45
