@@ -1476,3 +1476,28 @@ BEGIN
   RETURN NEXT is((SELECT r.code || ' ' || (r.message LIKE '%SYNC-TVA-01%') FROM t.run('salma', format('SELECT core.draft_submit(%L)', d)) r),
                  'SYNC-ECR-15 true', 'while a coded line in that month is walled (SYNC-TVA-01)');
 END $$;
+
+CREATE FUNCTION test."F6-85 a refused preparation leaves one refusal row and nothing else"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  n      bigint := (SELECT max(id) FROM core.audit_log);
+  counts text := 'SELECT format(''%s %s'', (SELECT count(*) FROM tva.return), (SELECT count(*) FROM core.draft_entry))';
+  before text;
+  an     uuid;
+BEGIN
+  EXECUTE counts INTO before;
+  RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-07-01', '2025-07-31')$q$)).code, 'SYNC-TVA-08', 'July has not ended');
+  RETURN NEXT results_eq(format('SELECT category, action, object_type, object_id, user_email FROM core.audit_log WHERE id > %s ORDER BY id', n),
+    $q$VALUES ('refusal', 'tva_prepare', 'tva_return', '2025-07-01/2025-07-31', 'salma@sync.test')$q$, 'one refusal row');
+  RETURN NEXT is(t.must('postgres', counts), before, 'nothing else');
+  PERFORM t.today('2025-12-20');
+  PERFORM t.sale(jsonb_build_array(t.sitem(100)), '2025-12-10');
+  an := t.opening_draft();
+  RETURN NEXT isnt(an, NULL, 'an AN draft with a TVA balance');
+  PERFORM t.today('2026-02-05');
+  n := (SELECT max(id) FROM core.audit_log);
+  RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-12-01', '2025-12-31')$q$)).code, 'SYNC-ECR-07', 'a closed year');
+  RETURN NEXT is((SELECT count(*) FROM core.audit_log WHERE id > n AND category = 'refusal' AND action = 'tva_prepare'), 1::bigint, 'recorded too');
+  RETURN NEXT isnt((t.run('sync_engine', format($q$SELECT * FROM tva.check_locked_an(%L, 'approve')$q$, an))).code, NULL,
+                   'the AN check called without a user is refused');
+END $$;

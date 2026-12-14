@@ -10,7 +10,7 @@ To review a part:
 
 `Status:` says when a part is reviewed: `done`; `next`, where a mistake costs money, breaks a legal rule or cannot be undone; `optional`, only when a test fails there or its rules change much. The tests cover the optional parts.
 
-Format: `### id`, then `Status:`, `Areas:` (files, by short name), `SQL: no` to leave the SQL out, `Verify:` (one sentence).
+Format: `### id`, then `Status:`, `Areas:` (files, by short name), `SQL: no` to leave the SQL out, or `SQL:` and some of the areas' migrations when one part would be too long (each migration of a file then in one of its parts), `Verify:` (one sentence).
 
 ## 1. Core, one area at a time
 
@@ -73,7 +73,14 @@ Verify: Numbering, snapshot, credit notes, payments and matching in F4 never con
 ### tva
 Status: done
 Areas: tva
+SQL: `tva`
 Verify: The settings, returns, locks and deadlines of F6 can all be followed, including the switch to débits and the deduction limits.
+
+### tva-fixes
+Status: next
+Areas: tva
+SQL: `tva_close`, `tva_refusals`
+Verify: The fixes after the tva review keep F6 intact: the AN passes the lock wall and no other line does, no return is prepared for a closed year, and every refused preparation leaves one refusal row.
 
 ### bank
 Status: done

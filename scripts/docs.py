@@ -24,8 +24,8 @@ STATUSES = ("next", "optional", "done")
 MAX_PART_TOKENS = 45000
 
 # Change these numbers only when a rule, test or error code is added on purpose.
-RULE_COUNT = 838
-TEST_COUNT = 469
+RULE_COUNT = 839
+TEST_COUNT = 470
 CODE_COUNT = 123
 
 GUARDED = {"G5.3", "C1.12", "C1.19", "C2.17", "C8.4", "C8.23", "C10.2",
@@ -400,9 +400,18 @@ def check_plan(all_areas):
         p["names"] = names
         if len(names) == 1:
             seen |= names
+        own_sql = {s for a in all_areas if a.name in names for s in a.sql}
+        for s in p["sql"] if isinstance(p["sql"], list) else []:
+            if s not in own_sql:
+                fail(f"REVIEW-PLAN.md: part {p['id']} names migration {s}, not one of its areas")
     for a in all_areas:
         if a.name not in seen:
             fail(f"REVIEW-PLAN.md: {a.name} has no part of its own")
+        held = {s for p in parts if p.get("names") == {a.name}
+                for s in (a.sql if p["sql"] is True else p["sql"] or [])}
+        for s in a.sql:
+            if any(p.get("names") == {a.name} and p["sql"] is not False for p in parts) and s not in held:
+                fail(f"REVIEW-PLAN.md: migration {s} is in no part of {a.name}")
     for a in all_areas:
         if a.name == "platform/tests-ci":
             continue  # its Touches line lists every file whose tests it cites
@@ -450,7 +459,9 @@ def pack(wanted, review, focus=None, with_sql=True):
     rules = {rid: (a.name, t) for a in all_areas for rid, t in a.rules}
     codes = {m.group(1): m.group(0) for a in all_areas
              for m in re.finditer(r"^- (SYNC-[A-Z]+-\d+) · .*$", a.text, re.M)}
-    sql = [(s, migrations()[s]) for a in chosen for s in a.sql] if with_sql or not review else []
+    sql = [(s, migrations()[s]) for a in chosen for s in a.sql
+           if with_sql is True or not review or s in with_sql] if with_sql or not review else []
+    mine = {s for a in chosen for s in a.sql}
     text = "\n".join(a.text for a in chosen) + ("\n".join(p.read_text() for _, p in sql) if review else "")
     key = lambda r: (re.sub(r"\d", "", r), [int(x) for x in re.findall(r"\d+", r)])
     extra = [f"- {r}: {rules[r][1]}" for r in sorted(set(re.findall(r"\b" + RULE_ID + r"\b", text)), key=key)
@@ -469,7 +480,7 @@ def pack(wanted, review, focus=None, with_sql=True):
         # Statements of other migrations that enforce a rule of the chosen files.
         own = {rid for a in chosen if a.name != "SHARED" for rid, _ in a.rules}
         for s, p in migrations().items():
-            if any(s == x for x, _ in sql):
+            if s in mine:  # its own, here or in another part of the same area
                 continue
             hits = [(n, ls) for n, ls in statements(p.read_text())
                     if any(re.match(RULE_ID, c) and own & set(re.findall(RULE_ID, c))
@@ -496,7 +507,9 @@ def plan():
         elif cur and l.startswith("Areas: "):
             cur["areas"] = [x.strip() for x in l[7:].split(",")]
         elif cur and l.startswith("SQL: "):
-            cur["sql"] = l[5:].strip() != "no"
+            v = l[5:].strip()
+            # `no`, or the migrations of its areas this part holds (the others go to another part of the same area)
+            cur["sql"] = False if v == "no" else [x.strip(" `") for x in v.split(",")]
         elif cur and l.startswith("Verify: "):
             cur["verify"] = l[8:].strip()
     return parts

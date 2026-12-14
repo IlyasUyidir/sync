@@ -1,8 +1,8 @@
 # TVA returns
 
-Touches: `core/rules-engine.md`, `core/ledger.md`, `features/invoices.md`, `features/exports.md`
+Touches: `core/rules-engine.md`, `core/ledger.md`, `core/audit.md`, `features/invoices.md`, `features/exports.md`
 
-SQL: `tva`, `tva_close`
+SQL: `tva`, `tva_close`, `tva_refusals`
 
 ## F6 TVA
 
@@ -67,6 +67,7 @@ SQL: `tva`, `tva_close`
 - F6.59: A return whose settlement lines would all be 0 (nil return) has no draft: preparing it stores its items and its lock at once, under the lock of F6.39; it is `validated`.
 - F6.60: Taxable sales (F6.3) = HT of posted lines under 71 with a TVA code of treatment `taxable`, `exempt_with_deduction`, `export` or `suspension`, credit minus debit (so net of credit notes), by entry date in that fiscal year.
 - F6.61: A return ending in no open fiscal year is refused (`SYNC-ECR-07`), at insert, under the lock of F6.28.
+- F6.62: `tva.prepare` and `tva.refresh` are TVA preparation (C11.12): a business refusal undoes their work and leaves one refusal row (C11.13).
 
 ## Error codes
 
@@ -174,3 +175,4 @@ Code · HTTP · message.
 - [F6-82] refresh while the `tva` lock is held shared → waits before its discard takes the audit chain.
 - [F6-83] closing a month while a return is being prepared → the close check waits.
 - [F6-84] an AN with a TVA balance validates in a locked month; a return of a closed year → `SYNC-ECR-07`.
+- [F6-85] a refused preparation (a period not yet ended, a closed year) writes one refusal row and nothing else; the AN check called without a user → refused.
