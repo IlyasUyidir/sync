@@ -23,7 +23,7 @@ SQL: `core_plugins`
 - C16.17: The `tva` migration also grants SELECT on `tva.nondeductible_prefix` to `sync_engine` (C6.39).
 - C16.18: `core.draft_create_lines` and `core.draft_set_meta` find the calling plugin from its proof: the row of `core.plugin_secret` that only its role can read (the backup role's dump, P5.3, is the exception, as in R.44).
 - C16.19: `core.close_check_messages(period_id)`: `core.period_blockers` with each message's check code and label; caller `sync_close`.
-- C16.20: Stud 8, check an export: a row in `core.export_check (code, plugin, fn)`; `fn(kind text, params jsonb, upto_seal bigint)` raises a `SYNC-…` code to refuse; `core.export_log` runs every check after taking the stamp's seal.
+- C16.20: Stud 8, check an export: a row in `core.export_check (code, plugin, fn)`; `fn(kind text, params jsonb, upto_seal bigint)` raises a `SYNC-…` code to refuse; `params` hold the caller's parameters with the stamp's `year_id`, `date_from` and `date_to`; `core.export_log` runs every check after taking the stamp's seal.
 
 ## Tests
 

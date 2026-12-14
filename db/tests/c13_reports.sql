@@ -56,3 +56,14 @@ BEGIN
     RETURN NEXT is((t.run('ilyas', format('SELECT count(*) FROM core.%I', v))).code, '42501', 'the sysadmin: ' || v);
   END LOOP;
 END $$;
+
+CREATE FUNCTION test."C13-5 the core trial balance takes both dates, and drafts only without a seal"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.draft('2025-05-12', 'salma', 1000);
+  RETURN NEXT is((t.run('salma', $q$SELECT * FROM core.trial_balance('2025-01-01', '2025-06-30', true, 0)$q$)).code, 'SYNC-REP-05',
+                 'drafts with a seal');
+  RETURN NEXT is((t.run('salma', $q$SELECT * FROM core.trial_balance('2025-01-01', NULL)$q$)).code, 'SYNC-REP-01', 'no end date');
+  RETURN NEXT is(t.must('salma', $q$SELECT debit FROM core.trial_balance('2025-01-01', '2025-06-30', true) WHERE account_no IS NULL$q$),
+                 '1000.00', 'a preview without a seal');
+END $$;

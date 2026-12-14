@@ -212,10 +212,16 @@ SQL: no
 Verify: The close checklist asks for exactly the states that bank, TVA and reports can report.
 
 ### reports-export
-Status: next
+Status: done
 Areas: reports, read-models, ledger, audit, close
 SQL: no
 Verify: Every statement and export reads one fiscal year at one seal, its checks refuse through core before anything is written, and the annual close's bilan check is the reports' own.
+
+### reports-fixes
+Status: next
+Areas: reports, read-models
+SQL: `rep_fixes`
+Verify: The fixes after the reports review keep F7 and C15 intact: one period from the export log to the checks and the stamp, a live bilan read in one snapshot, refusals that keep their amounts, and the layout details in their own lines.
 
 ### year-close
 Status: next
