@@ -2,7 +2,7 @@
 
 Touches: `features/invoices.md`, `features/tva.md`, `features/reports.md`, `core/audit.md`, `core/ledger.md`
 
-SQL: `home`
+SQL: `home`, `home_fixes`
 
 ## F9 Home
 
@@ -16,7 +16,7 @@ SQL: `home`
 - F9.8: The five functions are `SECURITY INVOKER` and `STABLE` (one snapshot per call), learn the caller from `core.whoami()` (any other role → `SYNC-PERM-01`), and are granted to exactly their callers: `kpis`, `cash_projection` and `todo` to `accountant` and `finance_manager`; `auditor_summary` to `auditor`; `admin_summary` to `sysadmin`. The callers of `kpis`, `cash_projection` and `todo` also execute `core.today()`; the `auditor` reads `core.v_chain_status` (R.16).
 - F9.9: `home.admin_summary()` reads only `core.v_security_log`, `core.v_chain_status`, `ops.v_job_last`, `core.user_directory` and `core.session_list` (and its caller from `core.whoami()`, F9.8).
 - F9.10: Comparisons (`home.kpis()`), each the total of its own range, not a difference: month to date against the same day numbers of the previous month and of the same month last year (the last day clipped to that month's end); year to date against the previous fiscal year from its start to the date one year before today.
-- F9.11: Cash = the closing balance, debit − credit, of the exact accounts under 51 in `core.trial_balance` of the fiscal year to today (an overdraft is negative). Receivables = closing debit − credit of 3421, 4421 and their sub-accounts; payables = closing credit − debit of 4411, 4481 and their sub-accounts: the aged-balance totals (F4.44).
+- F9.11: Cash = the closing balance, debit − credit, of the exact accounts under 51 in `core.trial_balance` of the fiscal year to today (an overdraft is negative); while no fiscal year holds today (the next one opens at the annual close), of the latest one to its end, after which nothing is posted; none before the first. Receivables = closing debit − credit of 3421, 4421 and their sub-accounts; payables = closing credit − debit of 4411, 4481 and their sub-accounts: the aged-balance totals (F4.44).
 - F9.12: Overdue invoices: count and open amount of `inv.v_invoice` rows `overdue` (F4.42), sales and purchases apart. Next TVA deadline: the row of `tva.v_next_deadline` (period, deadline, days left), orange when its `alert` is set (F6.49).
 - F9.13: Shapes. `home.kpis()` → json: `as_of`; `month`, `previous_month`, `month_last_year`, `year`, `previous_year`, each `{from, to, revenue, expenses, result}` or null (F9.7); `cash`, `receivables`, `payables`; `overdue {sales, purchases}`, each `{count, amount}`; `tva {period_from, period_to, deadline, days_left, alert}`. `home.cash_projection()` → the rows of F9.4. `home.todo()` → rows `(list, draft_id, version, entry_date, journal_code, label, piece_ref, maker, maker_name, at, reject_reason, period_id, starts_on, ends_on)`, `list` = `rejected`, `draft`, `submitted` (accountant) or `to_validate`, `to_close` (finance manager), in the order of F9.3; `at` = when the draft entered its status. `home.auditor_summary()` → json `{integrity, since, counts {refusal, period_reopen, reversal, draft_discard}, rows}`. `home.admin_summary()` → json `{since, failed_sign_ins, locks, suspicious, active_sessions, backup, restore_test, integrity}`; `backup` and `restore_test` are `{status, finished_at, last_ok_at}` or null; `integrity` is `{ok, checked_at}` or null.
 
@@ -32,3 +32,4 @@ SQL: `home`
 - [F9-8] 2 refusals in the last day and 9 eight days ago → 2; a reversal requested and not validated is not counted, a validated one is; one reopening and one discarded draft are; no integrity run → none; a failed last run → broken.
 - [F9-9] failed sign-ins 24 h 1 min and 23 h 59 min ago → 1; two sessions, one expired → 1 active; a failed backup after a successful one → `failed` with the earlier success; integrity gives only ok and time.
 - [F9-10] each home function executes only for its callers among the four user roles and is `SECURITY INVOKER`; a finance manager's `kpis` equal an accountant's.
+- [F9-11] on 10/02/2026, 2026 not yet opened: cash 300,00, receivables 700,00 and payables 400,00 are the 2025 closing; month and year figures are null; the projection opens on 300,00, its open items overdue in week 1.

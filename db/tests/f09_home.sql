@@ -244,12 +244,13 @@ CREATE FUNCTION test."F9-6 figures follow the demo date, event windows the real 
 DECLARE
   k jsonb;
 BEGIN
-  PERFORM t.today((now() - interval '1 year')::date);
+  -- a fixed demo date, so the test does not depend on the day it runs (the real clock is always later)
+  PERFORM t.today('2025-06-20');
   k := t.kpis();
-  RETURN NEXT is(k ->> 'as_of', (now() - interval '1 year')::date::text, 'as of the demo date');
-  RETURN NEXT is(k #>> '{month,to}', (now() - interval '1 year')::date::text, 'the month ends on it');
-  RETURN NEXT is(t.must('salma', 'SELECT first_day FROM home.cash_projection() WHERE week = 1'), (now() - interval '1 year')::date::text,
-                 'the projection starts on it');
+  RETURN NEXT is(k ->> 'as_of', '2025-06-20', 'as of the demo date');
+  RETURN NEXT is(k #>> '{month,to}', '2025-06-20', 'the month ends on it');
+  RETURN NEXT is(k #>> '{year,to}', '2025-06-20', 'so does the year');
+  RETURN NEXT is(t.must('salma', 'SELECT first_day FROM home.cash_projection() WHERE week = 1'), '2025-06-20', 'the projection starts on it');
   PERFORM t.password('salma', 'right password');
   PERFORM t.run('anon', t.login('salma', 'wrong password'));
   PERFORM t.backdate('login_failure', interval '2 hours');
@@ -371,4 +372,21 @@ BEGIN
   RETURN NEXT is((t.run('ilyas', 'SELECT home.todo()')).code, '42501', 'nor the sysadmin a to-do');
   PERFORM t.posted('2025-06-10', 500, '6131');
   RETURN NEXT is(t.kpis('kenza'), t.kpis('salma'), 'a finance manager''s figures are an accountant''s');
+END $$;
+
+CREATE FUNCTION test."F9-11 before the next year opens, balances are the last year's closing"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  k jsonb;
+BEGIN
+  PERFORM t.hand('2025-06-10', '[["5141", 300, 0], ["3421", 0, 300, "Souk"]]');
+  PERFORM t.hand('2025-06-11', '[["3421", 1000, 0, "Souk"], ["7111", 0, 1000]]');
+  PERFORM t.hand('2025-06-12', '[["2340", 400, 0], ["4411", 0, 400, "Atlas"]]');
+  PERFORM t.today('2026-02-10');
+  k := t.kpis();
+  RETURN NEXT is(ARRAY[k ->> 'cash', k ->> 'receivables', k ->> 'payables'], ARRAY['300.00', '700.00', '400.00'], 'the 2025 closing');
+  RETURN NEXT is(ARRAY[k -> 'month', k -> 'year'], ARRAY['null'::jsonb, 'null'::jsonb], 'no month or year figures');
+  RETURN NEXT is(t.must('salma', 'SELECT concat_ws(''/'', ending_cash - inflow + outflow, overdue_inflow, overdue_outflow) FROM home.cash_projection() WHERE week = 1'),
+                 '300.00/700.00/400.00', 'the projection opens on that cash; the open items are overdue');
+  RETURN NEXT is((t.run('kenza', 'SELECT count(*) FROM home.todo()')).code, NULL, 'the to-do still answers');
 END $$;
