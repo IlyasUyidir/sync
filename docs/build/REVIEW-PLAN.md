@@ -108,7 +108,7 @@ Areas: close
 Verify: The checklist and the annual close of F8 cannot close with something unresolved, and the opening entries are always balanced.
 
 ### home
-Status: optional
+Status: next
 Areas: home
 Verify: Each key figure, to-do list and the cash projection of F9 uses numbers defined the same way as in the rule it reads from.
 
@@ -240,6 +240,12 @@ Status: optional
 Areas: home, invoices, bank, tva, reports
 SQL: no
 Verify: Each figure on the home screen matches the rule that defines its source.
+
+### home-roles
+Status: optional
+Areas: home, audit
+SQL: no
+Verify: The auditor and sysadmin summaries of F9 show what R.15 and R.16 allow, and the sysadmin's reads no book data.
 
 ### report-feed
 Status: optional

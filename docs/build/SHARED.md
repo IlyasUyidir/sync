@@ -97,7 +97,7 @@ SQL: `roles_extensions`, `core_base`
 - R.13: Tick close checklist items: `accountant`, `finance_manager`.
 - R.14: Export books: `accountant`, `finance_manager`, `auditor`.
 - R.15: Audit trail, read and export: `auditor` all rows; `sysadmin` only categories `security` and `admin`.
-- R.16: Integrity check: `auditor` runs it; `sysadmin` sees only ok/broken and the time.
+- R.16: Integrity check: `auditor` runs it and reads the last nightly result (`core.v_chain_status`); `sysadmin` sees only ok/broken and the time.
 - R.17: Users, sessions: `sysadmin`.
 - R.18: Technical logs, job status: `sysadmin`.
 - R.19: Database role `sync_owner`: no login; runs migrations; owns core and ops objects.
