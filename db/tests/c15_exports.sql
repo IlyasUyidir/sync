@@ -104,12 +104,24 @@ END $$;
 CREATE FUNCTION test."C15-8 an export's period lies in its year"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE
-  y int := (SELECT id FROM core.fiscal_year WHERE label = '2025');
+  y  int := (SELECT id FROM core.fiscal_year WHERE label = '2025');
+  x  record;
+  n  bigint;
+  ex bigint;
 BEGIN
   RETURN NEXT is((t.run('salma', t.export('trial_balance', jsonb_build_object('year_id', y, 'date_from', '2024-12-01', 'date_to', '2024-12-31')))).code,
                  'SYNC-REP-01', 'dates outside the year named');
   RETURN NEXT is((t.run('salma', t.export('trial_balance', jsonb_build_object('date_from', '2025-06-30', 'date_to', '2025-06-01')))).code,
                  'SYNC-REP-01', 'reversed dates');
+  -- the kinds with no fiscal year: the same audited refusal, no export row
+  FOR x IN SELECT * FROM (VALUES ('kenza', 'party_data'), ('omar', 'audit_extract'), ('ilyas', 'security_log')) v(who, k) LOOP
+    n := coalesce((SELECT max(id) FROM core.audit_log), 0);
+    ex := (SELECT count(*) FROM core.export_log);
+    RETURN NEXT is((t.run(x.who, t.export(x.k, '{"date_from": "2025-06-30", "date_to": "2025-06-01"}'))).code, 'SYNC-REP-01', x.k || ': reversed dates');
+    RETURN NEXT is((SELECT count(*) FROM core.audit_log WHERE id > n AND category = 'refusal' AND action = 'export_log' AND reason LIKE 'SYNC-REP-01 %'),
+                   1::bigint, x.k || ': one refusal row');
+    RETURN NEXT is((SELECT count(*) FROM core.export_log), ex, x.k || ': no export row');
+  END LOOP;
   RETURN NEXT is((t.run('salma', t.export('trial_balance', jsonb_build_object('year_id', y, 'as_of', '2024-06-30')))).code,
                  'SYNC-REP-01', 'an as_of outside the year named');
   RETURN NEXT is((t.run('salma', t.export('bilan', jsonb_build_object('year_id', y, 'as_of', '2025-06-30', 'date_to', '2025-12-31')))).code,

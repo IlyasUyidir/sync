@@ -106,6 +106,14 @@ BEGIN
   RETURN NEXT is((SELECT string_agg(a || ' ' || (rep.map_of('bilan', 1, a)).debit_line, ' | ') FROM unnest(ARRAY['29411', '29481', '29511', '29581', '2711', '2721', '1711', '1721']) a),
                  '29411 A_PRETS | 29481 A_ACF | 29511 A_TP | 29581 A_ATI | 2711 A_ECA1 | 2721 A_ECA2 | 1711 P_ECP1 | 1721 P_ECP2',
                  'provisions and conversion differences by their own prefix');
+  RETURN NEXT is((rep.map_of('bilan', 1, '3945')).account_prefix, NULL, 'no rubric for 3945, which the CGNC does not have');
+  RETURN NEXT is((rep.map_of('bilan', 1, '3946')).debit_line, 'A_ASSOC', '3946 keeps its own');
+  -- layouts changed as a migration would; the foreign keys between them check as their owner
+  GRANT UPDATE ON rep.layout_line, rep.layout_map TO sync_rep;
+  RETURN NEXT throws_ok($q$INSERT INTO rep.layout_map (layout_code, layout_version, account_prefix, debit_line, credit_line) VALUES ('cpc', 1, '7111', 'C_PE', 'C_PE')$q$,
+                        '23503', NULL, 'a map row cannot name a total');
+  RETURN NEXT throws_ok($q$UPDATE rep.layout_line SET kind = 'total', formula = '+A_FP' WHERE layout_code = 'bilan' AND layout_version = 1 AND line_code = 'A_CR'$q$,
+                        '23503', NULL, 'a mapped rubric cannot become a total');
 END $$;
 
 CREATE FUNCTION test."F7-3 a small year's bilan balances; its result is the CPC's, and June's own"() RETURNS SETOF text
@@ -138,6 +146,8 @@ BEGIN
   RETURN NEXT is(t.bilan(), 'A_FDAA 50.00/0.00/50.00 | A_CLIENTS 120.00/0.00/120.00 | A_CAISSE 20.00/0.00/20.00 | P_RESULTAT -380.00 | P_CLCRED 70.00 | P_BANQ 500.00',
                  'customer A in assets, customer B in liabilities, a supplier in debit in assets, the overdrawn bank in liabilities');
   RETURN NEXT is(t.line('2025', 'A_TG'), t.line('2025', 'P_TG'), 'balanced');
+  PERFORM t.hand('2025-03-14', '[["5161", 70, 0], ["3411", 0, 70]]');
+  RETURN NEXT is(t.line('2025', 'P_FRS') || '/' || t.line('2025', 'P_AC'), '70.00/0.00', 'a supplier advance in credit is owed to suppliers');
 END $$;
 
 CREATE FUNCTION test."F7-5 a preview adds the drafts, never with a seal nor in an export"() RETURNS SETOF text
@@ -292,15 +302,15 @@ BEGIN
   PERFORM t.hand('2025-03-10', '[["2321", 1000, 0], ["1111", 0, 1000]]');
   PERFORM t.hand('2025-03-11', '[["6193", 200, 0], ["2832", 0, 200]]');
   PERFORM t.hand('2025-03-12', '[["3421", 120, 0, "Souk"], ["7111", 0, 120]]');
-  PERFORM t.hand('2025-03-13', '[["6193", 20, 0], ["3942", 0, 20]]');
+  PERFORM t.hand('2025-03-13', '[["6196", 20, 0], ["3942", 0, 20]]');
   RETURN NEXT is(t.bilan(), 'A_CONS 1000.00/200.00/800.00 | A_CLIENTS 120.00/20.00/100.00 | P_CAP 1000.00 | P_VERSE 1000.00 | P_RESULTAT -100.00',
                  'buildings and a receivable, with their deductions');
   RETURN NEXT is(t.must('salma', format($q$SELECT concat_ws('/', gross, amort, net) FROM rep.bilan(%s) WHERE line_code = 'A_CORP'$q$, t.y())),
                  '1000.00/200.00/800.00', 'and their totals');
-  INSERT INTO core.account (number, label) VALUES ('2581', 'Titres test'), ('2941', 'Provisions prêts test'), ('2948', 'Provisions créances test'),
-    ('2951', 'Provisions participations test'), ('2958', 'Provisions titres test');
+  -- a fixture: no 258 account is seeded; the provision accounts and 6392 are (P3.5)
+  INSERT INTO core.account (number, label) VALUES ('2581', 'Titres test');
   PERFORM t.hand('2025-03-14', '[["2411", 100, 0], ["2486", 100, 0], ["2510", 100, 0], ["2581", 100, 0], ["1111", 0, 400]]');
-  PERFORM t.hand('2025-03-15', '[["6193", 100, 0], ["2941", 0, 10], ["2948", 0, 20], ["2951", 0, 30], ["2958", 0, 40]]');
+  PERFORM t.hand('2025-03-15', '[["6392", 100, 0], ["2941", 0, 10], ["2948", 0, 20], ["2951", 0, 30], ["2958", 0, 40]]');
   RETURN NEXT is(t.must('salma', format($q$SELECT string_agg(line_code || ' ' || concat_ws('/', gross, amort, net), ' | ') FROM rep.bilan(%s)
                                           WHERE line_code IN ('A_PRETS', 'A_ACF', 'A_TP', 'A_ATI')$q$, t.y())),
                  'A_PRETS 100.00/10.00/90.00 | A_ACF 100.00/20.00/80.00 | A_TP 100.00/30.00/70.00 | A_ATI 100.00/40.00/60.00',
@@ -372,9 +382,14 @@ BEGIN
                  'totals apart with no gap: the refusal names the difference');
   -- the foreign key from the maps checks them as their owner
   GRANT UPDATE ON rep.layout_line, rep.layout_map TO sync_rep;
-  DELETE FROM rep.layout_line WHERE layout_code = 'bilan' AND line_code IN ('A_TG', 'P_TG');
+  DELETE FROM rep.layout_line WHERE layout_code = 'bilan' AND line_code = 'P_TG';
+  r := t.run('salma', t.export('bilan', jsonb_build_object('year_id', t.y())));
+  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-REP-02 Bilan doesn''t balance; see the mapping gaps; the layout lacks P_TG',
+                 'one grand total missing: named, with no difference computed without it');
+  DELETE FROM rep.layout_line WHERE layout_code = 'bilan' AND line_code = 'A_TG';
   RETURN NEXT is(t.must('salma', format('SELECT bool_and(valid) FROM rep.bilan(%s)', t.y())), 'false', 'no grand totals: not valid');
-  RETURN NEXT is((t.run('salma', t.export('bilan', jsonb_build_object('year_id', t.y())))).code, 'SYNC-REP-02', 'nor exported');
+  r := t.run('salma', t.export('bilan', jsonb_build_object('year_id', t.y())));
+  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-REP-02 Bilan doesn''t balance; see the mapping gaps; the layout lacks A_TG, P_TG', 'nor exported, both named');
 END $$;
 
 CREATE FUNCTION test."F7-20 a refusal shows a gap of any size in full"() RETURNS SETOF text
@@ -392,12 +407,10 @@ END $$;
 CREATE FUNCTION test."F7-21 called and paid capital; conversion differences in detail"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  INSERT INTO core.account (number, label) VALUES ('3462', 'Actionnaires, capital souscrit appelé non versé'),
-    ('2711', 'Écart test 271'), ('2721', 'Écart test 272'), ('1711', 'Écart test 171'), ('1721', 'Écart test 172');
   PERFORM t.hand('2025-03-10', '[["1119", 300, 0], ["3462", 100, 0], ["5161", 600, 0], ["1111", 0, 1000]]');
   RETURN NEXT is(t.rep(format($q$SELECT line_code, net FROM rep.bilan(%s) WHERE line_code IN ('P_CAP', 'P_ACTNA', 'P_CAPAP', 'P_VERSE', 'P_CP')$q$, t.y())),
                  'P_CAP 1000.00 | P_ACTNA -300.00 | P_CAPAP 700.00 | P_VERSE 600.00 | P_CP 700.00', 'called 700, paid 600, equity 700 counted once');
-  PERFORM t.hand('2025-03-11', '[["2711", 30, 0], ["2721", 20, 0], ["1711", 0, 15], ["1721", 0, 25], ["5161", 0, 10]]');
+  PERFORM t.hand('2025-03-11', '[["2710", 30, 0], ["2720", 20, 0], ["1710", 0, 15], ["1720", 0, 25], ["5161", 0, 10]]');
   RETURN NEXT is(t.rep(format($q$SELECT line_code, net FROM rep.bilan(%s) WHERE line_code IN ('A_ECA1', 'A_ECA2', 'A_ECA', 'P_ECP1', 'P_ECP2', 'P_ECP')$q$, t.y())),
                  'A_ECA1 30.00 | A_ECA2 20.00 | A_ECA 50.00 | P_ECP1 15.00 | P_ECP2 25.00 | P_ECP 40.00', 'each difference on its own line');
   RETURN NEXT is(t.must('salma', format('SELECT bool_and(valid) FROM rep.bilan(%s)', t.y())), 'true', 'and the bilan balances');
