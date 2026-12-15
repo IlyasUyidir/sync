@@ -1583,3 +1583,28 @@ END
 $$;
 GRANT EXECUTE ON FUNCTION public.fail_settlement() TO PUBLIC;
 CREATE TRIGGER z_fail BEFORE INSERT ON core.draft_entry FOR EACH ROW EXECUTE FUNCTION public.fail_settlement();
+
+CREATE FUNCTION test."C9-8 an entry with TVA lines in a validated return reverses today, into the current return"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e   bigint := t.hand('CAI', '2025-05-20', '[["5161", 1200, 0], ["7111", 0, 1000, "T20"], ["4455", 0, 200, "T20"]]');
+  d   uuid;
+  r   t.result;
+  rev bigint;
+  jul uuid;
+  may uuid;
+BEGIN
+  may := t.vmonth('2025-05-01');
+  d := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
+  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', d))).code, NULL, 'submitted');
+  r := t.run('kenza', t.approve(d));
+  RETURN NEXT is(r.code, NULL, 'validated though May is locked');
+  rev := r.value::bigint;
+  RETURN NEXT is((SELECT entry_date FROM core.entry WHERE id = rev), '2025-07-10'::date, 'dated today');
+  PERFORM t.vmonth('2025-06-01');
+  PERFORM t.today('2025-08-10');
+  jul := t.prep('2025-07-01', '2025-07-31');
+  RETURN NEXT is(t.its(jul), 'collected T20 0/-200.00 | collected T20 -1000.00/0', 'its lines are items of July, against May''s');
+  RETURN NEXT is(t.sections(jul), 'collected T20 -1000.00/-200.00', 'July''s collected TVA goes down by 200');
+  RETURN NEXT is(t.its(may), 'collected T20 1000.00/0.00 | collected T20 0.00/200.00', 'May unchanged');
+END $$;

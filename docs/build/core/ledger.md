@@ -115,7 +115,7 @@ Code · HTTP · message.
 - [C9-1] a reversal draft has swapped lines and the same totals.
 - [C9-2] reversing an entry that has a posted or pending reversal → refused.
 - [C9-3] after posting, the trial balance equals the one before the original was posted.
-- [C9-4] reversing an entry with an active match → refused, naming the match.
+- [C9-4] reversing an entry with an active match → refused, naming the match (an invoice allocation: F4-32; a bank group: F5-20).
 - [C9-5] reversing a reversal → refused.
 - [C9-6] reversing an opening entry → refused.
 - [C9-7] reversing an entry from a closed month → a draft dated today, which validates.

@@ -88,7 +88,7 @@ Areas: bank
 Verify: Statement import, matching and reconciliation in F5 cannot match one line twice, lose a line, or end in a reconciliation that does not add up.
 
 ### inbox
-Status: optional
+Status: next
 Areas: inbox
 Verify: F2 cannot receive a document twice, lose one, or turn one into an entry without the checks drafts require.
 
@@ -103,7 +103,7 @@ Areas: reports
 Verify: The trial balance, general ledger, CPC and bilan of F7 agree with each other, and drafts are never shown as posted.
 
 ### close
-Status: next
+Status: done
 Areas: close
 Verify: The checklist and the annual close of F8 cannot close with something unresolved, and the opening entries are always balanced.
 
@@ -218,7 +218,7 @@ SQL: no
 Verify: Every statement and export reads one fiscal year at one seal, its checks refuse through core before anything is written, and the annual close's bilan check is the reports' own.
 
 ### reports-fixes
-Status: next
+Status: done
 Areas: reports, read-models
 SQL: `rep_fixes`
 Verify: The fixes after the reports review keep F7 and C15 intact: one period from the export log to the checks and the stamp, a live bilan read in one snapshot, refusals that keep their amounts, and the layout details in their own lines.
