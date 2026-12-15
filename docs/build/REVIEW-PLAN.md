@@ -205,6 +205,12 @@ Areas: command-bar, drafts, invoices
 SQL: no
 Verify: Each typed command creates the same draft or invoice a screen would, with the same checks.
 
+### command-forms
+Status: optional
+Areas: command-bar, referentials, ledger, rules-engine, journal
+SQL: no
+Verify: The parties, search hits and fee template the bar hands to a form are the ones those files define, read with the caller's rights.
+
 ### closing
 Status: optional
 Areas: close, bank, tva, reports
