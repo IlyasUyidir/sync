@@ -154,3 +154,26 @@ BEGIN
   PERFORM t.must('salma', format('INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit) VALUES (%L, 3, ''6131'', 2.7, 0)', d));
   RETURN NEXT is((SELECT debit::text FROM core.draft_line WHERE draft_id = d AND line_no = 3), '2.70', '2.7 is kept as 2,70');
 END $$;
+
+CREATE FUNCTION test."C7-13 a draft's status time moves only with its status"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d  uuid := t.draft('2025-06-10');
+  s0 timestamptz := (SELECT status_at FROM core.draft_entry WHERE id = d);
+  s1 timestamptz;
+BEGIN
+  RETURN NEXT is(s0, (SELECT created_at FROM core.draft_entry WHERE id = d), 'made: its creation');
+  PERFORM t.must('salma', format('UPDATE core.draft_entry SET label = ''Office rent'' WHERE id = %L', d));
+  PERFORM t.must('salma', format('UPDATE core.draft_line SET debit = 900 WHERE draft_id = %L AND line_no = 1', d));
+  RETURN NEXT is((SELECT status_at FROM core.draft_entry WHERE id = d), s0, 'edits keep it');
+  RETURN NEXT is((t.run('salma', format('UPDATE core.draft_entry SET status_at = now() WHERE id = %L', d))).code, '42501',
+                 'the accountant cannot write it');
+  UPDATE core.draft_entry SET status_at = '2000-01-01' WHERE id = d;
+  RETURN NEXT is((SELECT status_at FROM core.draft_entry WHERE id = d), s0, 'nor can a function: the trigger keeps it');
+  PERFORM t.must('salma', format('UPDATE core.draft_line SET debit = 1000 WHERE draft_id = %L AND line_no = 1', d));
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  s1 := (SELECT status_at FROM core.draft_entry WHERE id = d);
+  RETURN NEXT ok(s1 > s0, 'submitted: it moves');
+  PERFORM t.must('salma', format('SELECT core.draft_withdraw(%L)', d));
+  RETURN NEXT ok((SELECT status_at FROM core.draft_entry WHERE id = d) > s1, 'withdrawn: it moves again, though no content changed');
+END $$;

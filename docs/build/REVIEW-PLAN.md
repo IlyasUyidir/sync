@@ -237,9 +237,9 @@ Verify: Who may close or reopen a period or a year, and which periods and years 
 
 ### dashboard
 Status: optional
-Areas: home, invoices, bank, tva, reports
+Areas: home, invoices, bank, tva, reports, close, demo-data
 SQL: no
-Verify: Each figure on the home screen matches the rule that defines its source.
+Verify: Each figure on the home screen matches the rule that defines its source, while the opening entries wait and under a demo date too.
 
 ### home-roles
 Status: optional
@@ -249,9 +249,9 @@ Verify: The auditor and sysadmin summaries of F9 show what R.15 and R.16 allow, 
 
 ### home-close
 Status: optional
-Areas: home, ledger
+Areas: home, ledger, drafts
 SQL: no
-Verify: Every period the finance manager's to-do of F9.3 lists as ready to close is one `core.period_close` closes now, and no other.
+Verify: Every period the finance manager's to-do of F9.3 lists as ready to close is one `core.period_close` closes now, and no other, and each draft is listed at the time it entered its status.
 
 ### report-feed
 Status: optional

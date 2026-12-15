@@ -78,12 +78,56 @@ CREATE FUNCTION t.kpis(who text DEFAULT 'salma') RETURNS jsonb
   LANGUAGE sql
   RETURN t.must(who, 'SELECT home.kpis()')::jsonb;
 
--- The projection as text: `inflow/outflow/overdue in/overdue out/ending/negative | …`.
+-- The projection as text, amounts exact: `inflow/outflow/overdue in/overdue out/ending/negative | …`.
 CREATE FUNCTION t.projection() RETURNS text
   LANGUAGE sql
-  RETURN t.must('salma', $q$SELECT string_agg(concat_ws('/', inflow::int, outflow::int, overdue_inflow::int, overdue_outflow::int, ending_cash::int,
-                                                        CASE WHEN negative THEN 'yes' ELSE 'no' END), ' | ' ORDER BY week)
+  RETURN t.must('salma', $q$SELECT string_agg(concat_ws('/', inflow, outflow, overdue_inflow, overdue_outflow, ending_cash,
+                                                        CASE negative WHEN true THEN 'yes' WHEN false THEN 'no' ELSE 'null' END), ' | ' ORDER BY week)
                               FROM home.cash_projection()$q$);
+
+-- Cash, receivables and payables of home.kpis(), the projection's opening cash, and the aged-balance totals at today:
+-- `cash/receivables/payables opening aged customers/aged suppliers`.
+CREATE FUNCTION t.balances() RETURNS text
+  LANGUAGE sql
+  RETURN (SELECT concat_ws('/', k ->> 'cash', k ->> 'receivables', k ->> 'payables')
+                 || ' ' || t.must('salma', 'SELECT ending_cash - inflow + outflow FROM home.cash_projection() WHERE week = 1')
+                 || ' ' || t.must('salma', 'SELECT sum(total) FROM inv.aged_balance(core.today(), ''customers'', NULL)')
+                 || '/' || t.must('salma', 'SELECT sum(total) FROM inv.aged_balance(core.today(), ''suppliers'', NULL)')
+            FROM t.kpis() k);
+
+-- An invoice posted as Salma and Kenza (20 % TVA): `price` excluding tax, dated 10/06, falling due on `due`.
+CREATE FUNCTION t.invoice(kind text, price numeric, due date, post boolean DEFAULT true) RETURNS uuid
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  i uuid := t.must('salma', format('SELECT inv.invoice_create(%L)', jsonb_build_object(
+    'kind', kind, 'party_id', t.party(CASE kind WHEN 'sale' THEN 'Souk' ELSE 'Atlas' END),
+    'invoice_date', '2025-06-10', 'due_date', due,
+    'items', jsonb_build_array(jsonb_build_object('description', 'Goods', 'quantity', 1, 'unit_price', price, 'tva_code', 'T20',
+                                                  'account_no', CASE kind WHEN 'sale' THEN '7111' ELSE '6111' END)))
+    || CASE kind WHEN 'purchase' THEN jsonb_build_object('supplier_number', 'A-' || price) ELSE '{}' END))::uuid;
+  d uuid := (SELECT draft_id FROM inv.invoice WHERE id = i);
+BEGIN
+  IF post THEN
+    PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+    PERFORM t.must('kenza', t.approve(d));
+  END IF;
+  RETURN i;
+END
+$$;
+
+-- A payment of `amount` against one invoice of `party`, on 20/06, posted.
+CREATE FUNCTION t.paid(party text, i uuid, amount numeric) RETURNS void
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  d uuid := t.must('salma', format('SELECT inv.payment_draft(%L, %L, %L, %L, NULL, NULL, %L, NULL, NULL)', t.party(party),
+                     jsonb_build_array(jsonb_build_object('invoice_id', i, 'amount', amount)), 'transfer', 'VIR-' || amount, '2025-06-20'))::uuid;
+BEGIN
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  PERFORM t.must('kenza', t.approve(d));
+END
+$$;
 
 -- A figure of core.trial_balance over a range, read as Salma: `kind` revenue (credit − debit of 71), closing of 51.
 CREATE FUNCTION t.tb(date_from date, date_to date, what text) RETURNS numeric
@@ -171,12 +215,14 @@ BEGIN
   PERFORM t.open_purchase(180, '2025-06-24', '2025-07-07');
   PERFORM t.open_purchase(20, '2025-06-24', '2025-07-15');
   RETURN NEXT is((t.kpis() ->> 'cash')::numeric, 100.00, 'the cash it starts from');
-  RETURN NEXT is(t.projection(), '450/550/400/250/0/no | 100/180/0/0/-80/yes | 50/0/0/0/-30/yes | 100/20/0/0/50/no', 'four weeks');
+  RETURN NEXT is(t.projection(), '450.00/550.00/400.00/250.00/0.00/no | 100.00/180.00/0.00/0.00/-80.00/yes | 50.00/0.00/0.00/0.00/-30.00/yes | 100.00/20.00/0.00/0.00/50.00/no',
+                 'four weeks');
   RETURN NEXT is(t.must('salma', $q$SELECT string_agg(first_day || ' ' || last_day, ', ' ORDER BY week) FROM home.cash_projection()$q$),
                  '2025-06-24 2025-06-30, 2025-07-01 2025-07-07, 2025-07-08 2025-07-14, 2025-07-15 2025-07-21', 'from today, 7 days each');
-  -- a customer's payment not yet matched brings the week down; a paid return leaves it
+  -- a customer's payment not yet matched brings the week's inflow down and the cash up by as much
   PERFORM t.hand('2025-06-24', '[["5141", 30, 0], ["3421", 0, 30, "C0"]]');
-  RETURN NEXT is(t.projection(), '420/550/400/250/0/no | 100/180/0/0/-80/yes | 50/0/0/0/-30/yes | 100/20/0/0/50/no', 'a credit line on 3421 subtracts');
+  RETURN NEXT is(t.projection(), '420.00/550.00/400.00/250.00/0.00/no | 100.00/180.00/0.00/0.00/-80.00/yes | 50.00/0.00/0.00/0.00/-30.00/yes | 100.00/20.00/0.00/0.00/50.00/no',
+                 'a credit line on 3421 subtracts');
 END $$;
 
 CREATE FUNCTION test."F9-3 the sysadmin's home reads no book"() RETURNS SETOF text
@@ -191,7 +237,7 @@ BEGIN
   END LOOP;
   PERFORM t.hand('2025-06-10', '[["5141", 100, 0], ["7111", 0, 100]]');
   before := t.admin();
-  PERFORM t.hand('2025-06-11', '[["5141", 10000, 0], ["7111", 0, 10000]]');
+  PERFORM t.hand('2025-06-11', '[["5141", 9900, 0], ["7111", 0, 9900]]');
   RETURN NEXT is(t.admin(), before, 'the same with 100,00 or 10 000,00 of sales');
   RETURN NEXT is_empty($q$
     SELECT DISTINCT m[1] FROM pg_proc p, regexp_matches(p.prosrc, '\m((core|ops|inv|tva|bank|rep|close|inbox|cmd|home)\.[a-z_]+)', 'g') m
@@ -224,6 +270,19 @@ CREATE FUNCTION test."F9-5 a comparison outside the fiscal years is null"() RETU
 DECLARE
   k jsonb;
 BEGIN
+  -- a year that starts on 31/03: on that day the month to date is one day, and February has no 31st
+  PERFORM t.no_year();
+  INSERT INTO core.fiscal_year (label, starts_on, ends_on, status, closed_at, closed_by)
+  VALUES ('2025/26', '2025-01-01', '2026-03-30', 'closed', now(), t.uid('kenza'));
+  INSERT INTO core.fiscal_year (label, starts_on, ends_on) VALUES ('2026/27', '2026-03-31', '2027-03-30');
+  PERFORM t.today('2026-03-31');
+  k := t.kpis();
+  RETURN NEXT is(ARRAY[k #>> '{month,from}', k #>> '{month,to}'], ARRAY['2026-03-31', '2026-03-31'], 'the month to date is the 31st');
+  RETURN NEXT is(ARRAY[k #>> '{previous_month,from}', k #>> '{previous_month,to}'], ARRAY['2026-02-28', '2026-02-28'],
+                 'both days clipped to the end of February');
+  -- back to the file's year 2025
+  PERFORM t.no_year();
+  PERFORM t.must('kenza', $q$SELECT core.fiscal_year_open('2025', '2025-01-01', '2025-12-31')$q$);
   PERFORM t.today('2025-03-15');
   PERFORM t.hand('2025-02-10', '[["5141", 450, 0], ["7111", 0, 450]]');
   k := t.kpis();
@@ -368,10 +427,25 @@ BEGIN
   RETURN NEXT is_empty($q$SELECT oid::regprocedure FROM pg_proc WHERE pronamespace = 'home'::regnamespace AND (prosecdef OR provolatile <> 's')$q$,
                        'SECURITY INVOKER and STABLE');
   RETURN NEXT is((SELECT count(*) FROM pg_proc WHERE pronamespace = 'home'::regnamespace), 5::bigint, 'five functions');
+  RETURN NEXT is_empty($q$SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace = 'home'::regnamespace
+                           AND has_function_privilege('public', p.oid, 'EXECUTE')$q$, 'no grant to PUBLIC');
+  RETURN NEXT set_eq($q$
+    SELECT p.proname || ' ' || r.rolname
+      FROM pg_proc p CROSS JOIN pg_roles r
+     WHERE p.pronamespace = 'home'::regnamespace AND r.rolname IN ('accountant', 'finance_manager', 'auditor', 'sysadmin', 'anon')
+       AND has_function_privilege(r.oid, p.oid, 'EXECUTE') AND has_schema_privilege(r.oid, 'home', 'USAGE')$q$,
+    ARRAY['kpis accountant', 'kpis finance_manager', 'cash_projection accountant', 'cash_projection finance_manager',
+          'todo accountant', 'todo finance_manager', 'auditor_summary auditor', 'admin_summary sysadmin'],
+    'the effective rights of every role on every function');
+  RETURN NEXT is_empty($q$SELECT oid::regprocedure FROM pg_proc WHERE pronamespace = 'home'::regnamespace
+                           AND NOT coalesce('default_transaction_isolation=repeatable read' = ANY (proconfig), false)$q$,
+                       'each asks the API for one snapshot per call');
   RETURN NEXT is((t.run('omar', 'SELECT home.kpis()')).code, '42501', 'the auditor has no kpis');
   RETURN NEXT is((t.run('ilyas', 'SELECT home.todo()')).code, '42501', 'nor the sysadmin a to-do');
   PERFORM t.posted('2025-06-10', 500, '6131');
   RETURN NEXT is(t.kpis('kenza'), t.kpis('salma'), 'a finance manager''s figures are an accountant''s');
+  RETURN NEXT is(t.must('kenza', 'SELECT json_agg(p ORDER BY week) FROM home.cash_projection() p'),
+                 t.must('salma', 'SELECT json_agg(p ORDER BY week) FROM home.cash_projection() p'), 'and so is the projection');
 END $$;
 
 CREATE FUNCTION test."F9-11 before the next year opens, balances are the last year's closing"() RETURNS SETOF text
@@ -389,4 +463,67 @@ BEGIN
   RETURN NEXT is(t.must('salma', 'SELECT concat_ws(''/'', ending_cash - inflow + outflow, overdue_inflow, overdue_outflow) FROM home.cash_projection() WHERE week = 1'),
                  '300.00/700.00/400.00', 'the projection opens on that cash; the open items are overdue');
   RETURN NEXT is((t.run('kenza', 'SELECT count(*) FROM home.todo()')).code, NULL, 'the to-do still answers');
+END $$;
+
+CREATE FUNCTION test."F9-12 while the opening entries wait, balances carry the year before"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  an uuid;
+BEGIN
+  PERFORM t.hand('2025-06-10', '[["5141", 300, 0], ["3421", 0, 300, "Souk"]]');
+  PERFORM t.hand('2025-06-11', '[["3421", 1000, 0, "Souk"], ["7111", 0, 1000]]');
+  PERFORM t.hand('2025-06-12', '[["2340", 400, 0], ["4411", 0, 400, "Atlas"]]');
+  an := t.opening_draft();
+  PERFORM t.today('2026-02-10');
+  RETURN NEXT is(t.balances(), '300.00/700.00/400.00 300.00 700.00/400.00', 'AN submitted: the 2025 closing, the projection and the aged totals agree');
+  -- a 2026 receipt validated before the opening entries
+  PERFORM t.hand('2026-01-20', '[["5141", 100, 0], ["7111", 0, 100]]');
+  RETURN NEXT is(t.balances(), '400.00/700.00/400.00 400.00 700.00/400.00', 'plus what 2026 has posted, once');
+  -- rejected: still waiting (the rejection is undone at the end of the block)
+  BEGIN
+    PERFORM t.must('kenza', format('SELECT core.draft_reject(%L, %s, ''Check'')', an, (SELECT version FROM core.draft_entry WHERE id = an)));
+    RETURN NEXT is(t.balances(), '400.00/700.00/400.00 400.00 700.00/400.00', 'AN rejected: the same');
+    RAISE EXCEPTION 'undo';
+  EXCEPTION WHEN raise_exception THEN
+  END;
+  PERFORM t.must('kenza', t.approve(an));
+  RETURN NEXT is(t.balances(), '400.00/700.00/400.00 400.00 700.00/400.00', 'AN posted: the same, carried by the entry and not twice');
+END $$;
+
+CREATE FUNCTION test."F9-14 a draft's time is when it entered its status"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d1 uuid := t.draft('2025-06-11', 'salma', 1000, 'D1');
+  d2 uuid := t.draft('2025-06-12', 'salma', 1000, 'D2');
+  w  timestamptz;
+BEGIN
+  PERFORM t.must('salma', format('UPDATE core.draft_entry SET piece_ref = ''P-2'' WHERE id = %L', d1));
+  RETURN NEXT is(t.todo('salma'), 'draft D2 | draft D1', 'an edit does not move a draft up');
+  RETURN NEXT is(t.must('salma', format('SELECT at FROM home.todo() WHERE draft_id = %L', d1))::timestamptz,
+                 (SELECT created_at FROM core.draft_entry WHERE id = d1), 'D1 shows when it was made');
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d1));
+  w := clock_timestamp();
+  PERFORM t.must('salma', format('SELECT core.draft_withdraw(%L)', d1));
+  RETURN NEXT is(t.todo('salma'), 'draft D1 | draft D2', 'withdrawn, it is the newest draft');
+  RETURN NEXT ok(t.must('salma', format('SELECT at FROM home.todo() WHERE draft_id = %L', d1))::timestamptz > w, 'its time is the withdrawal''s');
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d2));
+  RETURN NEXT is(t.must('kenza', format('SELECT at FROM home.todo() WHERE draft_id = %L', d2))::timestamptz,
+                 (SELECT status_at FROM core.draft_entry WHERE id = d2), 'to validate: when it was submitted');
+END $$;
+
+CREATE FUNCTION test."F9-15 the overdue card counts invoices past due"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid;
+BEGIN
+  UPDATE core.company SET ice = '000000000000291', if_number = '1234567', rc_number = '89012', address = '1 Rue Atlas', city = 'Casablanca';
+  i := t.invoice('sale', 500, '2025-06-23');
+  PERFORM t.paid('Souk', i, 300);
+  PERFORM t.invoice('purchase', 100, '2025-06-22');
+  PERFORM t.invoice('sale', 50, '2025-06-24');
+  PERFORM t.paid('Souk', t.invoice('sale', 100, '2025-06-20'), 120);
+  PERFORM t.invoice('sale', 70, '2025-06-15', false);
+  PERFORM t.today('2025-06-24');
+  RETURN NEXT is(t.kpis() -> 'overdue', '{"sales": {"count": 1, "amount": 300.00}, "purchases": {"count": 1, "amount": 120.00}}'::jsonb,
+                 'the sale part-paid, the purchase; not one due today, a paid one or a draft');
 END $$;

@@ -24,8 +24,8 @@ STATUSES = ("next", "optional", "done")
 MAX_PART_TOKENS = 45000
 
 # Change these numbers only when a rule, test or error code is added on purpose.
-RULE_COUNT = 851
-TEST_COUNT = 494
+RULE_COUNT = 852
+TEST_COUNT = 499
 CODE_COUNT = 127
 
 GUARDED = {"G5.3", "C1.12", "C1.19", "C2.17", "C8.4", "C8.23", "C10.2",
@@ -164,8 +164,8 @@ def core_api():
         if not name.startswith("core_"):
             continue
         raw = path.read_text()
-        if re.search(r"ALTER TABLE core\.\w+\s+(?:ADD|DROP|ALTER|RENAME) (?:COLUMN )", raw):
-            sys.exit(f"{path.name}: column changes are not supported yet; extend core_api() in scripts/docs.py")
+        if re.search(r"ALTER TABLE core\.\w+\s+(?:DROP|ALTER|RENAME) (?:COLUMN )", raw):
+            sys.exit(f"{path.name}: column changes other than ADD COLUMN are not supported yet; extend core_api() in scripts/docs.py")
         for m in re.finditer(r"((?:^-- .*\n)*)^(?:CREATE (?:OR REPLACE )?|GRANT EXECUTE ON )FUNCTION\s+core\.(\w+)", raw, re.M):
             for line in m.group(1).splitlines():
                 tag = re.match(r"-- (" + RULE_ID + r"(?: GUARD)?(?:, " + RULE_ID + r"(?: GUARD)?)*)$", line)
@@ -190,6 +190,11 @@ def core_api():
                 null = "" if re.search(r"NOT NULL|PRIMARY KEY", item) else "?"
                 cols.append(c.group(1) + null + " " + c.group(2) + (f" → {ref.group(1)}" if ref else ""))
             tables[m.group(1)] = cols
+        for m in re.finditer(r"ALTER TABLE core\.(\w+) ADD COLUMN (\w+) ([\w.]+(?:\([\d,]+\))?)([^;]*);", text):
+            if m.group(1) in tables:
+                null = "" if "NOT NULL" in m.group(4) else "?"
+                ref = re.search(r"REFERENCES core\.(\w+)", m.group(4))
+                tables[m.group(1)].append(m.group(2) + null + " " + m.group(3) + (f" → {ref.group(1)}" if ref else ""))
         for m in re.finditer(r"CREATE (?:OR REPLACE )?FUNCTION core\.(\w+)\(", text):
             args, end = balanced(text, m.end() - 1)
             rest = text[end:end + 600]

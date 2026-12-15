@@ -8,7 +8,7 @@
 - C14.4: Scenarios: `june` (default) and `yearend` (demo step 9).
 - C14.5: `db/demo/load.sh` connects as `authenticator`, never as an owner.
 - C14.6: Per step the loader calls `core.login(email, password)` for the demo user, then in the same transaction as the step sets `request.jwt.claims` from the token's claims, runs `SET LOCAL ROLE` to the token's role and calls `core.check_request()`.
-- C14.7: The loader's only extra power is `core.demo_set_today(date)`, owned by `sync_owner`, called through the `migrate`-time connection, refused unless the company is in demo mode.
+- C14.7: The loader's only extra power is `core.demo_set_today(date)`, owned by `sync_owner`, called through the `migrate`-time connection, refused unless the company is in demo mode, and refused for a date before the demo date already set: matches, payments and filings are read as they are now, so the date never moves back past them. A scenario sets its date before its first step; starting it again is `make reset`.
 - C14.8: Fictional names only (no real brands): Marjane → Al Baraka Market; ONEE → Énergie du Souss; Acme, Atlas Trading, Hôtel Medina, Imprimerie Nour kept.
 - C14.9: `june`: company "Sync Demo SARL", demo mode, `demo_today = 2025-06-29`, full profile with fictional ICE, IF, RC.
 - C14.10: `june` users: Salma (`accountant`), Kenza (`finance_manager`), Omar (`auditor`), Ilyas (`sysadmin`); demo passwords in README; `must_change_password = false` for them only.
