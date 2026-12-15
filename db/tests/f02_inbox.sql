@@ -112,6 +112,20 @@ BEGIN
   RETURN NEXT is(t.must('salma', sugg), 'PUR_EXP 6145 1', 'three different: the latest');
   RETURN NEXT is(t.must('salma', format('SELECT concat_ws('' '', template_code, account_no, based_on) FROM inbox.suggest(%L)', t.party('Hassan'))),
                  '0', 'another supplier has none');
+
+  -- The account comes from the parameter line, not from a fixed line under the same prefix.
+  PERFORM t.must('kenza', t.publish('SPLIT', jsonb_build_array(t.line('D', '6131', 'amount'), t.line('C', '{expense:6}', 'amount', true)), 'OD'));
+  PERFORM t.posted_from('SPLIT', jsonb_build_object('date', '2025-06-26', 'party_id', t.party('Atlas'), 'piece_ref', 'S-1', 'amount', 100,
+                                                    'accounts', jsonb_build_object('expense', '6125')));
+  RETURN NEXT is(t.must('salma', sugg), 'SPLIT 6125 1', 'the parameter''s account, not the fixed one');
+  -- An account the active version no longer takes is not suggested.
+  PERFORM t.posted_from('PUR_ASSET', t.asset_params('2025-06-27'));
+  PERFORM t.must('kenza', t.publish('PUR_ASSET', jsonb_build_array(t.line('D', '{asset:6}', 'ht'), t.line('D', '34551', 'tva'), t.line('C', '4481', 'ttc', true))));
+  RETURN NEXT is(t.must('salma', sugg), 'PUR_ASSET 1', 'the template, with no account');
+  -- A purchase invoice is suggested only to a supplier.
+  PERFORM t.posted_from('PUR_EXP', t.buy_params('2025-06-28', '6125'));
+  UPDATE core.party SET kind = 'customer' WHERE name = 'Atlas';
+  RETURN NEXT is(t.must('salma', sugg), 'PUR_ASSET 1', 'a customer gets no PUR_EXP');
 END $$;
 
 CREATE FUNCTION test."F2-4 the preview writes no row"() RETURNS SETOF text
@@ -147,6 +161,9 @@ BEGIN
   RETURN NEXT is((SELECT document_id FROM core.draft_entry WHERE id = other), a, 'the item, whatever document the parameters name');
   PERFORM t.must('salma', format('SELECT core.draft_discard(%L)', other));
 
+  other := (t.make_draft(a, 'PUR_CASH', t.buy_params('2025-06-13', '6131', 100, '{"piece_ref": null}'))).value;
+  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', other))).code, 'SYNC-ECR-05', 'a draft from an item still needs its piece ref');
+  PERFORM t.must('salma', format('SELECT core.draft_discard(%L)', other));
   PERFORM t.must('youssef', format('SELECT core.draft_submit(%L)', da));
   PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', db));
   PERFORM t.must('ilyas', format('SELECT core.user_set_role(%L, ''finance_manager'', ''Promoted'')', t.uid('youssef')));
@@ -291,6 +308,7 @@ BEGIN
   RETURN NEXT is((t.run('salma', format('SELECT inbox.dismiss(%L, NULL)', d))).code, 'SYNC-INB-01', 'no reason');
   RETURN NEXT is((t.dismiss(d, 'ab')).code, 'SYNC-INB-01', '2 characters');
   RETURN NEXT is((t.dismiss(d, '  ab  ')).code, 'SYNC-INB-01', '2 characters in spaces');
+  RETURN NEXT is((t.dismiss(d, E'\t\t\n')).code, 'SYNC-INB-01', 'tabs and a line break');
   RETURN NEXT is((t.dismiss(d, 'abc')).value, 'dismissed', '3 characters');
   RETURN NEXT is(t.must('omar', format('SELECT state || '' '' || dismiss_reason || '' '' || dismissed_by_name FROM inbox.v_item WHERE document_id = %L', d)),
                  'dismissed abc Salma', 'state, reason and by whom');
@@ -317,7 +335,8 @@ BEGIN
                  'inv.invoice_create(jsonb)', 'in inv, only invoice_create');
   RETURN NEXT is((SELECT string_agg(c.relname || '.' || a.attname, ' ' ORDER BY c.relname, a.attname) FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
                    WHERE c.relnamespace = 'inv'::regnamespace AND a.attnum > 0 AND has_column_privilege('sync_inbox', c.oid, a.attnum, 'SELECT')),
-                 'invoice.draft_id invoice.id', 'and reads only the draft of an invoice');
+                 NULL, 'and reads no column of inv');
+  RETURN NEXT is((SELECT count(*) FROM pg_policies WHERE schemaname = 'inv' AND 'sync_inbox' = ANY (roles)), 0::bigint, 'nor holds a policy there');
   RETURN NEXT is((SELECT string_agg(p.proname, ' ' ORDER BY p.proname) FROM pg_proc p
                    WHERE p.pronamespace = 'inbox'::regnamespace AND has_function_privilege('accountant', p.oid, 'EXECUTE')),
                  'dismiss make_draft make_invoice restore suggest', 'the accountant calls five functions');

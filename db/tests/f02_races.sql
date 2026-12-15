@@ -34,5 +34,15 @@ BEGIN
   RETURN NEXT is((t.on('s', 'kenza', dismiss)).code, '42501', 'a finance manager has no grant');
   PERFORM t.on('s', 'ilyas', format('SELECT core.user_set_active(%L, false, ''Left the company'')', t.uid('salma')));
   RETURN NEXT is((t.on('s', 'youssef', dismiss)).value, 'dismissed', 'another accountant once the uploader is inactive');
-  PERFORM t.disconnect('s');
+
+  -- The uploader comes back while another accountant waits for the item: checked once the lock is held.
+  PERFORM t.connect('a', 'b');
+  PERFORM dblink_exec('a', 'BEGIN');
+  PERFORM t.on('a', 'youssef', dismiss);  -- already dismissed: holds the item's lock, writes nothing
+  PERFORM dblink_send_query('b', t.call('youssef', restore));
+  RETURN NEXT ok(t.waits('b', 'youssef'), 'the restore waits');
+  PERFORM t.on('s', 'ilyas', format('SELECT core.user_set_active(%L, true, ''Back'')', t.uid('salma')));
+  PERFORM dblink_exec('a', 'COMMIT');
+  RETURN NEXT is((t.result_of('b')).code, 'SYNC-PERM-01', 'then is refused: the uploader is active again');
+  PERFORM t.disconnect('a', 'b', 's');
 END $$;
