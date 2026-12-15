@@ -2,7 +2,7 @@
 
 Touches: `core/drafts.md`, `features/invoices.md`
 
-SQL: `inbox` (to write)
+SQL: `inbox`
 
 ## F2 Inbox
 
@@ -14,7 +14,7 @@ SQL: `inbox` (to write)
 - F2.6: Dismiss needs a reason of at least 3 characters, a missing reason included (`SYNC-INB-01`); a dismissed item can be restored, with no reason.
 - F2.7: A dismissed item stays dismissed whatever happens to its drafts.
 - F2.8: From an item the accountant picks or creates the party (search by name or ICE).
-- F2.9: Suggestion = the template used most in the party's last 3 posted entries, with the account last used; shown as "Same template as your last 3 from this supplier".
+- F2.9: Suggestion = the template used most in the party's last 3 posted entries that an item can make (a purchase invoice, `PUR_EXP`, or a template `inbox.make_draft` accepts; reversals and reversed entries do not count), the latest on a tie, with the account last used on its first parameter line; shown as "Same template as your last 3 from this supplier".
 - F2.10: The accountant fills amounts and sees the line preview (`core.template_preview`).
 - F2.11: From an item the accountant creates a supplier invoice (F4 `purchase`: any purchase on credit) with `inbox.make_invoice`, or a plain draft (cash purchase, asset purchase on 4481 (F4.9), bank fee…) with `inbox.make_draft`. A template with a line on 3421 or 4411 belongs to the invoice and payment flows of F4: `inbox.make_draft` refuses it (`SYNC-INB-02`); `inbox.make_invoice` refuses any kind but `purchase` (`SYNC-INB-02`).
 - F2.12: Both make the draft with `document_id` = the item; they write no meta key.
@@ -23,25 +23,11 @@ SQL: `inbox` (to write)
 - F2.15: Files are never served inline as pages (C17.5).
 - F2.16: No OCR.
 - F2.17: `inbox.v_item`: books readers read it, as `core.document` (R.34): document id, file name, mime, size, received at and by, state, last dismiss reason and by whom.
-- F2.18: `inbox.dismiss(document_id, reason)` and `inbox.restore(document_id)`: caller `accountant`, the uploader, or any accountant when the uploader is inactive (R.4, `SYNC-PERM-01`); each takes a transaction advisory lock on the document before reading its state; dismissing a dismissed item, or restoring one that is not dismissed, writes nothing and returns the state.
-- F2.19: `inbox.suggest(party_id)`: caller `accountant`; returns `(template_code, account_no, based_on)`.
+- F2.18: `inbox.dismiss(document_id, reason)` and `inbox.restore(document_id)`: caller `accountant`, the uploader, or any accountant when the uploader is inactive or unknown (R.4, `SYNC-PERM-01`); each takes a transaction advisory lock on the document before reading its state; dismissing a dismissed item, or restoring one that is not dismissed, writes nothing and returns the state.
+- F2.19: `inbox.suggest(party_id)`: caller `accountant`; returns `(template_code, account_no, based_on)`, `based_on` = how many of those entries used it (0 and nulls with none).
 - F2.20: `inbox.make_draft(document_id, template_code, params)`: caller `accountant`, any (the draft is the caller's: `core.me()`, C16.3); calls `core.draft_from_template` with `params.document_id` = the item; returns the draft id.
-- F2.21: `inbox.make_invoice(document_id, invoice jsonb)`: caller `accountant`, any; calls `inv.invoice_create` with `document_id` = the item; returns the invoice id and its draft id.
-
-## Tables
-
-Columns of the schema, until its migration exists (G0.2).
-
-```sql
-inbox.item_event                                      -- append-only
-  id           bigint generated always as identity pk
-  document_id  uuid → core.document not null
-  kind         text not null check (kind in ('dismiss','restore'))
-  reason       text null
-  created_at   timestamptz not null default now()
-  created_by   uuid → core.app_user not null
-  check (kind <> 'dismiss' or length(coalesce(reason, '')) >= 3)
-```
+- F2.21: `inbox.make_invoice(document_id, invoice jsonb)`: caller `accountant`, any; a missing kind is `purchase`; calls `inv.invoice_create` with `document_id` = the item; returns the invoice id and its draft id.
+- F2.22: `inbox.v_item_link`: books readers read it: one row per live draft and per entry carrying a document (document id, draft id, entry id, ref, status, journal, date, label, piece ref, maker); a posted draft appears as its entry.
 
 ## Error codes
 
@@ -67,3 +53,4 @@ Code · HTTP · message.
 - [F2-13] `make_draft` with `PUR_EXP`, or any template with a line on 3421 or 4411 → `SYNC-INB-02`; with `PUR_CASH` and `PUR_ASSET` → drafts; `make_invoice` of kind `sale` → `SYNC-INB-02`.
 - [F2-14] dismiss with no reason or 2 characters → `SYNC-INB-01`; 3 characters → `dismissed`; dismissing again writes no event; restore with no reason → back to its computed state.
 - [F2-15] a dismiss and a restore of one item at the same moment → the second waits for the first; the state is the last event's; an accountant who is not the uploader dismissing → `SYNC-PERM-01`, unless the uploader is inactive.
+- [F2-16] `sync_inbox` reads no file content and, in `inv`, executes only `inv.invoice_create` and reads only `id` and `draft_id` of `inv.invoice`; the accountant alone executes the five inbox functions.
