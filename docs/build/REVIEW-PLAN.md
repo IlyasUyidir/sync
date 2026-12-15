@@ -247,6 +247,12 @@ Areas: home, audit
 SQL: no
 Verify: The auditor and sysadmin summaries of F9 show what R.15 and R.16 allow, and the sysadmin's reads no book data.
 
+### home-close
+Status: optional
+Areas: home, ledger
+SQL: no
+Verify: Every period the finance manager's to-do of F9.3 lists as ready to close is one `core.period_close` closes now, and no other.
+
 ### report-feed
 Status: optional
 Areas: reports, read-models, exports
