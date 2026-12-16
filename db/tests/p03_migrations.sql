@@ -4,7 +4,7 @@ BEGIN
   RETURN NEXT results_eq($q$SELECT l.action, l.object_id, u.role::text, l.prev_hash IS NULL FROM core.audit_log l LEFT JOIN core.app_user u ON u.id = l.user_id ORDER BY l.id LIMIT 2$q$,
                          $q$VALUES ('seed', 'ref_cgnc', 'system', true), ('seed', 'ref_rules', 'system', false)$q$, 'the first two rows');
   RETURN NEXT results_eq($q$SELECT object_id FROM core.audit_log WHERE action = 'seed' ORDER BY id$q$,
-                         $q$VALUES ('ref_cgnc'), ('ref_rules'), ('ref_fixes'), ('tva'), ('close'), ('rep'), ('rep_fixes'), ('ref_report_accounts'), ('rep_layout_rules')$q$, 'one per seed migration, the TVA defaults and the checklist included');
+                         $q$VALUES ('ref_cgnc'), ('ref_rules'), ('ref_fixes'), ('tva'), ('close'), ('rep'), ('rep_fixes'), ('ref_report_accounts'), ('rep_layout_rules'), ('cmd')$q$, 'one per seed migration, the TVA defaults, the checklist and the command words included');
   RETURN NEXT is((SELECT count(*) FROM core.audit_log WHERE action IN ('account_insert', 'journal_insert', 'tva_code_insert', 'tva_rate_insert', 'template_insert')),
                  0::bigint, 'no row per seeded row');
   RETURN NEXT is((SELECT (after ->> 'accounts')::int FROM core.audit_log WHERE object_id = 'ref_report_accounts'),
