@@ -36,6 +36,7 @@ DECLARE
   plugins text := 'sync_bank,sync_close,sync_cmd,sync_home,sync_inbox,sync_inv,sync_rep,sync_tva';
   signed  text := 'accountant,auditor,finance_manager,sysadmin';
   readers text := 'accountant,auditor,finance_manager';
+  writers text := 'sync_bank,sync_close,sync_home,sync_inbox,sync_inv,sync_rep,sync_tva';
 BEGIN
   RETURN NEXT is_empty($q$
     SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace,
@@ -60,7 +61,7 @@ BEGIN
       'trial_balance ' || readers, 'account_balance accountant,auditor,finance_manager,sync_bank', 'party_balance ' || readers,
       'fmt_amount ' || plugins, 'fmt_date ' || plugins, 'request_header ' || plugins, 'request_ip ' || plugins, 'error_body ' || plugins,
       'me ' || plugins, 'me_as ' || plugins, 'audit ' || plugins, 'refusal ' || plugins,
-      'draft_create_lines ' || plugins, 'draft_lines_put ' || plugins, 'draft_set_meta ' || plugins, 'draft_meta_put ' || plugins, 'draft_create_system sync_close', 'year_rollover sync_close', 'close_check_messages sync_close'],
+      'draft_create_lines ' || writers, 'draft_lines_put ' || writers, 'draft_set_meta ' || writers, 'draft_meta_put ' || writers, 'draft_create_system sync_close', 'year_rollover sync_close', 'close_check_messages sync_close'],
     'every other role, only as listed');
 END $$;
 
