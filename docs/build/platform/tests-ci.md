@@ -24,3 +24,4 @@ Touches: `core/auth.md`, `core/audit.md`, `core/rules-engine.md`, `core/drafts.m
 
 - [P4-1] the traceability script fails when an id has no test, and when a test names an unknown id.
 - [P4-2] the 9 demo steps pass end to end.
+- [P4-3] the 9 demo steps run end to end in the database, each made of the calls its users make, from one company and one year to the next.

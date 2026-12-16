@@ -1608,3 +1608,41 @@ BEGIN
   RETURN NEXT is(t.sections(jul), 'collected T20 -1000.00/-200.00', 'July''s collected TVA goes down by 200');
   RETURN NEXT is(t.its(may), 'collected T20 1000.00/0.00 | collected T20 0.00/200.00', 'May unchanged');
 END $$;
+
+CREATE FUNCTION test."F6-86 the settlement of a validated return is never reversed"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.sale(jsonb_build_array(t.sitem(1000)));
+  r uuid;
+  e bigint;
+BEGIN
+  PERFORM t.pay(i, '2025-06-20');
+  r := t.vmonth('2025-06-10');
+  e := (SELECT x.id FROM core.entry x WHERE x.draft_id = t.settle(r));
+  RETURN NEXT is((t.run('salma', format('SELECT core.entry_reverse(%s)', e))).code, 'SYNC-TVA-16', 'its reversal is refused');
+  RETURN NEXT is((SELECT count(*) FROM core.draft_entry d WHERE d.reverses_entry_id = e), 0::bigint, 'no reversal draft');
+  RETURN NEXT is(t.r(r, 'status'), 'validated', 'the return stays validated');
+END $$;
+
+CREATE FUNCTION test."F6-87 a reversed TVA payment leaves the return unpaid, and a new one can be drafted"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i  uuid := t.sale(jsonb_build_array(t.sitem(1000)));
+  r  uuid;
+  p  bigint;
+  d  t.result;
+BEGIN
+  PERFORM t.pay(i, '2025-06-20');
+  r := t.vmonth('2025-06-10');
+  PERFORM t.must('salma', format('SELECT tva.record_filing(%L, ''2025-07-05'', ''R-06'')', r));
+  p := t.post_draft(t.must('salma', format('SELECT tva.payment_draft(%L, ''BQ'')', r))::uuid);
+  RETURN NEXT is(t.r(r, 'status'), 'paid', 'paid');
+  PERFORM t.reversed(p);
+  RETURN NEXT is(t.r(r, 'status') || ' ' || t.r(r, 'paid')::numeric, 'filed 0', 'the bounced payment reversed: filed, unpaid');
+  d := t.run('salma', format('SELECT tva.payment_draft(%L, ''BQ'')', r));
+  RETURN NEXT is(d.code, NULL, 'a new payment draft is accepted');
+  RETURN NEXT is(t.lines(btrim(d.value, '"')::uuid), '4456 D 200.00 | 5141 C 200.00', 'of the TVA due');
+  PERFORM t.post_draft(btrim(d.value, '"')::uuid);
+  RETURN NEXT is(t.r(r, 'status'), 'paid', 'paid again');
+  RETURN NEXT is((t.run('salma', format('SELECT tva.payment_draft(%L, ''BQ'')', r))).code, 'SYNC-TVA-12', 'and no third one');
+END $$;

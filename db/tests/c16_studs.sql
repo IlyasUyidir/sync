@@ -36,7 +36,6 @@ DECLARE
   plugins text := 'sync_bank,sync_close,sync_cmd,sync_home,sync_inbox,sync_inv,sync_rep,sync_tva';
   signed  text := 'accountant,auditor,finance_manager,sysadmin';
   readers text := 'accountant,auditor,finance_manager';
-  writers text := 'sync_bank,sync_close,sync_home,sync_inbox,sync_inv,sync_rep,sync_tva';
 BEGIN
   RETURN NEXT is_empty($q$
     SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace,
@@ -60,9 +59,19 @@ BEGIN
       'verify_integrity auditor,sync_ops', 'chain_head ' || readers,
       'trial_balance ' || readers, 'account_balance accountant,auditor,finance_manager,sync_bank', 'party_balance ' || readers,
       'fmt_amount ' || plugins, 'fmt_date ' || plugins, 'request_header ' || plugins, 'request_ip ' || plugins, 'error_body ' || plugins,
-      'me ' || plugins, 'me_as ' || plugins, 'audit ' || plugins, 'refusal ' || plugins,
-      'draft_create_lines ' || writers, 'draft_lines_put ' || writers, 'draft_set_meta ' || writers, 'draft_meta_put ' || writers, 'draft_create_system sync_close', 'year_rollover sync_close', 'close_check_messages sync_close'],
+      'me ' || plugins, 'me_as ' || plugins,
+      -- C16.3, C16.4, G5.4: a plugin holds a write of core only when its own functions call it
+      'audit sync_bank,sync_close,sync_inbox,sync_inv,sync_tva', 'refusal sync_close,sync_tva',
+      'draft_create_lines sync_tva', 'draft_lines_put sync_tva', 'draft_set_meta sync_bank,sync_inv,sync_tva', 'draft_meta_put sync_bank,sync_inv,sync_tva',
+      'draft_create_system sync_close', 'year_rollover sync_close', 'close_check_messages sync_close'],
     'every other role, only as listed');
+  -- C16.18 (the proof, only for the plugins that call core.draft_create_lines or core.draft_set_meta)
+  RETURN NEXT is((SELECT string_agg(r.rolname, ',' ORDER BY r.rolname) FROM pg_roles r
+                   WHERE r.rolname = ANY (string_to_array(plugins || ',sync_engine', ',')) AND has_table_privilege(r.oid, 'core.plugin_secret', 'SELECT')),
+                 'sync_bank,sync_engine,sync_inv,sync_tva', 'the proof is read by the plugins that need it');
+  RETURN NEXT is((SELECT string_agg(r.rolname, ',' ORDER BY r.rolname) FROM pg_policy p, unnest(p.polroles) x JOIN pg_roles r ON r.oid = x
+                   WHERE p.polrelid = 'core.plugin_secret'::regclass AND p.polcmd = 'r'),
+                 'sync_bank,sync_engine,sync_inv,sync_tva', 'with one policy each');
 END $$;
 
 CREATE FUNCTION test."C16-5 plugin reactions run in their declared order"() RETURNS SETOF text

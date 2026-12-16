@@ -65,12 +65,20 @@ SELECT core.audit('referential', 'seed', 'migration', 'ref_fixes', NULL,
                                      'tva_rates', (SELECT count(*) FROM core.tva_rate),
                                      'active_templates', (SELECT count(*) FROM core.template WHERE active)),
                   NULL, (SELECT u.id FROM core.app_user u WHERE u.role = 'system'), 'system@sync.local');
-SELECT core.audit('rule', 'seed', 'migration', 'tva', NULL,
-                  jsonb_build_object('deadline_rules', (SELECT count(*) FROM tva.deadline_rule),
-                                     'cash_limits', (SELECT count(*) FROM tva.cash_limit),
-                                     'nondeductible_prefixes', (SELECT count(*) FROM tva.nondeductible_prefix),
-                                     'account_roles', (SELECT count(*) FROM tva.account_role)),
-                  NULL, (SELECT u.id FROM core.app_user u WHERE u.role = 'system'), 'system@sync.local');
+-- C16.14 (only where tva is installed: core migrations alone build a database)
+DO $$
+BEGIN
+  IF to_regclass('tva.deadline_rule') IS NOT NULL THEN
+    EXECUTE $q$
+      SELECT core.audit('rule', 'seed', 'migration', 'tva', NULL,
+                        jsonb_build_object('deadline_rules', (SELECT count(*) FROM tva.deadline_rule),
+                                           'cash_limits', (SELECT count(*) FROM tva.cash_limit),
+                                           'nondeductible_prefixes', (SELECT count(*) FROM tva.nondeductible_prefix),
+                                           'account_roles', (SELECT count(*) FROM tva.account_role)),
+                        NULL, (SELECT u.id FROM core.app_user u WHERE u.role = 'system'), 'system@sync.local')$q$;
+  END IF;
+END
+$$;
 SELECT set_config('sync.audited', '', true);
 
 -- migrate:down

@@ -79,7 +79,7 @@ Verify: The settings, returns, locks and deadlines of F6 can all be followed, in
 ### tva-fixes
 Status: next
 Areas: tva
-SQL: `tva_close`, `tva_refusals`
+SQL: `tva_close`, `tva_refusals`, `tva_review`
 Verify: The fixes after the tva review keep F6 intact: the AN passes the lock wall and no other line does, no return is prepared for a closed year, and every refused preparation leaves one refusal row.
 
 ### bank
@@ -153,6 +153,12 @@ Verify: Backup, restore test and scheduled jobs cannot fail silently or restore 
 Status: optional
 Areas: demo-data
 Verify: `make reset` and the scenarios create only data the rules allow, and give the same result every time.
+
+### demo-story
+Status: next
+Areas: demo-data, referentials, close
+SQL: no
+Verify: Each of the nine demo steps has something left to do on the demo date, through the users' own calls: the opening balances of a first year, a month that has ended but is still open, its return, and the year end of `yearend`.
 
 ## 4. Seams, where two areas meet
 
@@ -249,9 +255,9 @@ Verify: Each figure on the home screen matches the rule that defines its source,
 
 ### home-roles
 Status: optional
-Areas: home, audit
+Areas: home, audit, auth
 SQL: no
-Verify: The auditor and sysadmin summaries of F9 show what R.15 and R.16 allow, and the sysadmin's reads no book data.
+Verify: The auditor and sysadmin summaries of F9 show what R.15 and R.16 allow, the sysadmin's reads no book data, and its sign-in counts are the failures the security log counts (C2.9).
 
 ### home-close
 Status: optional
@@ -262,11 +268,13 @@ Verify: Every period the finance manager's to-do of F9.3 lists as ready to close
 ### report-feed
 Status: optional
 Areas: reports, read-models, exports
+SQL: `rep`, `rep_fixes`, `rep_layout_rules`, `core_read_models`, `core_views`, `core_export_checks`, `core_export_dates`
 Verify: The reports read only what the read models give, and an export reproduces them from the stamp.
 
 ### audit-chain
 Status: optional
 Areas: audit, auth, read-models
+SQL: `core_auth`, `core_users`, `core_audit`, `core_integrity`, `core_read_models`, `core_views`, `core_export_checks`, `core_export_dates`
 Verify: Sign-in, user changes and exports are all audited and sealed, and the integrity check reads the same rows the audit writes.
 
 ### audit-ops

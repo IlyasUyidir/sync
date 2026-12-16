@@ -1,5 +1,7 @@
 # Rebuild and demo data
 
+Touches: `core/referentials.md`, `features/close.md`
+
 ## C14 Rebuild and demo data
 
 - C14.1: `make reset`: remove volumes, start services, apply migrations, load the scenario, run the database tests; under 90 seconds.
@@ -13,8 +15,8 @@
 - C14.9: `june`: company "Sync Demo SARL", demo mode, `demo_today = 2025-06-29`, full profile with fictional ICE, IF, RC.
 - C14.10: `june` users: Salma (`accountant`), Kenza (`finance_manager`), Omar (`auditor`), Ilyas (`sysadmin`); demo passwords in README; `must_change_password = false` for them only.
 - C14.11: `june` TVA settings from 2025-01-01: `encaissements`, `monthly`.
-- C14.12: `june`: fiscal year 2025 open; January–May closed with every close check met (statements imported and matched, TVA returns validated and paid, checklist ticked); June open.
-- C14.13: `june`: AN entry on 1 January, then January–May activity, so balances on 31 May are: 2340 60 000 · 3111 14 000 · 3421 16 200 (Acme 7 200, Atlas Trading 4 800, Hôtel Medina 4 200) · 5141 31 000 · 5161 2 000 · 1111 −100 000 · 4411 −23 200.
+- C14.12: `june`: fiscal year 2025 open; January–April closed with every close check met (statements imported and matched, TVA returns validated and paid, checklist ticked); May ended and open, its statements imported and matched, its return not yet prepared, so demo steps 5 and 7 prepare, validate and lock it and close it; June open.
+- C14.13: `june`: the opening balances on 1 January as an ordinary `OD` entry by the accountant (journal `AN` is the system's, C5.12, and a first year has none, F8.13), customers and suppliers per party, then January–May activity, so balances on 31 May are: 2340 60 000 · 3111 14 000 · 3421 16 200 (Acme 7 200, Atlas Trading 4 800, Hôtel Medina 4 200) · 5141 31 000 · 5161 2 000 · 1111 −100 000 · 4411 −23 200.
 - C14.14: `june`: May tuned to give result ≈ 30 670 and TVA due ≈ 6 930.
 - C14.15: `june`: the mockup's validated June entries, invoices, payments and bank lines; inbox documents (fictional PDFs generated for the demo); 3 drafts: Énergie du Souss electricity, Acme sale invoice, Imprimerie Nour without piece ref.
 - C14.16: `june`: one locked-out sign-in on Kenza's email (demo step 1).

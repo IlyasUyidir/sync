@@ -2,7 +2,7 @@
 
 Touches: `core/referentials.md`, `core/audit.md`, `core/ledger.md`, `core/read-models.md`, `features/invoices.md`, `features/reports.md`
 
-SQL: `bank`, `bank_close_exempt`, `bank_fixes`
+SQL: `bank`, `bank_close_exempt`, `bank_fixes`, `bank_review`
 
 ## F5 Bank
 
@@ -30,7 +30,7 @@ SQL: `bank`, `bank_close_exempt`, `bank_fixes`
 - F5.22: Bank rules are tried by `priority` ascending (lowest first), then by `id` ascending; the first active match wins.
 - F5.23: A statement line in no active group, on a non-voided statement and with no live draft made from it, can become a draft prefilled from bank rules (template, date, amount) (`SYNC-BNK-06`, `SYNC-BNK-12`); `meta.bank.statement_line_id` carries the line; the creation's one audit row is core's `draft_create` (C11.5).
 - F5.24: Reaction `m_20_bank`: `meta.bank.statement_line_id` → a match group with that line and all the entry's lines on the statement's bank account. Validation is refused if the line's statement is voided (`SYNC-BNK-12`), the line is already in an active group (`SYNC-BNK-06`), or those entry lines are none or do not sum to the line's amount (`SYNC-BNK-05`). GUARD: a reversal draft gets no `meta` (C9.2), so a reversal never triggers the reaction. The reaction writes no audit row (C12.10): the group records its maker and time, and the validation is audited.
-- F5.25: Reconciliation as of a date, from the account's first non-voided statement (S0): statement balance = S0's opening + Σ non-voided statement lines dated ≤ as_of; ledger balance = the balance at as_of (C13.12) of the account and its sub-accounts, less those of the bank accounts registered under it (F5.40), as_of in no fiscal year → `SYNC-REP-01`; start difference (F5.38); unmatched statement and ledger lines (F5.39); ledger balance − start difference + unmatched statement lines − unmatched ledger lines = statement balance, shown and required. As_of before S0's `date_from`, or no statement yet: empty result.
+- F5.25: Reconciliation as of a date, from the account's first non-voided statement (S0): statement balance = S0's opening + Σ non-voided statement lines dated ≤ as_of; ledger balance = the balance at as_of (C13.12) of the account and its sub-accounts, less those of the bank accounts registered under it (F5.40), plus, while its year's opening entries are pending (F7.25), the closing of the year before, which they will carry; as_of in no fiscal year → `SYNC-REP-01`; start difference (F5.38); unmatched statement and ledger lines (F5.39); ledger balance − start difference + unmatched statement lines − unmatched ledger lines = statement balance, shown and required. As_of before S0's `date_from`, or no statement yet: empty result.
 - F5.26: Close check `bank_matched`, under the locks of every bank account (F5.17): each active bank account in use by the period's last day (a ledger line of it, F5.40, dated on or before it, or a non-voided statement starting on or before it) has a non-voided statement with `date_to` ≥ the period end, and no non-voided statement line dated in or before the period that is in no active group. Here unmatched means in no active group, whatever the dates of the group's other lines.
 - F5.27: Unmatched ledger lines (uncashed cheques) do not block a close; they are listed.
 - F5.28: Draft check `bank_reverse` (block, mode `reverse`, and mode `approve` for a reversal draft): a line of the target entry is in an active group (`SYNC-INV-10`, naming the group, C9.10), read under the locks of the target's bank accounts (F5.17).
@@ -111,3 +111,4 @@ Code · HTTP · message.
 - [F5-36] a reversal request and a match of its entry at the same moment → the match waits, then `SYNC-BNK-18`; no group.
 - [F5-37] two finance managers edit one profile, or one rule, at the same moment → both edits kept; the second audit row's `before` is the first edit.
 - [F5-38] the close check of June while a June statement is being voided → waits, then reports June uncovered.
+- [F5-39] 2025 closed and its opening entries waiting → the reconciliation of 03/01/2026 counts the 900,00 they will carry and holds; once they are posted, the same.

@@ -402,16 +402,24 @@ BEGIN
   VALUES (t.uid('ilyas'), sha256('a'), now() + interval '8 hours', false),
          (t.uid('salma'), sha256('b'), now() - interval '1 minute', false);
   INSERT INTO ops.job_run (job, started_at, finished_at, status, detail) VALUES
-    ('backup', '2025-06-27 01:00', '2025-06-27 01:05', 'ok', '{}'),
-    ('backup', '2025-06-28 01:00', '2025-06-28 01:05', 'failed', '{}'),
-    ('integrity', '2025-06-28 02:00', '2025-06-28 02:01', 'ok', '{"heads": {"ledger": [4, "ab"]}}');
+    ('backup', '2025-06-27 01:00+00', '2025-06-27 01:05+00', 'ok', '{}'),
+    ('backup', '2025-06-28 01:00+00', '2025-06-28 01:05+00', 'failed', '{}'),
+    ('integrity', '2025-06-28 02:00+00', '2025-06-28 02:01+00', 'ok', '{"heads": {"ledger": [4, "ab"]}}');
   k := t.admin();
   RETURN NEXT is(k ->> 'failed_sign_ins', '1', '23 h 59 min ago, not 24 h 1 min ago');
   RETURN NEXT is(k ->> 'active_sessions', '1', 'two sessions, one expired');
-  RETURN NEXT is(k -> 'backup', '{"status": "failed", "finished_at": "2025-06-28T01:05:00+00:00", "last_ok_at": "2025-06-27T01:05:00+00:00"}'::jsonb,
+  RETURN NEXT is((k -> 'backup' ->> 'status', (k -> 'backup' ->> 'finished_at')::timestamptz, (k -> 'backup' ->> 'last_ok_at')::timestamptz)::text,
+                 ('failed', '2025-06-28 01:05+00'::timestamptz, '2025-06-27 01:05+00'::timestamptz)::text,
                  'a failed backup after a successful one');
   RETURN NEXT is(k -> 'restore_test', 'null'::jsonb, 'never run: none');
   RETURN NEXT is((SELECT array_agg(x ORDER BY x) FROM jsonb_object_keys(k -> 'integrity') x), ARRAY['checked_at', 'ok'], 'integrity: only ok and time');
+  -- the failure that locks and an attempt during the lock are failed sign-ins too, as the security log counts them (C2.9)
+  FOR i IN 1..5 LOOP
+    PERFORM t.run('anon', t.login('kenza', 'wrong password', '10.0.0.3'));
+  END LOOP;
+  PERFORM t.run('anon', t.login('kenza', 'wrong password', '10.0.0.3'));
+  k := t.admin();
+  RETURN NEXT is(k ->> 'failed_sign_ins' || ' ' || (k ->> 'locks'), '7 1', 'four failures, the one that locks, one during the lock: six more, and one lock');
 END $$;
 
 CREATE FUNCTION test."F9-10 each function runs for its callers, with their rights"() RETURNS SETOF text

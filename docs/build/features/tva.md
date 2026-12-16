@@ -2,7 +2,7 @@
 
 Touches: `core/rules-engine.md`, `core/ledger.md`, `core/audit.md`, `features/invoices.md`, `features/exports.md`
 
-SQL: `tva`, `tva_close`, `tva_refusals`
+SQL: `tva`, `tva_close`, `tva_refusals`, `tva_review`
 
 ## F6 TVA
 
@@ -68,6 +68,7 @@ SQL: `tva`, `tva_close`, `tva_refusals`
 - F6.60: Taxable sales (F6.3) = HT of posted lines under 71 with a TVA code of treatment `taxable`, `exempt_with_deduction`, `export` or `suspension`, credit minus debit (so net of credit notes), by entry date in that fiscal year.
 - F6.61: A return ending in no open fiscal year is refused (`SYNC-ECR-07`), at insert, under the lock of F6.28.
 - F6.62: `tva.prepare` and `tva.refresh` are TVA preparation (C11.12): a business refusal undoes their work and leaves one refusal row (C11.13).
+- F6.63: Draft check `tva_reverse` (block, modes `reverse` and `approve`): a validated return's settlement entry is never reversed (`SYNC-TVA-16`); a reversed payment or non-deductible entry no longer counts (F6.47, F6.56).
 
 ## Error codes
 
@@ -88,6 +89,7 @@ Code · HTTP · message.
 - SYNC-TVA-13 · 409 · Returns go in period order: x comes next
 - SYNC-TVA-14 · 422 · A supplier without ICE gives no TVA deduction
 - SYNC-TVA-15 · 422 · One entry holds one side of TVA: split the sale and the purchase
+- SYNC-TVA-16 · 409 · A validated return's settlement can't be reversed
 
 ## Tests
 
@@ -176,3 +178,5 @@ Code · HTTP · message.
 - [F6-83] closing a month while a return is being prepared → the close check waits.
 - [F6-84] an AN with a TVA balance validates in a locked month, a coded line on it or on a hand-made AN draft is still walled; a return of a closed year → `SYNC-ECR-07`, one refusal row.
 - [F6-85] a refused preparation (in no fiscal year, not yet ended, or refused once its return is written) or refresh leaves one refusal row and nothing else; a technical error raises with none; the AN check called without a user → refused, no session.
+- [F6-86] reversing a validated return's settlement entry → `SYNC-TVA-16`, no reversal draft.
+- [F6-87] a reversed TVA payment → the return unpaid, a new payment draft accepted; a third → `SYNC-TVA-12`.

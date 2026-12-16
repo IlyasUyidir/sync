@@ -161,9 +161,9 @@ DECLARE
   heads jsonb := '{"heads": {"ledger": [4, "ab"], "audit": [9, "cd"]}, "rows": 12}';
 BEGIN
   INSERT INTO ops.job_run (job, started_at, finished_at, status, detail) VALUES
-    ('integrity', '2025-06-27 02:00', '2025-06-27 02:01', 'ok', heads),
-    ('integrity', '2025-06-28 02:00', '2025-06-28 02:01', 'failed', heads),
-    ('integrity', '2025-06-29 02:00', NULL, 'running', '{}');
+    ('integrity', '2025-06-27 02:00+00', '2025-06-27 02:01+00', 'ok', heads),
+    ('integrity', '2025-06-28 02:00+00', '2025-06-28 02:01+00', 'failed', heads),
+    ('integrity', '2025-06-29 02:00+00', NULL, 'running', '{}');
   RETURN NEXT is(t.must('ilyas', $q$SELECT ok || ' ' || to_char(checked_at AT TIME ZONE 'UTC', 'DD HH24:MI') FROM core.v_chain_status$q$),
                  'false 28 02:01', 'the last finished check');
   RETURN NEXT is((SELECT array_agg(attname::text ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'core.v_chain_status'::regclass AND attnum > 0),

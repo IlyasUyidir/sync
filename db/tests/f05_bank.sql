@@ -688,3 +688,19 @@ BEGIN
   RETURN NEXT is((SELECT meta FROM core.draft_entry WHERE id = d), jsonb_build_object('bank', jsonb_build_object('statement_line_id', t.sl(s))),
                  'the line is in its meta');
 END $$;
+
+CREATE FUNCTION test."F5-39 the reconciliation holds while the opening entries wait"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e  bigint := t.bq('2025-06-10', 900);
+  s  bigint := t.stmt('2025-06-01', '2025-12-31', 0, 900, jsonb_build_array(t.ln('2025-06-10', 900)));
+  an uuid;
+BEGIN
+  PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s]::bigint[], ARRAY[%s]::bigint[], NULL)', t.sl(s), t.bl(e)));
+  an := t.opening_draft();
+  RETURN NEXT is(t.rec('2026-01-03') ->> 'ledger_balance', '900.00', 'the 900,00 the opening entries will carry is counted');
+  RETURN NEXT is(t.rec('2026-01-03') ->> 'holds', 'true', 'so the equation holds');
+  PERFORM t.must('kenza', t.approve(an));
+  RETURN NEXT is(t.rec('2026-01-03') ->> 'ledger_balance', '900.00', 'once they are posted, it is counted once');
+  RETURN NEXT is(t.rec('2026-01-03') ->> 'holds', 'true', 'and the equation still holds');
+END $$;

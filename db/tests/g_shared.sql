@@ -18,6 +18,21 @@ BEGIN
        AND (r.rolsuper OR NOT coalesce(p.proconfig, '{}') @> ARRAY[format('search_path=%s, pg_temp', n.nspname)])$q$, 'all');
 END $$;
 
+CREATE FUNCTION test."G5-3 definer functions check their caller"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN NEXT set_eq($q$
+    SELECT p.oid::regprocedure::text FROM pg_proc p
+     WHERE p.pronamespace = ANY (t.app_schemas()) AND p.prosecdef AND p.prorettype <> 'trigger'::regtype
+       AND EXISTS (SELECT 1 FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
+                    WHERE a.privilege_type = 'EXECUTE' AND r.rolname NOT IN ('sync_engine', 'sync_owner') AND r.oid <> p.proowner)
+       -- the body, after its first line (the function's own name)
+       AND regexp_replace(pg_get_functiondef(p.oid), '^[^\n]*\n', '') !~ '(core\.me(_as)?|\.check_reader)\('$q$,
+    ARRAY['core.me()', 'core.login(text,text)', 'core.refresh()', 'core.check_request()', 'core.today()',
+          'core.audit(text,text,text,text,jsonb,jsonb,text,uuid,text,uuid)', 'ops.purge()'],
+    'only the exempt ones skip core.me()');
+END $$;
+
 CREATE FUNCTION test."G7-1 append-only tables cannot change"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE

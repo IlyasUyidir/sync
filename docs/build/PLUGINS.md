@@ -1,6 +1,6 @@
 # Plugin contract
 
-SQL: `core_plugins`
+SQL: `core_plugins`, `core_plugin_grants`
 
 ## C16 Plugin contract (studs)
 
@@ -19,7 +19,7 @@ SQL: `core_plugins`
 - C16.13: A plugin's tables in G7.4 are append-only like core records; its others change in place, audited.
 - C16.14: Core migrations alone build a working database.
 - C16.15: A plugin's migration grants EXECUTE on its `core.draft_check` and `core.close_check` functions to `sync_engine`, which calls them.
-- C16.16: A plugin's migration grants EXECUTE on the stud 2 functions it calls (`core.draft_from_template`, `core.draft_regenerate`, `core.template_preview`, `core.draft_discard`) to its own role.
+- C16.16: A plugin's migration grants EXECUTE on the stud 2 functions it calls (`core.draft_from_template`, `core.draft_regenerate`, `core.template_preview`, `core.draft_discard`) to its own role; `core.draft_create_lines`, `core.draft_set_meta`, `core.audit`, `core.refusal` and the proof stay only with plugins that call them.
 - C16.17: The `tva` migration also grants SELECT on `tva.nondeductible_prefix` to `sync_engine` (C6.39).
 - C16.18: `core.draft_create_lines` and `core.draft_set_meta` find the calling plugin from its proof: the row of `core.plugin_secret` that only its role can read (the backup role's dump, P5.3, is the exception, as in R.44).
 - C16.19: `core.close_check_messages(period_id)`: `core.period_blockers` with each message's check code and label; caller `sync_close`.

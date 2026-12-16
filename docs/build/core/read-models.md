@@ -2,7 +2,7 @@
 
 Touches: `features/exports.md`, `features/reports.md`, `core/audit.md`
 
-SQL: `core_read_models`, `core_views`, `core_export_checks`, `core_export_dates`
+SQL: `core_read_models`, `core_views`, `core_export_checks`, `core_export_dates`, `core_read_fixes`
 
 ## C13 Read models
 

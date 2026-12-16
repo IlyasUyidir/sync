@@ -156,7 +156,7 @@ CREATE FUNCTION test."C11-7 a plugin role can record a refusal"() RETURNS SETOF 
   LANGUAGE plpgsql AS $$
 DECLARE
   last bigint := (SELECT max(id) FROM core.audit_log);
-  r    t.result := t.run('salma', $q$SELECT core.refusal('match', 'invoice', '7', 'PT409', 'Already matched', 'SYNC-INV-10')$q$, 'sync_inv');
+  r    t.result := t.run('salma', $q$SELECT core.refusal('match', 'invoice', '7', 'PT409', 'Already matched', 'SYNC-INV-10')$q$, 'sync_tva');
 BEGIN
   RETURN NEXT is((r.code, r.message)::text, '(SYNC-INV-10,"Already matched")', 'the error body');
   RETURN NEXT is(current_setting('response.status'), '409', 'the HTTP status');
