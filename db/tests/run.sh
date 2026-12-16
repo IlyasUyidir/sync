@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs in the test service: each test file gets its own copy of the migrated database sync_test,
 # so nothing a file does is seen by another, or by the database `sync`.
-# Usage: run.sh [part of a file name]
+# Usage: run.sh [part of a file name]. With SYNC_CORE=1, on a database of the core migrations only: the files of the
+# C tests and the shared ones (C16-3).
 set -u
 export PGHOST=db PGUSER=postgres PGOPTIONS='-c client_min_messages=warning'
 PGPASSWORD=$(cat /run/secrets/postgres_password)
@@ -14,6 +15,9 @@ total=0 failed=0 files=0
 for f in /tests/*"${1:-}"*.sql; do
   name=$(basename "$f" .sql)
   [ -f "$f" ] && [ "$name" != setup ] || continue
+  if [ "${SYNC_CORE:-}" = 1 ]; then
+    case "$name" in c[0-9]* | races | g_*) ;; *) continue ;; esac
+  fi
   files=$((files + 1))
   db="sync_test_$name"
   dropdb --if-exists --force "$db" && createdb --template sync_test "$db" || exit 1

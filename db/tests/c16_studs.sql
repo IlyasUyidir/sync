@@ -30,13 +30,46 @@ BEGIN
 END $$;
 
 -- The callers each rule names. A function that is not listed here may be executed by its owner and the engine only.
+-- `callers` holds what core migrations grant, `added` what each plugin's migration grants: only the installed plugins
+-- count, so the expectation is exact on core alone (C16.14) as on the full build.
 CREATE FUNCTION test."C16-4 each function has exactly its callers"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE
   plugins text := 'sync_bank,sync_close,sync_cmd,sync_home,sync_inbox,sync_inv,sync_rep,sync_tva';
   signed  text := 'accountant,auditor,finance_manager,sysadmin';
   readers text := 'accountant,auditor,finance_manager';
+  callers text[] := ARRAY[
+      'login anon', 'refresh anon', 'logout accountant,anon,auditor,finance_manager,sysadmin', 'check_request accountant,anon,auditor,finance_manager,sysadmin',
+      'change_password ' || signed, 'whoami ' || signed, 'export_log ' || signed,
+      'user_create sysadmin', 'user_set_role sysadmin', 'user_set_active sysadmin', 'user_reset_password sysadmin', 'session_list sysadmin', 'session_revoke sysadmin',
+      'company_update finance_manager', 'company_ready_for_sales ' || readers, 'journal_create finance_manager', 'journal_update finance_manager',
+      'fiscal_year_open finance_manager', 'ice_ok accountant,finance_manager',
+      'tva_rate_add finance_manager', 'template_publish finance_manager', 'template_retire finance_manager', 'template_preview accountant', 'engine_lines sync_inv',
+      'document_upload accountant', 'document_file ' || readers, 'content_disposition ' || readers,
+      'draft_problems ' || readers, 'draft_core_messages ' || readers, 'period_blockers ' || readers, 'draft_from_template accountant', 'draft_regenerate accountant',
+      'draft_submit accountant', 'draft_withdraw accountant', 'draft_discard accountant',
+      'draft_approve finance_manager', 'draft_reject finance_manager', 'entry_reverse accountant', 'period_close finance_manager', 'period_reopen finance_manager',
+      'verify_integrity auditor,sync_ops', 'chain_head ' || readers,
+      'trial_balance ' || readers, 'account_balance ' || readers, 'party_balance ' || readers,
+      'fmt_amount ' || plugins, 'fmt_date ' || plugins, 'request_header ' || plugins, 'request_ip ' || plugins, 'error_body ' || plugins,
+      'me ' || plugins, 'me_as ' || plugins,
+      -- C16.3, C16.4, G5.4: a plugin holds a write of core only when its own functions call it
+      'audit sync_bank,sync_close,sync_inbox,sync_inv,sync_tva', 'refusal sync_close,sync_tva',
+      'draft_create_lines sync_tva', 'draft_lines_put sync_tva', 'draft_set_meta sync_bank,sync_inv,sync_tva', 'draft_meta_put sync_bank,sync_inv,sync_tva',
+      'draft_create_system sync_close', 'year_rollover sync_close', 'close_check_messages sync_close'];
+  added text[] := ARRAY[
+      'inv today sync_inv', 'inv company_ready_for_sales sync_inv', 'inv draft_from_template sync_inv', 'inv draft_regenerate sync_inv',
+      'bank is_postable sync_bank', 'bank account_balance sync_bank', 'bank draft_from_template sync_bank',
+      'tva today sync_tva', 'tva is_postable sync_tva', 'tva draft_from_template sync_tva', 'tva draft_discard sync_tva',
+      'close today sync_close', 'inbox draft_from_template sync_inbox', 'home today accountant', 'home today finance_manager'];
+  want text[];
 BEGIN
+  SELECT array_agg(y.f || ' ' || y.rs) INTO want FROM (
+    SELECT x.f, string_agg(x.r, ',' ORDER BY x.r) rs FROM (
+      SELECT split_part(c, ' ', 1) f, unnest(string_to_array(split_part(c, ' ', 2), ',')) r FROM unnest(callers) c
+      UNION
+      SELECT split_part(a, ' ', 2), split_part(a, ' ', 3) FROM unnest(added) a WHERE to_regnamespace(split_part(a, ' ', 1)) IS NOT NULL) x
+     GROUP BY x.f) y;
   RETURN NEXT is_empty($q$
     SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace,
            aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
@@ -46,25 +79,7 @@ BEGIN
       FROM pg_proc p, aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
      WHERE p.pronamespace = 'core'::regnamespace AND r.rolname NOT IN ('sync_engine', 'sync_owner', 'postgres')
      GROUP BY p.oid, p.proname$q$,
-    ARRAY[
-      'login anon', 'refresh anon', 'logout accountant,anon,auditor,finance_manager,sysadmin', 'check_request accountant,anon,auditor,finance_manager,sysadmin',
-      'change_password ' || signed, 'whoami ' || signed, 'export_log ' || signed,
-      'user_create sysadmin', 'user_set_role sysadmin', 'user_set_active sysadmin', 'user_reset_password sysadmin', 'session_list sysadmin', 'session_revoke sysadmin',
-      'company_update finance_manager', 'company_ready_for_sales accountant,auditor,finance_manager,sync_inv', 'journal_create finance_manager', 'journal_update finance_manager',
-      'fiscal_year_open finance_manager', 'ice_ok accountant,finance_manager',
-      'tva_rate_add finance_manager', 'template_publish finance_manager', 'template_retire finance_manager', 'template_preview accountant', 'engine_lines sync_inv',
-      'document_upload accountant', 'document_file ' || readers, 'content_disposition ' || readers,
-      'draft_problems ' || readers, 'draft_core_messages ' || readers, 'period_blockers ' || readers, 'draft_from_template accountant,sync_bank,sync_inbox,sync_inv,sync_tva', 'draft_regenerate accountant,sync_inv', 'today accountant,finance_manager,sync_close,sync_inv,sync_tva', 'is_postable sync_bank,sync_tva', 'draft_submit accountant', 'draft_withdraw accountant', 'draft_discard accountant,sync_tva',
-      'draft_approve finance_manager', 'draft_reject finance_manager', 'entry_reverse accountant', 'period_close finance_manager', 'period_reopen finance_manager',
-      'verify_integrity auditor,sync_ops', 'chain_head ' || readers,
-      'trial_balance ' || readers, 'account_balance accountant,auditor,finance_manager,sync_bank', 'party_balance ' || readers,
-      'fmt_amount ' || plugins, 'fmt_date ' || plugins, 'request_header ' || plugins, 'request_ip ' || plugins, 'error_body ' || plugins,
-      'me ' || plugins, 'me_as ' || plugins,
-      -- C16.3, C16.4, G5.4: a plugin holds a write of core only when its own functions call it
-      'audit sync_bank,sync_close,sync_inbox,sync_inv,sync_tva', 'refusal sync_close,sync_tva',
-      'draft_create_lines sync_tva', 'draft_lines_put sync_tva', 'draft_set_meta sync_bank,sync_inv,sync_tva', 'draft_meta_put sync_bank,sync_inv,sync_tva',
-      'draft_create_system sync_close', 'year_rollover sync_close', 'close_check_messages sync_close'],
-    'every other role, only as listed');
+    want, 'every other role, only as listed');
   -- C16.18 (the proof, only for the plugins that call core.draft_create_lines or core.draft_set_meta)
   RETURN NEXT is((SELECT string_agg(r.rolname, ',' ORDER BY r.rolname) FROM pg_roles r
                    WHERE r.rolname = ANY (string_to_array(plugins || ',sync_engine', ',')) AND has_table_privilege(r.oid, 'core.plugin_secret', 'SELECT')),
@@ -84,4 +99,28 @@ BEGIN
     'each trigger name carries its plugin''s order, and name order is that order');
   RETURN NEXT is((SELECT count(*) FROM pg_trigger g WHERE g.tgrelid = 'core.entry'::regclass AND g.tgname LIKE 'm\_%'
                     AND NOT (g.tgdeferrable AND g.tginitdeferred)), 0::bigint, 'all deferred, so they run after the lines exist');
+END $$;
+
+-- Run on core alone by `make test-core`; on the full build, the dependencies that would stop core building alone. (A
+-- plugin's triggers on core tables, its reactions and the TVA wall, belong to the plugin.)
+CREATE FUNCTION test."C16-3 core builds without any plugin"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  RETURN NEXT is_empty($q$
+    WITH obj AS (
+      SELECT 'pg_proc'::regclass AS cls, p.oid, p.pronamespace AS nsp FROM pg_proc p
+      UNION ALL SELECT 'pg_class'::regclass, c.oid, c.relnamespace FROM pg_class c
+      UNION ALL SELECT 'pg_type'::regclass, t.oid, t.typnamespace FROM pg_type t
+      UNION ALL SELECT 'pg_rewrite'::regclass, r.oid, c.relnamespace FROM pg_rewrite r JOIN pg_class c ON c.oid = r.ev_class
+      UNION ALL SELECT 'pg_constraint'::regclass, k.oid, k.connamespace FROM pg_constraint k)
+    SELECT pg_describe_object(d.classid, d.objid, d.objsubid) || ' needs ' || pg_describe_object(d.refclassid, d.refobjid, d.refobjsubid)
+      FROM pg_depend d
+      JOIN obj a ON a.cls = d.classid AND a.oid = d.objid
+      JOIN obj b ON b.cls = d.refclassid AND b.oid = d.refobjid
+     WHERE a.nsp IN ('core'::regnamespace, 'ops'::regnamespace)
+       AND b.nsp IN (SELECT n.oid FROM pg_namespace n WHERE n.nspname IN ('inbox', 'inv', 'bank', 'tva', 'rep', 'close', 'home', 'cmd'))$q$,
+    'no core object depends on a plugin''s');
+  RETURN NEXT is((SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'core'::regnamespace AND p.prosqlbody IS NULL
+                    AND p.prosrc ~ '\m(inbox|inv|bank|tva|rep|close|home|cmd)\.[a-z_]+\s*\('), 0::bigint,
+                 'nor does a core function body call one');
 END $$;

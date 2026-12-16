@@ -1,10 +1,10 @@
 # Tests and CI
 
-Touches: `core/auth.md`, `core/audit.md`, `core/rules-engine.md`, `core/drafts.md`, `core/ledger.md`, `core/read-models.md`, `platform/migrations.md`, `platform/operations.md`, `features/shell.md`, `features/inbox.md`, `features/journal.md`, `features/invoices.md`, `features/bank.md`, `features/tva.md`, `features/reports.md`, `features/close.md`, `features/exports.md`
+Touches: `core/auth.md`, `core/audit.md`, `core/rules-engine.md`, `core/drafts.md`, `core/ledger.md`, `core/read-models.md`, `platform/migrations.md`, `platform/operations.md`, `features/shell.md`, `features/inbox.md`, `features/journal.md`, `features/invoices.md`, `features/bank.md`, `features/tva.md`, `features/reports.md`, `features/close.md`, `features/exports.md`, `platform/demo-data.md`
 
 ## P4 Tests and CI
 
-- P4.1: Database tests: pgTAP, one file per feature in `db/tests/` (`c01_auth.sql` … `c16_studs.sql`, `f02_inbox.sql` … `f11_exports.sql`, `p03_migrations.sql` …); tests where two users act at the same moment are in `races.sql`. Each test is a function of schema `test` whose name starts with its test id. `setup.sql` holds the helpers and the shared data. `run.sh` gives each file its own copy of a freshly migrated database, never the database `sync`.
+- P4.1: Database tests: pgTAP, one file per feature in `db/tests/` (`c01_auth.sql` … `c16_studs.sql`, `f02_inbox.sql` … `f11_exports.sql`, `p03_migrations.sql` …); tests where two users act at the same moment are in `races.sql`. Each test is a function of schema `test` whose name starts with its test id. `setup.sql` holds the helpers and the shared data. `run.sh` gives each file its own copy of a freshly migrated database, never the database `sync`. `make test-core` runs the C and G files on the core migrations alone (C16-3).
 - P4.2: UI logic tests: Vitest (G2 parsing, formatting, refresh coordinator, CSV mapping, export builders, command parser).
 - P4.3: End-to-end tests: Playwright against the full stack with demo data: `e2e/demo-step-1.spec.ts` … `e2e/demo-step-9.spec.ts` and `e2e/roles.spec.ts` (role-matrix smoke test).
 - P4.4: Demo step 1: sysadmin: security log, a suspicious lock, technical logs, backup status (C1, C2, C11, F1, P5, P6).
@@ -24,4 +24,4 @@ Touches: `core/auth.md`, `core/audit.md`, `core/rules-engine.md`, `core/drafts.m
 
 - [P4-1] the traceability script fails when an id has no test, and when a test names an unknown id.
 - [P4-2] the 9 demo steps pass end to end.
-- [P4-3] the 9 demo steps run end to end in the database, each made of the calls its users make, from one company and one year to the next.
+- [P4-3] the 9 demo steps run end to end in the database, each made of the calls its users make, from one company and one year to the next, on a small fixture of its own (C14's data is the loader's, tested by C14-1 to C14-3): each close check by its code, the stamped bilan read at its stamp, an audit extract that holds the week's events, the opening entries compared line by line.

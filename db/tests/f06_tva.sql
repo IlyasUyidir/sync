@@ -1615,13 +1615,25 @@ DECLARE
   i uuid := t.sale(jsonb_build_array(t.sitem(1000)));
   r uuid;
   e bigint;
+  d uuid;
 BEGIN
   PERFORM t.pay(i, '2025-06-20');
   r := t.vmonth('2025-06-10');
   e := (SELECT x.id FROM core.entry x WHERE x.draft_id = t.settle(r));
   RETURN NEXT is((t.run('salma', format('SELECT core.entry_reverse(%s)', e))).code, 'SYNC-TVA-16', 'its reversal is refused');
+  RETURN NEXT is(current_setting('response.status', true), '409', 'with HTTP 409');
+  RETURN NEXT is((SELECT count(*) FROM core.audit_log a WHERE a.category = 'refusal' AND a.reason LIKE 'SYNC-TVA-16 %'), 1::bigint,
+                 'one refusal row');
   RETURN NEXT is((SELECT count(*) FROM core.draft_entry d WHERE d.reverses_entry_id = e), 0::bigint, 'no reversal draft');
   RETURN NEXT is(t.r(r, 'status'), 'validated', 'the return stays validated');
+  -- A reversal draft made before the check existed (an upgrade) is refused at validation.
+  DELETE FROM core.draft_check WHERE code = 'tva_reverse';
+  d := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  INSERT INTO core.draft_check (code, plugin, fn) VALUES ('tva_reverse', 'tva', 'tva.check_reverse(uuid, text)');
+  RETURN NEXT is((t.run('kenza', t.approve(d))).code, 'SYNC-TVA-16', 'its validation is refused');
+  RETURN NEXT is((SELECT count(*) FROM core.entry x WHERE x.reverses_entry_id = e), 0::bigint, 'no reversing entry');
+  RETURN NEXT is((SELECT count(*) FROM tva.lock k WHERE k.return_id = r), 1::bigint, 'the lock stays');
 END $$;
 
 CREATE FUNCTION test."F6-87 a reversed TVA payment leaves the return unpaid, and a new one can be drafted"() RETURNS SETOF text
@@ -1641,8 +1653,37 @@ BEGIN
   RETURN NEXT is(t.r(r, 'status') || ' ' || t.r(r, 'paid')::numeric, 'filed 0', 'the bounced payment reversed: filed, unpaid');
   d := t.run('salma', format('SELECT tva.payment_draft(%L, ''BQ'')', r));
   RETURN NEXT is(d.code, NULL, 'a new payment draft is accepted');
+  IF d.code IS NOT NULL THEN
+    RETURN;
+  END IF;
   RETURN NEXT is(t.lines(btrim(d.value, '"')::uuid), '4456 D 200.00 | 5141 C 200.00', 'of the TVA due');
   PERFORM t.post_draft(btrim(d.value, '"')::uuid);
   RETURN NEXT is(t.r(r, 'status'), 'paid', 'paid again');
   RETURN NEXT is((t.run('salma', format('SELECT tva.payment_draft(%L, ''BQ'')', r))).code, 'SYNC-TVA-12', 'and no third one');
+END $$;
+
+CREATE FUNCTION test."F6-88 a reversed non-deductible entry can be drafted again, once"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i  uuid := t.buy('Atlas', 'C-1', jsonb_build_array(t.pitem(5833.33)), '2025-06-02');
+  r  uuid;
+  e  bigint;
+  rv uuid;
+  d  t.result;
+BEGIN
+  PERFORM t.pay(i, '2025-06-10', NULL, 'cash');
+  r := t.validate(t.prep('2025-06-01', '2025-06-30'));
+  e := t.post_draft(t.must('salma', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))::uuid);
+  rv := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
+  RETURN NEXT is((t.run('salma', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))).code, 'SYNC-TVA-12',
+                 'while its reversal waits, no second one');
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', rv));
+  PERFORM t.must('kenza', t.approve(rv));
+  d := t.run('salma', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'));
+  RETURN NEXT is(d.code, NULL, 'once reversed, a new one is accepted');
+  IF d.code IS NOT NULL THEN
+    RETURN;
+  END IF;
+  RETURN NEXT is(t.lines(btrim(d.value, '"')::uuid), '6111 D 1166.67 | 34552 C 1166.67', 'of the refused tax');
+  RETURN NEXT is((t.run('salma', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))).code, 'SYNC-TVA-12', 'and no third one');
 END $$;

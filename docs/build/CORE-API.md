@@ -12,13 +12,20 @@ What code outside core can call and read. The rule ids after a function hold its
 - `core.error_body(state text, message text, hint text)` → `json` · every plugin · G6.3
 - `core.me()` → `(user_id uuid, role core.app_role)` · every plugin
 - `core.me_as(role core.app_role)` → `uuid` · every plugin
-- `core.audit(category text, action text, object_type text, object_id text, before jsonb, after jsonb, reason text, actor_id uuid DEFAULT NULL, actor_email text DEFAULT NULL, actor_session uuid DEFAULT NULL)` → `bigint` · every plugin
-- `core.refusal(fn text, object_type text, object_id text, state text, message text, hint text)` → `json` · every plugin
+- `core.audit(category text, action text, object_type text, object_id text, before jsonb, after jsonb, reason text, actor_id uuid DEFAULT NULL, actor_email text DEFAULT NULL, actor_session uuid DEFAULT NULL)` → `bigint` · sync_inbox, sync_inv, sync_bank, sync_tva, sync_close
+- `core.refusal(fn text, object_type text, object_id text, state text, message text, hint text)` → `json` · sync_tva, sync_close
+- `core.today()` → `date` · sync_inv, sync_tva, sync_close · G3.3
+- `core.is_postable(number text)` → `boolean` · sync_bank, sync_tva · C3.8
+- `core.company_ready_for_sales()` → `SETOF text` · sync_inv · C5.6
+- `core.draft_from_template(code text, params jsonb)` → `uuid` · sync_inv, sync_bank, sync_tva, sync_inbox · C7.17
+- `core.draft_regenerate(id uuid, version int, params jsonb)` → `int` · sync_inv · C7.18
+- `core.draft_discard(id uuid, reason text DEFAULT NULL)` → `void` · sync_tva · C7.21
 - `core.engine_lines(template text, version int, params jsonb)` → `SETOF core.draft_line` · sync_inv · C6.32, C6.33, C6.43
-- `core.draft_create_lines(journal text, date date, label text, piece_ref text, document_id uuid, lines jsonb, meta jsonb)` → `uuid` · every plugin · C7.22
-- `core.draft_lines_put(journal text, date date, label text, piece_ref text, document_id uuid, lines jsonb, meta jsonb, db_role name, secret bytea)` → `uuid` · every plugin
-- `core.draft_set_meta(draft_id uuid, value jsonb)` → `void` · every plugin · C7.23
-- `core.draft_meta_put(draft_id uuid, value jsonb, db_role name, secret bytea)` → `void` · every plugin
+- `core.account_balance(account_no text, date_from date, date_to date, upto_seal bigint DEFAULT NULL)` → `rows (opening numeric, debit numeric, credit numeric, closing numeric)` · sync_bank · C13.12
+- `core.draft_create_lines(journal text, date date, label text, piece_ref text, document_id uuid, lines jsonb, meta jsonb)` → `uuid` · sync_tva · C7.22
+- `core.draft_lines_put(journal text, date date, label text, piece_ref text, document_id uuid, lines jsonb, meta jsonb, db_role name, secret bytea)` → `uuid` · sync_tva
+- `core.draft_set_meta(draft_id uuid, value jsonb)` → `void` · sync_inv, sync_bank, sync_tva · C7.23
+- `core.draft_meta_put(draft_id uuid, value jsonb, db_role name, secret bytea)` → `void` · sync_inv, sync_bank, sync_tva
 - `core.draft_create_system(year_id int)` → `uuid` · sync_close · F8.13
 - `core.close_check_messages(period_id int)` → `rows (code text, label text, message text)` · sync_close · C16.19
 - `core.year_rollover(year_id int)` → `int` · sync_close · F8.8, F8.9
@@ -38,6 +45,7 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.user_reset_password(id uuid, temp_password text)` → `json` · sysadmin · C2.14
 - `core.session_list(user_id uuid)` → `rows (id uuid, created_at timestamptz, last_refresh_at timestamptz, expires_at timestamptz, revoked_at timestamptz, revoked_reason text, ip inet, user_agent text, active boolean)` · sysadmin · C2.15
 - `core.session_revoke(id uuid)` → `json` · sysadmin
+- `core.today()` → `date` · accountant, finance_manager · G3.3
 - `core.company_update(fields jsonb)` → `void` · finance_manager · C5.23
 - `core.company_ready_for_sales()` → `SETOF text` · accountant, finance_manager, auditor · C5.6
 - `core.journal_create(code text, label text, kind text, account_no text DEFAULT NULL)` → `void` · finance_manager · C5.22, C5.8

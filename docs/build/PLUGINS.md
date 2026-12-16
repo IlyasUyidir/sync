@@ -1,6 +1,6 @@
 # Plugin contract
 
-SQL: `core_plugins`, `core_plugin_grants`
+SQL: `core_plugins`, `core_plugin_grants`, `core_cmd_grants`
 
 ## C16 Plugin contract (studs)
 
@@ -17,7 +17,7 @@ SQL: `core_plugins`, `core_plugin_grants`
 - C16.11: A plugin never adds columns to core tables, never writes core rows directly, never stores a total computable from `core.entry_line` (a record its rules freeze, such as `tva.return_item`, is not a total), never writes another plugin's schema.
 - C16.12: Allowed reads and calls between plugins (all others refused): `inbox` → `inv` (calls `inv.invoice_create`; finds that invoice's draft in core by `meta.inv.invoice_id`); `inv` → `tva` (`tva.first_unlocked_day()`, `tva.is_filed(d)`, `tva.cash_limit`, the advisory lock `tva` shared (F6.39), only once `tva` exists); `bank` → `inv` (open invoices for suggestions); `tva` → `inv` (invoices, matches, payment evidence, open payments); `close` → `tva`, `bank` (only through `core.close_check_messages`), `rep` (`rep.bilan_balanced`, once it exists); `home` → `inv.v_invoice`, `inv.v_open_item`, `tva.v_return`, `tva.v_next_deadline`; `cmd` → `inv.v_invoice` (search in every status; payment candidates, F10.10), core search views; no write and no call into `inv` (F10.2).
 - C16.13: A plugin's tables in G7.4 are append-only like core records; its others change in place, audited.
-- C16.14: Core migrations alone build a working database.
+- C16.14: Core migrations alone build a working database, whose grants are the full build's less those the plugin migrations add.
 - C16.15: A plugin's migration grants EXECUTE on its `core.draft_check` and `core.close_check` functions to `sync_engine`, which calls them.
 - C16.16: A plugin's migration grants EXECUTE on the stud 2 functions it calls (`core.draft_from_template`, `core.draft_regenerate`, `core.template_preview`, `core.draft_discard`) to its own role; `core.draft_create_lines`, `core.draft_set_meta`, `core.audit`, `core.refusal` and the proof stay only with plugins that call them.
 - C16.17: The `tva` migration also grants SELECT on `tva.nondeductible_prefix` to `sync_engine` (C6.39).
@@ -29,6 +29,6 @@ SQL: `core_plugins`, `core_plugin_grants`
 
 - [C16-1] no plugin role has INSERT, UPDATE, DELETE or TRUNCATE on any core table (catalog test).
 - [C16-2] a plugin writing `meta` under another plugin's key → refused.
-- [C16-3] core migrations alone build a working database: all C tests pass with no plugin installed.
-- [C16-4] no function in an app schema is executable by `PUBLIC`; each function's grants equal the callers its rule names.
+- [C16-3] core migrations alone build a working database: `make test-core` runs the C and G test files (`c*.sql`, `races.sql`, `g_shared.sql`) on a database of the core migrations only, and all pass; on both builds no core function, table, view or constraint depends on a plugin's object. C tests that need a plugin live in that plugin's file (C9-8 in `f06_tva.sql`).
+- [C16-4] no function in an app schema is executable by `PUBLIC`; each function's grants equal the callers its rule names, those a plugin's migration adds counted only when that plugin is installed (same test on both builds).
 - [C16-5] plugin reactions run in their declared order (invoice, bank, then TVA), whatever their names.

@@ -2,7 +2,7 @@
 
 Touches: `core/auth.md`, `core/read-models.md`, `platform/services.md`, `platform/operations.md`, `core/ledger.md`
 
-SQL: `core_audit`, `core_integrity`
+SQL: `core_audit`, `core_integrity`, `core_integrity_caller`
 
 ## C11 Audit trail
 
@@ -43,7 +43,7 @@ SQL: `core_audit`, `core_integrity`
 - C12.14: `core.verify_integrity()` returns `(chain, ok, first_bad_id, head_id, head_hash)` per chain.
 - C12.15: The auditor runs the check on demand; the sysadmin sees only ok/broken and the time, through `core.v_chain_status`, which reads the last nightly check in `ops.job_run`; it is created by the `ops` migration, like `core.v_security_log` (C2.8). The sysadmin has no grant on `core.chain_head()`.
 - C12.16: The nightly integrity job stores both chain heads in `ops.job_run.detail`; the next run checks each previous head's id still holds the same hash, and fails if not.
-- C12.17: `core.verify_integrity()`: caller `auditor`, `sync_ops`. `core.chain_head()`: caller `auditor` and every export caller.
+- C12.17: `core.verify_integrity()`: caller `auditor`; `sync_ops` alone without a token (`SYNC-AUTH-03`). `core.chain_head()`: caller `auditor` and every export caller.
 - C12.18: A sealed entry takes no new line: trigger `z_sealed` on `core.entry_line`, last of its BEFORE INSERT triggers (`SYNC-ECR-00`).
 - C12.19: `prev_hash` is unique on `core.entry_seal` and on `core.audit_log` (nulls not distinct): a chain never forks, whatever a transaction's isolation level.
 
@@ -64,7 +64,7 @@ SQL: `core_audit`, `core_integrity`
 - [C12-6] a chain rewritten from an earlier head → the nightly check fails against the stored head.
 - [C12-7] the first seal and the first audit row have a non-null hash.
 - [C12-8] a superuser deletes the last entry and its seal → the in-database check passes; the comparison with a previously stored head fails.
-- [C12-9] the Sysadmin calls `core.chain_head()` → permission denied; the Auditor, Accountant and Finance manager get the head.
+- [C12-9] the Sysadmin calls `core.chain_head()` → permission denied; the Auditor, Accountant and Finance manager get the head; `auditor` with no token → `SYNC-AUTH-03`.
 - [C12-10] inside a validating transaction, once `core.draft_approve` has returned and before COMMIT, the entry's seal exists (seal first, then audit).
 - [C12-11] the Sysadmin reads the result and time of the last nightly check in `core.v_chain_status` and no chain head, there or in `ops.v_job_last`.
 - [C12-12] a line inserted into a sealed entry, even by `sync_engine` → `SYNC-ECR-00`.

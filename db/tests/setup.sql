@@ -467,7 +467,14 @@ UPDATE core.company SET name = 'Test SARL', mode = 'demo', demo_today = '2025-06
 SELECT t.must('kenza', $$SELECT core.fiscal_year_open('2025', '2025-01-01', '2025-12-31')$$);
 
 -- The checklist items seeded by close would block every month close; the close tests turn on the ones they need.
-UPDATE close.checklist_item SET active = false;
+-- (On core alone there is no close, C16-3.)
+DO $$
+BEGIN
+  IF to_regclass('close.checklist_item') IS NOT NULL THEN
+    UPDATE close.checklist_item SET active = false;
+  END IF;
+END
+$$;
 
 INSERT INTO core.party (kind, name, is_professional, ice)
 VALUES ('supplier', 'Atlas', true, '000000000000097'), ('supplier', 'Hassan', false, NULL);

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs in the migrate service: applies the migrations, then writes what comes
 # from the secret files. Safe to run again. PGDATABASE names another database (make test).
+# SYNC_CORE=1 applies the core migrations only (make test-core, C16-3).
 set -eu
 
 export PGHOST=db PGUSER=postgres PGDATABASE="${PGDATABASE:-sync}"
@@ -8,8 +9,13 @@ PGPASSWORD=$(cat /run/secrets/postgres_password)
 export PGPASSWORD
 export DATABASE_URL="postgres://$PGUSER:$PGPASSWORD@$PGHOST:5432/$PGDATABASE?sslmode=disable"
 
-dbmate --migrations-dir /db/migrations --no-dump-schema up
-dbmate --migrations-dir /db/migrations status --exit-code --quiet
+dir=/db/migrations
+if [ "${SYNC_CORE:-}" = 1 ]; then
+  dir=$(mktemp -d)
+  cp /db/migrations/*_roles_extensions.sql /db/migrations/*_core_*.sql /db/migrations/*_ops.sql /db/migrations/*_ref_*.sql "$dir"
+fi
+dbmate --migrations-dir "$dir" --no-dump-schema up
+dbmate --migrations-dir "$dir" status --exit-code --quiet
 
 psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
 \set authenticator `cat /run/secrets/authenticator_password`

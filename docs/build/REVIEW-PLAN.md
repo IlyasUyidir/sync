@@ -156,9 +156,9 @@ Verify: `make reset` and the scenarios create only data the rules allow, and giv
 
 ### demo-story
 Status: next
-Areas: demo-data, referentials, close
+Areas: demo-data, referentials, close, auth, tva
 SQL: no
-Verify: Each of the nine demo steps has something left to do on the demo date, through the users' own calls: the opening balances of a first year, a month that has ended but is still open, its return, and the year end of `yearend`.
+Verify: Each of the nine demo steps has something left to do on the demo date, through the users' own calls: the opening balances of a first year, a month that has ended but is still open, its return, and the year end of `yearend`; the loader's date moves only forward, and its lock never blocks its own sign-ins.
 
 ## 4. Seams, where two areas meet
 

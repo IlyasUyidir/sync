@@ -25,7 +25,7 @@ MAX_PART_TOKENS = 46000
 
 # Change these numbers only when a rule, test or error code is added on purpose.
 RULE_COUNT = 858
-TEST_COUNT = 517
+TEST_COUNT = 518
 CODE_COUNT = 131
 
 GUARDED = {"G5.3", "C1.12", "C1.19", "C2.17", "C8.4", "C8.23", "C10.2",
@@ -161,6 +161,15 @@ def balanced(text, start):
 def core_api():
     tables, types, funcs, grants, ids = {}, [], {}, defaultdict(list), defaultdict(list)
     for name, path in migrations().items():
+        # C16.16: the grants and revocations of core functions, from every migration in order (a plugin's included)
+        up = re.sub(r"--.*", "", path.read_text().split("-- migrate:down")[0])
+        for m in re.finditer(r"(GRANT|REVOKE) EXECUTE ON FUNCTION\s+(.*?)\s+(?:TO|FROM)\s+(.*?);", up, re.S):
+            roles = re.findall(r"\w+", m.group(3))
+            for fn in re.findall(r"core\.(\w+)\(", m.group(2)):
+                if m.group(1) == "GRANT":
+                    grants[fn] += [r for r in roles if r not in grants[fn]]
+                else:
+                    grants[fn] = [r for r in grants[fn] if r not in roles]
         if not name.startswith("core_"):
             continue
         raw = path.read_text()
@@ -208,10 +217,6 @@ def core_api():
             else:
                 ret = re.sub(r"\s+", " ", re.match(r"\s*RETURNS\s+(.*?)\s+LANGUAGE", rest, re.S).group(1))
             funcs[m.group(1)] = (args, ret)
-        for m in re.finditer(r"GRANT EXECUTE ON FUNCTION\s+(.*?)\s+TO\s+(.*?);", text, re.S):
-            roles = re.findall(r"\w+", m.group(2))
-            for fn in re.findall(r"core\.(\w+)\(", m.group(1)):
-                grants[fn] += [r for r in roles if r not in grants[fn]]
 
     def line(fn, roles):
         args, ret = funcs[fn]

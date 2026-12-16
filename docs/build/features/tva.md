@@ -178,5 +178,6 @@ Code · HTTP · message.
 - [F6-83] closing a month while a return is being prepared → the close check waits.
 - [F6-84] an AN with a TVA balance validates in a locked month, a coded line on it or on a hand-made AN draft is still walled; a return of a closed year → `SYNC-ECR-07`, one refusal row.
 - [F6-85] a refused preparation (in no fiscal year, not yet ended, or refused once its return is written) or refresh leaves one refusal row and nothing else; a technical error raises with none; the AN check called without a user → refused, no session.
-- [F6-86] reversing a validated return's settlement entry → `SYNC-TVA-16`, no reversal draft.
+- [F6-86] reversing a validated return's settlement entry → `SYNC-TVA-16` (HTTP 409, one refusal row), no reversal draft; a reversal draft made before the check existed → its validation refused, no reversing entry, the lock kept.
 - [F6-87] a reversed TVA payment → the return unpaid, a new payment draft accepted; a third → `SYNC-TVA-12`.
+- [F6-88] a non-deductible TVA entry being reversed → a second `SYNC-TVA-12`; once reversed, a new one accepted; a third → `SYNC-TVA-12`.

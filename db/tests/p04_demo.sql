@@ -100,6 +100,12 @@ CREATE FUNCTION t.read(who text, query text) RETURNS text
   LANGUAGE sql
   RETURN t.must(who, query);
 
+-- The bank and TVA close checks of the month of `day`, read as Omar: 'bank_matched true, tva_filed false'.
+CREATE FUNCTION t.track(day date) RETURNS text
+  LANGUAGE sql
+  RETURN t.must('omar', format($q$SELECT string_agg(code || ' ' || ok, ', ' ORDER BY code) FROM close.month_track(%s)
+                                   WHERE code IN ('bank_matched', 'tva_filed')$q$, t.month(day)));
+
 -- ---------------------------------------------------------------- the test
 
 CREATE FUNCTION test."P4-3 the nine demo steps run end to end in the database"() RETURNS SETOF text
@@ -165,12 +171,12 @@ BEGIN
     PERFORM t.run('anon', t.login('kenza', 'wrong password', '10.0.0.7'));
   END LOOP;
   RETURN NEXT is((t.run('anon', t.login('kenza', 'right password', '10.0.0.7'))).code, 'SYNC-AUTH-02',
-                 'step 1: five wrong passwords lock Kenza''s sign-in, the right one too');
+                 'step 1: five wrong passwords from 10.0.0.7 lock Kenza''s sign-in there, the right one too');
   INSERT INTO ops.job_run (job, started_at, finished_at, status, detail) VALUES
     ('backup', now() - interval '2 days', now() - interval '2 days' + interval '3 minutes', 'ok', '{"size": 1}'),
     ('backup', now() - interval '1 day', now() - interval '1 day' + interval '3 minutes', 'failed', '{}'),
     ('integrity', now() - interval '20 hours', now() - interval '19 hours', 'ok',
-     jsonb_build_object('heads', (SELECT jsonb_agg(to_jsonb(v)) FROM core.verify_integrity() v)));
+     jsonb_build_object('heads', t.must('sync_ops', 'SELECT jsonb_agg(to_jsonb(v)) FROM core.verify_integrity() v')::jsonb));
   RETURN NEXT is(t.read('ilyas', $q$SELECT count(*) FILTER (WHERE suspicious) || ' ' || count(*) FILTER (WHERE event = 'login_lock')
                                     FROM core.v_security_log WHERE user_email = 'kenza@sync.test'$q$),
                  '4 1', 'step 1: the security log flags the failures from the third on, and the lock');
@@ -182,6 +188,10 @@ BEGIN
   RETURN NEXT is(k -> 'integrity' ->> 'ok', 'true', 'step 1: integrity ok, and nothing else of the books');
   RETURN NEXT is((t.run('ilyas', 'SELECT count(*) FROM core.entry')).code, '42501', 'step 1: the sysadmin reads no book');
   RETURN NEXT is((t.run('ilyas', 'SELECT count(*) FROM ops.v_tech_log')).code, NULL, 'step 1: and reads the technical logs');
+  r := t.run('anon', t.login('kenza', 'right password', '10.0.0.1'));
+  RETURN NEXT is(r.code, NULL, 'step 1: from her own address Kenza signs in, so step 2 can go on');
+  RETURN NEXT is(t.read('ilyas', $q$SELECT count(*) FROM core.v_security_log WHERE user_email = 'kenza@sync.test' AND event = 'login_success'$q$),
+                 '1', 'step 1: and the security log shows it');
 
   -- ------------------------------------------------------------ step 2: a supplier invoice from the Inbox (P4.5)
   doc := t.must('salma', t.upload($b$'\x255044462d312e340a25e2e3cfd30a'::bytea$b$, 'atlas-ft-0507.pdf'))::uuid;
@@ -256,15 +266,15 @@ BEGIN
   fee_d := t.must('salma', format('SELECT bank.draft_from_line(%s, ''BANK_FEE'', %L)', t.sl(may_st, 3),
              '{"items": [{"ht": 20, "tva_code": "T10"}]}'))::uuid;
   fee_e := t.post_draft(fee_d);
-  RETURN NEXT ok(t.blockers('2025-05-31') LIKE '%FR-0531%' OR t.blockers('2025-05-31') <> '',
-                 'step 5: a statement line still unmatched blocks May');
+  RETURN NEXT is(t.track('2025-05-31'), 'bank_matched false, tva_filed true', 'step 5: a statement line still unmatched blocks May');
   ret := (t.must('salma', $q$SELECT tva.prepare('2025-05-01', '2025-05-31')$q$)::json ->> 'return_id')::uuid;
-  RETURN NEXT ok(t.blockers('2025-05-31') LIKE '%2025%', 'step 5: the return being prepared blocks May');
+  RETURN NEXT is(t.track('2025-05-31'), 'bank_matched false, tva_filed false', 'step 5: and so does the return being prepared');
   RETURN NEXT is(t.read('salma', format('SELECT concat_ws(''/'', collected, deductible_goods, due, status) FROM tva.v_return WHERE id = %L', ret)),
                  '800.00/452.00/348.00/preparing', 'step 5: collected on the 4 800,00 received, deducted on the 2 700,00 paid and the fee');
   PERFORM t.post_draft((SELECT x.draft_id FROM tva.return x WHERE x.id = ret));
   RETURN NEXT is(t.read('salma', format('SELECT status FROM tva.v_return WHERE id = %L', ret)), 'validated', 'step 5: validated');
   RETURN NEXT is((SELECT count(*) FROM tva.lock k WHERE k.return_id = ret), 1::bigint, 'step 5: and locked');
+  RETURN NEXT is(t.track('2025-05-31'), 'bank_matched false, tva_filed true', 'step 5: the validated return no longer blocks May');
   -- The second fee of May is booked after the lock: its May date is walled, the first open day after the lock is not.
   fee2_d := t.must('salma', format('SELECT bank.draft_from_line(%s, ''BANK_FEE'', %L)', t.sl(may_st, 4),
               '{"items": [{"ht": 20, "tva_code": "T10"}]}'))::uuid;
@@ -274,6 +284,7 @@ BEGIN
   fee2_e := t.post_draft(fee2_d);
   RETURN NEXT is(t.read('salma', format('SELECT count(*) FROM bank.match_member m JOIN core.entry_line l ON l.id = m.entry_line_id WHERE l.entry_id = %s', fee2_e)),
                  '1', 'step 5: dated 01/06, it posts and matches May''s statement line');
+  RETURN NEXT is(t.track('2025-05-31'), 'bank_matched true, tva_filed true', 'step 5: and with its last line matched, nor does the statement');
   late_pur := t.must('salma', format('SELECT inv.invoice_create(%L)', jsonb_build_object(
                 'kind', 'purchase', 'party_id', t.party('Atlas'), 'supplier_number', 'FT-0528', 'invoice_date', '2025-05-28',
                 'items', jsonb_build_array(jsonb_build_object('description', 'Emballages', 'quantity', 1, 'unit_price', 1000,
@@ -290,11 +301,14 @@ BEGIN
   k := t.read('kenza', format('SELECT json_object_agg(line_code, amount) FROM rep.cpc(%s) WHERE line_code IN (''C_TP'', ''C_TC'', ''C_RNT'')', y25))::jsonb;
   RETURN NEXT is(k, '{"C_TP": 6000.00, "C_TC": 3290.00, "C_RNT": 2710.00}'::jsonb,
                  'step 6: CPC: products 6 000,00, charges 3 290,00 (2 250,00 + 1 000,00 + two fees), result 2 710,00');
-  RETURN NEXT is(t.read('kenza', format('SELECT bool_and(valid) FROM rep.bilan(%s, ''2025-05-31'')', y25)), 'true',
-                 'step 6: the bilan of 31/05 balances and has no gap');
   stamp := t.must('kenza', format('SELECT core.export_log(''bilan'', %L)', jsonb_build_object('year_id', y25, 'as_of', '2025-05-31')))::jsonb;
   RETURN NEXT is(stamp ->> 'period_to', '2025-05-31', 'step 6: the export is stamped with its period');
   RETURN NEXT is((stamp ->> 'upto_seal')::bigint, (SELECT max(s.id) FROM core.entry_seal s), 'step 6: and the last seal');
+  -- The file is the bilan read at that stamp (C15.6).
+  RETURN NEXT is(t.read('kenza', format($q$SELECT concat_ws('/', bool_and(valid), sum(net) FILTER (WHERE line_code = 'A_TG') = sum(net) FILTER (WHERE line_code = 'P_TG'),
+                                                     sum(net) FILTER (WHERE line_code = 'P_RESULTAT'))
+                                             FROM rep.bilan(%s, '2025-05-31', %s)$q$, y25, stamp ->> 'upto_seal')),
+                 't/t/3730.00', 'step 6: the stamped bilan of 31/05 balances, has no gap and shows May''s result of 3 730,00');
   -- Home and the reports give the same figures (F9.2, F9.11).
   k := t.read('salma', 'SELECT home.kpis()')::jsonb;
   RETURN NEXT is(k -> 'year' ->> 'revenue',
@@ -330,8 +344,17 @@ BEGIN
                  '42501', 'step 8: nor writes a draft');
   RETURN NEXT is(t.read('omar', 'SELECT string_agg(chain || '' '' || ok, '', '' ORDER BY chain) FROM core.verify_integrity()'),
                  'audit true, ledger true', 'step 8: both chains check');
-  RETURN NEXT is((t.must('omar', $q$SELECT core.export_log('audit_extract', '{"date_from": "2025-06-01", "date_to": "2025-06-29"}')$q$)::jsonb ->> 'kind'),
-                 'audit_extract', 'step 8: the audit extract is stamped');
+  -- The audit trail runs on the real clock (C11): the extract covers the days its rows were written.
+  stamp := t.must('omar', format('SELECT core.export_log(''audit_extract'', %L)', (
+             SELECT jsonb_build_object('date_from', min((a.at AT TIME ZONE 'Africa/Casablanca')::date), 'date_to', max((a.at AT TIME ZONE 'Africa/Casablanca')::date))
+               FROM core.audit_log a)))::jsonb;
+  RETURN NEXT is(stamp ->> 'kind', 'audit_extract', 'step 8: the audit extract is stamped');
+  RETURN NEXT is(t.read('omar', format($q$SELECT concat_ws(' ', count(*) FILTER (WHERE a.category = 'refusal' AND a.object_id = '%s'),
+                                                             count(*) FILTER (WHERE a.action = 'draft_discard' AND a.object_id = '%s'),
+                                                             count(*) FILTER (WHERE a.object_type = 'entry' AND a.object_id = '%s'))
+                                            FROM core.audit_log a WHERE (a.at AT TIME ZONE 'Africa/Casablanca')::date BETWEEN %L AND %L$q$,
+                                         t.month('2025-05-31'), stray, rev_e, stamp ->> 'period_from', stamp ->> 'period_to')),
+                 '1 1 1', 'step 8: and holds the refused close, the discarded draft and the reversal');
   k := t.read('omar', 'SELECT home.auditor_summary()')::jsonb;
   RETURN NEXT is(k -> 'counts', '{"refusal": 1, "period_reopen": 0, "reversal": 1, "draft_discard": 1}'::jsonb,
                  'step 8: the week shows the refused close, the reversal and the discarded draft');
@@ -372,14 +395,13 @@ BEGIN
   RETURN NEXT is(t.read('kenza', format('SELECT concat_ws(''/'', d.entry_date, u.role) FROM core.draft_entry d JOIN core.user_directory u ON u.id = d.created_by WHERE d.id = %L', an)),
                  '2026-01-01/system', 'step 9: the opening entries are the system''s, dated 01/01/2026');
   an_e := t.must('kenza', t.approve(an))::bigint;
-  RETURN NEXT is((SELECT count(*) FROM (
-                    SELECT l.account_no, sum(l.debit - l.credit) b FROM core.entry_line l WHERE l.entry_id = an_e GROUP BY 1
-                    EXCEPT
-                    SELECT tb.account_no, tb.closing FROM core.trial_balance('2025-01-01', '2025-12-31') tb
-                     JOIN core.account a ON a.number = tb.account_no WHERE a.class BETWEEN 1 AND 5 AND tb.closing <> 0
-                    UNION ALL SELECT '1181', -2710.00) x
-                   WHERE x.account_no <> '1181' OR x.b <> -2710.00),
-                 0::bigint, 'step 9: the opening entries carry every class 1–5 balance, and the result of 2 710,00 on 1181');
+  RETURN NEXT bag_eq(format($q$SELECT l.account_no, p.name, l.debit, l.credit FROM core.entry_line l LEFT JOIN core.party p ON p.id = l.party_id
+                              WHERE l.entry_id = %s$q$, an_e),
+                       $q$VALUES ('2340', NULL, 60000.00, 0.00), ('3111', NULL, 14000.00, 0.00), ('5161', NULL, 2000.00, 0.00),
+                                 ('5141', NULL, 1708.00, 0.00), ('3421', 'Acme', 2400.00, 0.00), ('4411', 'Atlas', 0.00, 1200.00),
+                                 ('34552', NULL, 200.00, 0.00), ('4455', NULL, 0.00, 400.00), ('3456', NULL, 2.00, 0.00),
+                                 ('1111', NULL, 0.00, 76000.00), ('1181', NULL, 0.00, 2710.00)$q$,
+                       'step 9: the opening entries carry every class 1–5 balance, per party, and the result of 2 710,00 on 1181');
   RETURN NEXT is(t.read('omar', $q$SELECT string_agg(concat_ws(' ', party_name, over_120, total), ', ' ORDER BY party_name) FROM inv.aged_balance('2026-01-01', 'customers')$q$)
                  || ' | ' || t.read('omar', $q$SELECT string_agg(concat_ws(' ', party_name, total), ', ' ORDER BY party_name) FROM inv.aged_balance('2026-01-01', 'suppliers')$q$),
                  aged, 'step 9: the aged balance of 01/01/2026 is the same after the opening entries');

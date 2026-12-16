@@ -143,6 +143,7 @@ BEGIN
     RETURN NEXT is((t.run(who, 'SELECT core.verify_integrity()')).code, '42501', who || ' cannot run the check');
   END LOOP;
   RETURN NEXT is((t.run('sync_ops', 'SELECT bool_and(ok) FROM core.verify_integrity()')).value, 'true', 'the nightly job can');
+  RETURN NEXT is((t.run('auditor', 'SELECT core.verify_integrity()')).code, 'SYNC-AUTH-03', 'without a token, only the job can');
 END $$;
 
 CREATE FUNCTION test."C12-10 the seal exists once validation returns"() RETURNS SETOF text
@@ -203,7 +204,9 @@ BEGIN
   RETURN NEXT is((SELECT string_agg(g.tgname::text, ', ') FROM pg_trigger g JOIN pg_proc p ON p.oid = g.tgfoid
                    WHERE g.tgrelid = 'core.entry'::regclass AND g.tgname LIKE 'm\_%' AND p.prosrc ~* 'core\.audit\s*\('),
                  NULL, 'no m_ trigger calls core.audit');
-  RETURN NEXT ok((SELECT count(*) FROM pg_trigger WHERE tgrelid = 'core.entry'::regclass AND tgname LIKE 'm\_%') >= 3, 'the three reactions are there');
+  RETURN NEXT is((SELECT count(*) FROM pg_trigger WHERE tgrelid = 'core.entry'::regclass AND tgname LIKE 'm\_%'),
+                 (SELECT count(*) FROM core.plugin p WHERE p.reaction_order IS NOT NULL AND to_regnamespace(p.code) IS NOT NULL),
+                 'the reactions of the installed plugins are there');
 END $$;
 
 CREATE FUNCTION test."C12-15 every field of an entry and its lines is sealed"() RETURNS SETOF text

@@ -695,12 +695,35 @@ DECLARE
   e  bigint := t.bq('2025-06-10', 900);
   s  bigint := t.stmt('2025-06-01', '2025-12-31', 0, 900, jsonb_build_array(t.ln('2025-06-10', 900)));
   an uuid;
+  rcpt bigint;
+  seal_t bigint;
+  y26 int;
 BEGIN
   PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s]::bigint[], ARRAY[%s]::bigint[], NULL)', t.sl(s), t.bl(e)));
   an := t.opening_draft();
   RETURN NEXT is(t.rec('2026-01-03') ->> 'ledger_balance', '900.00', 'the 900,00 the opening entries will carry is counted');
   RETURN NEXT is(t.rec('2026-01-03') ->> 'holds', 'true', 'so the equation holds');
+  -- A 100,00 receipt of 2026 posts before them: its seal is T.
+  rcpt := t.bq('2026-01-02', 100);
+  seal_t := (SELECT z.id FROM core.entry_seal z WHERE z.entry_id = rcpt);
   PERFORM t.must('kenza', t.approve(an));
-  RETURN NEXT is(t.rec('2026-01-03') ->> 'ledger_balance', '900.00', 'once they are posted, it is counted once');
+  RETURN NEXT is(t.rec('2026-01-03') ->> 'ledger_balance', '1000.00', 'once they are posted, the 900,00 is counted once');
   RETURN NEXT is(t.rec('2026-01-03') ->> 'holds', 'true', 'and the equation still holds');
+  -- 2026 closed with its 100,00 left unmatched (F5.27); the opening entries of 2027 wait.
+  PERFORM t.stmt('2026-01-01', '2026-12-31', 900, 900, '[]');
+  y26 := (SELECT y.id FROM core.fiscal_year y WHERE y.label = '2026');
+  UPDATE core.period SET status = 'closed', closed_at = now(), closed_by = t.uid('kenza') WHERE fiscal_year_id = y26;
+  UPDATE core.fiscal_year SET status = 'closed', closed_at = now(), closed_by = t.uid('kenza') WHERE id = y26;
+  INSERT INTO core.fiscal_year (label, starts_on, ends_on) VALUES ('2027', '2027-01-01', '2027-12-31');
+  INSERT INTO core.period (fiscal_year_id, starts_on, ends_on)
+  SELECT (SELECT y.id FROM core.fiscal_year y WHERE y.label = '2027'), m::date, (m + interval '1 month - 1 day')::date
+    FROM generate_series('2027-01-01'::timestamp, '2027-12-01', '1 month') m;
+  UPDATE core.company SET demo_today = '2027-01-05';
+  PERFORM t.must('kenza', format('SELECT core.draft_create_system(%s)', y26), 'sync_close');
+  RETURN NEXT is(t.rec('2027-01-03') ->> 'ledger_balance', '1000.00', 'with 2027''s waiting, both years are carried');
+  RETURN NEXT is(t.rec('2027-01-03') ->> 'holds', 'true', 'and the equation holds');
+  -- At T neither opening entry was posted: 2026 carries 2025, and 2027 carries 2026.
+  RETURN NEXT is(t.rec('2027-01-03', seal_t) ->> 'ledger_balance', '1000.00', 'at a seal before both opening entries, the same');
+  RETURN NEXT is(t.rec('2027-01-03', seal_t) ->> 'holds', 'true', 'and the equation holds at that seal');
+  RETURN NEXT is(t.rec('2026-01-03', seal_t) ->> 'ledger_balance', '1000.00', 'as it does for a day of 2026');
 END $$;

@@ -1,6 +1,6 @@
 # Shared rules
 
-SQL: `roles_extensions`, `core_base`, `core_caller_checks`
+SQL: `roles_extensions`, `core_base`, `core_caller_checks`, `core_integrity_caller`
 
 ## G0 Contract
 
@@ -54,7 +54,7 @@ SQL: `roles_extensions`, `core_base`, `core_caller_checks`
 - G5.1: Every rule is enforced in PostgreSQL; UI checks are comfort only.
 - G5.2: A call to the API made by hand gets the same refusals as the UI.
 - G5.3: Every app table has `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`. GUARD: `SECURITY DEFINER` functions run as the table owner, which bypasses policies that are not forced.
-- G5.4: Every `SECURITY DEFINER` function that can be called checks its caller itself with `core.me()`. Trigger functions are exempt: they cannot be called directly. So are `core.audit` and `core.refusal`: no user role holds EXECUTE on them, only the engine and the plugin owner roles whose functions call them (C16.16), from functions that already checked the caller. So is `core.today()`, which the callers of the home figures execute (F9.8): it returns only the date `core.whoami()` already gives. So are `core.login`, `core.refresh`, `core.check_request` (no caller yet), `core.me()` (the check) and `ops.purge()` (the jobs).
+- G5.4: Every `SECURITY DEFINER` function that can be called checks its caller itself with `core.me()`. Trigger functions are exempt: they cannot be called directly. So are `core.audit` and `core.refusal`: no user role holds EXECUTE on them, only the engine and the plugin owner roles whose functions call them (C16.16), from functions that already checked the caller. So is `core.today()`, which the callers of the home figures execute (F9.8): it returns only the date `core.whoami()` already gives. So are `core.login`, `core.refresh`, `core.check_request` (no caller yet), `core.me()` (the check) and `ops.purge()` (the jobs). Without a token, `core.logout` ends only its refresh cookie's session (C1.34) and `core.verify_integrity` runs only for `sync_ops` (C12.17).
 - G5.5: A catalog test checks every table in an app schema has row security enabled and forced ([G5-1]).
 - G6.1: Every refusal has a code (`SYNC-ECR-01`) and one plain English sentence saying what to do (codes: `## Error codes` of the file that owns the prefix). A call that names an id that does not exist raises `no_data_found` (HTTP 404) with a plain message and needs no code.
 - G6.2: The UI shows the sentence as is and the code in small text.
@@ -138,5 +138,5 @@ Code · HTTP · message.
 
 - [G5-1] every table of an app schema has row security enabled and forced.
 - [G5-2] every `SECURITY DEFINER` function of an app schema has `search_path` = its schema, then `pg_temp`, and no superuser owns it.
-- [G5-3] every `SECURITY DEFINER` function that a role other than its owner can execute calls `core.me()` (itself, through `core.me_as` or through its schema's `check_reader`), except the ones G5.4 exempts.
+- [G5-3] every `SECURITY DEFINER` function that a role other than its owner can execute (`PUBLIC` and the engine included) calls `core.me()`, comments left out (itself, through `core.me_as` or through its schema's `check_reader`), except the ones G5.4 exempts; one the engine alone executes, with `core.me()` only in a comment, is found.
 - [G7-1] every append-only table of G7.4 that exists has both triggers of G7.6, and no runtime role holds UPDATE, DELETE or TRUNCATE on it.
