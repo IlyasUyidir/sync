@@ -68,7 +68,14 @@ No SQL yet, so the reviewer looks for rules that contradict each other, cannot b
 ### invoices
 Status: done
 Areas: invoices
+SQL: `inv`, `inv_fixes`
 Verify: Numbering, snapshot, credit notes, payments and matching in F4 never contradict each other, and an invoice cannot be paid twice or altered after numbering.
+
+### invoices-drafts
+Status: next
+Areas: invoices
+SQL: `inv_draft_label`, `inv_piece_ref`
+Verify: An invoice's draft gets its label and piece reference from the invoice alone, the same on every fresh build, and the functions these migrations replace keep every other behaviour of F4.
 
 ### tva
 Status: done

@@ -1,5 +1,8 @@
 -- Helpers of the demo loader, in the session's own temporary schema: they vanish when the loader disconnects.
 -- The loader connects as `authenticator` and acts only as the demo users (C14.5, C14.6).
+-- Each request is one top-level statement, so one transaction, as a PostgREST request is. A helper that needs several
+-- requests returns their statements, which the scenario runs one by one with \gexec. In a request's SQL, `{key}` is
+-- replaced, when it runs, by the quoted value an earlier request kept under that key.
 
 \set ON_ERROR_STOP on
 \set VERBOSITY terse
@@ -7,6 +10,41 @@ SET client_min_messages = warning;
 
 -- The demo users signed in: one session each (C14-4).
 CREATE TEMP TABLE who (name text PRIMARY KEY, email text NOT NULL, claims text NOT NULL);
+
+-- What earlier requests returned, by key.
+CREATE TEMP TABLE val (key text PRIMARY KEY, value text);
+
+CREATE FUNCTION pg_temp.keep(key text, value text) RETURNS text
+  LANGUAGE sql
+BEGIN ATOMIC
+  INSERT INTO val VALUES (keep.key, keep.value) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+  SELECT keep.value;
+END;
+
+-- `sql` with each `{key}` replaced by the quoted value kept under it.
+CREATE FUNCTION pg_temp.fill(sql text) RETURNS text
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  k text;
+  v val;
+BEGIN
+  FOR k IN SELECT DISTINCT m[1] FROM regexp_matches(fill.sql, '\{([A-Za-z0-9_-]+)\}', 'g') m LOOP
+    SELECT x.* INTO v FROM val x WHERE x.key = k;
+    IF v.key IS NULL THEN
+      RAISE EXCEPTION 'demo loader: nothing kept as %', k;
+    END IF;
+    fill.sql := replace(fill.sql, '{' || k || '}', quote_nullable(v.value));
+  END LOOP;
+  RETURN fill.sql;
+END
+$$;
+
+-- The statement of one request: `sql` run as `user_name`, its result kept as `key`.
+CREATE FUNCTION pg_temp.req(user_name text, sql text, key text DEFAULT NULL) RETURNS text
+  LANGUAGE sql
+  RETURN CASE WHEN key IS NULL THEN format('SELECT pg_temp.act(%L, %L)', user_name, sql)
+              ELSE format('SELECT pg_temp.keep(%L, pg_temp.act(%L, %L))', key, user_name, sql) END;
 
 CREATE FUNCTION pg_temp.need(ok text, what text) RETURNS void
   LANGUAGE plpgsql
@@ -55,6 +93,8 @@ BEGIN
   IF w.name IS NULL THEN
     RAISE EXCEPTION 'demo loader: % is not signed in', act.user_name;
   END IF;
+  -- the values kept are read as the loader, before it takes the user's role
+  act.statement := pg_temp.fill(act.statement);
   PERFORM set_config('request.headers', ('{"x-forwarded-for": "10.77.0.1", "user-agent": "sync-demo-loader"}'::jsonb || act.headers)::text, true);
   PERFORM set_config('request.jwt.claims', w.claims, true);
   PERFORM set_config('request.path', act.path, true);
@@ -75,214 +115,177 @@ BEGIN
 END
 $$;
 
--- ------------------------------------------------------------------ books helpers (each step as Salma, validated by Kenza)
+-- ------------------------------------------------------------------ books helpers (Salma makes, Kenza validates)
+-- Each returns the statements of its requests, in order, for \gexec.
 
-CREATE TEMP TABLE doc (key text PRIMARY KEY, id uuid NOT NULL);
-
-CREATE FUNCTION pg_temp.post(draft uuid) RETURNS bigint
+-- Submitted by Salma, then validated by Kenza: the draft kept as `draft` (the validated entry kept as `entry`).
+CREATE FUNCTION pg_temp.post_steps(draft text, stage text DEFAULT 'posted', entry text DEFAULT NULL) RETURNS SETOF text
   LANGUAGE plpgsql
 AS $$
 BEGIN
-  PERFORM pg_temp.act('salma', format('SELECT core.draft_submit(%L)', draft));
-  RETURN pg_temp.act('kenza', format('SELECT core.draft_approve(%L, (SELECT version FROM core.draft_entry WHERE id = %L))', draft, draft))::bigint;
-END
-$$;
-
--- An invoice made and validated: `kind` sale or purchase, one item at TVA code `code`.
-CREATE FUNCTION pg_temp.invoice(key text, kind text, party text, on_date date, ht numeric, account text,
-                                supplier_number text DEFAULT NULL, code text DEFAULT 'T20', label text DEFAULT 'Goods') RETURNS uuid
-  LANGUAGE plpgsql
-AS $$
-DECLARE
-  i uuid;
-BEGIN
-  i := pg_temp.act('salma', format('SELECT inv.invoice_create(%L)', jsonb_strip_nulls(jsonb_build_object(
-         'kind', kind, 'party_id', pg_temp.act('salma', format('SELECT id FROM core.party WHERE name = %L', party)), 'invoice_date', on_date,
-         'supplier_number', supplier_number,
-         'items', jsonb_build_array(jsonb_build_object('description', label, 'quantity', 1, 'unit_price', ht,
-                                                       'tva_code', code, 'account_no', account))))))::uuid;
-  PERFORM pg_temp.post(pg_temp.act('salma', format('SELECT draft_id FROM inv.v_invoice WHERE id = %L', i))::uuid);
-  INSERT INTO doc VALUES (invoice.key, i);
-  RETURN i;
-END
-$$;
-
--- The whole open amount of an invoice paid by bank transfer on `on_date`.
-CREATE FUNCTION pg_temp.pay(key text, on_date date) RETURNS bigint
-  LANGUAGE plpgsql
-AS $$
-DECLARE
-  i uuid := (SELECT d.id FROM doc d WHERE d.key = pay.key);
-BEGIN
-  RETURN pg_temp.post(pg_temp.act('salma', format(
-    'SELECT inv.payment_draft((SELECT party_id FROM inv.v_invoice WHERE id = %L), %L, %L, %L, NULL, NULL, %L, %L, NULL)',
-    i, jsonb_build_array(jsonb_build_object('invoice_id', i)), 'transfer', 'VIR-' || pay.key, on_date, 'BQ'))::uuid);
-END
-$$;
-
--- The bank statement of 5141 for a range: one line per movement of the books on 5141 in it, each then matched to its
--- entry line, as the accountant does from the statement.
-CREATE FUNCTION pg_temp.statement(date_from date, date_to date, opening numeric, not_yet bigint[] DEFAULT '{}',
-                                  not_booked jsonb DEFAULT '[]') RETURNS numeric
-  LANGUAGE plpgsql
-AS $$
-DECLARE
-  v_lines jsonb;
-  v_close numeric;
-  v_s     bigint;
-  r       record;
-BEGIN
-  SELECT pg_temp.act('salma', format($q$SELECT coalesce(jsonb_agg(jsonb_build_object('op_date', e.entry_date,
-             'label', upper(left(e.label, 40)), 'amount', l.debit - l.credit) ORDER BY e.entry_date, l.id), '[]')
-             FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id
-            WHERE l.account_no = '5141' AND e.entry_date BETWEEN %L AND %L AND e.journal_code <> 'OD' AND e.id <> ALL (%L::bigint[])$q$,
-            date_from, date_to, not_yet))::jsonb || not_booked
-    INTO v_lines;
-  v_close := opening + (SELECT coalesce(sum((x ->> 'amount')::numeric), 0) FROM jsonb_array_elements(v_lines) x);
-  v_s := (pg_temp.act('salma', format('SELECT bank.statement_import(%L, (SELECT min(id) FROM bank.import_profile WHERE account_no = %L), %L, sha256(%L::bytea), %L, %L, %s, %s, %L)',
-           '5141', '5141', 'releve-' || to_char(date_from, 'YYYY-MM') || '.csv', 'releve ' || date_from, date_from, date_to,
-           opening, v_close, v_lines))::json ->> 'statement_id')::bigint;
-  FOR r IN
-    SELECT (x ->> 0)::bigint AS sl, (x ->> 1)::bigint AS el
-      FROM jsonb_array_elements(pg_temp.act('salma', format($q$SELECT coalesce(jsonb_agg(jsonb_build_array(s.id, l.id) ORDER BY s.n), '[]')
-             FROM (SELECT x.id, row_number() OVER (ORDER BY x.id) n FROM bank.statement_line x WHERE x.statement_id = %s) s
-             JOIN (SELECT l.id, row_number() OVER (ORDER BY e.entry_date, l.id) n
-                     FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id
-                    WHERE l.account_no = '5141' AND e.entry_date BETWEEN %L AND %L AND e.journal_code <> 'OD'
-                      AND e.id <> ALL (%L::bigint[])) l ON l.n = s.n$q$,
-             v_s, date_from, date_to, not_yet))::jsonb) x
-  LOOP
-    PERFORM pg_temp.act('salma', format('SELECT bank.match(ARRAY[%s]::bigint[], ARRAY[%s]::bigint[], NULL)', r.sl, r.el));
-  END LOOP;
-  RETURN v_close;
-END
-$$;
-
--- A month's TVA return prepared by Salma, validated by Kenza, its filing recorded on the demo date.
-CREATE FUNCTION pg_temp.tva_return(month date) RETURNS uuid
-  LANGUAGE plpgsql
-AS $$
-DECLARE
-  r json := pg_temp.act('salma', format('SELECT tva.prepare(%L, %L)', month, (month + interval '1 month - 1 day')::date))::json;
-  d uuid;
-BEGIN
-  d := pg_temp.act('salma', format('SELECT draft_id FROM tva.return WHERE id = %L', r ->> 'return_id'))::uuid;
-  IF d IS NOT NULL THEN
-    PERFORM pg_temp.post(d);
+  IF stage IN ('submitted', 'posted') THEN
+    RETURN NEXT pg_temp.req('salma', format('SELECT core.draft_submit({%s})', draft));
   END IF;
-  PERFORM pg_temp.act('salma', format('SELECT tva.record_filing(%L, core.today(), %L)', r ->> 'return_id',
-                                      'SIMPL-' || to_char(month, 'YYYYMM')));
-  INSERT INTO doc VALUES ('tva-' || to_char(month, 'YYYY-MM'), (r ->> 'return_id')::uuid);
-  RETURN (r ->> 'return_id')::uuid;
+  IF stage = 'posted' THEN
+    RETURN NEXT pg_temp.req('kenza', format('SELECT core.draft_approve(d.id, d.version) FROM core.draft_entry d WHERE d.id = {%s}', draft), entry);
+  END IF;
+END
+$$;
+
+-- An invoice with one item at TVA code `code`, kept as `key`; its draft as `<key>-draft`.
+CREATE FUNCTION pg_temp.invoice(key text, kind text, party text, on_date date, ht numeric, account text,
+                                supplier_number text DEFAULT NULL, code text DEFAULT 'T20', label text DEFAULT 'Goods',
+                                stage text DEFAULT 'posted') RETURNS SETOF text
+  LANGUAGE plpgsql
+AS $$
+BEGIN
+  RETURN NEXT pg_temp.req('salma', format(
+    'SELECT inv.invoice_create(jsonb_strip_nulls(jsonb_build_object(''kind'', %L, ''party_id'', (SELECT id FROM core.party WHERE name = %L), ''invoice_date'', %L, ''supplier_number'', %L, ''items'', %L::jsonb)))',
+    kind, party, on_date, supplier_number,
+    jsonb_build_array(jsonb_build_object('description', label, 'quantity', 1, 'unit_price', ht, 'tva_code', code, 'account_no', account))), key);
+  RETURN NEXT pg_temp.req('salma', format('SELECT draft_id FROM inv.v_invoice WHERE id = {%s}', key), key || '-draft');
+  RETURN QUERY SELECT * FROM pg_temp.post_steps(key || '-draft', stage);
+END
+$$;
+
+-- A payment by bank of invoice `key`: its whole open amount, or `amount`; the validated entry kept as `pay-<key>`.
+CREATE FUNCTION pg_temp.pay(key text, on_date date, amount numeric DEFAULT NULL, method text DEFAULT 'transfer',
+                            reference text DEFAULT NULL) RETURNS SETOF text
+  LANGUAGE plpgsql
+AS $$
+BEGIN
+  RETURN NEXT pg_temp.req('salma', format(
+    'SELECT inv.payment_draft((SELECT party_id FROM inv.v_invoice WHERE id = {%s}), jsonb_strip_nulls(jsonb_build_array(jsonb_build_object(''invoice_id'', {%s}, ''amount'', %s::numeric))), %L, %L, %L, NULL, %L, ''BQ'', %s)',
+    key, key, coalesce(amount::text, 'NULL'), method, coalesce(reference, 'VIR-' || key),
+    CASE WHEN method = 'cheque' THEN on_date END, on_date, coalesce(amount::text, 'NULL')), 'pay-' || key || '-draft');
+  RETURN QUERY SELECT * FROM pg_temp.post_steps('pay-' || key || '-draft', 'posted', 'pay-' || key);
+END
+$$;
+
+-- An entry written by Salma: lines [[account, debit, credit, tva code, party name]]; its draft kept as `key`.
+CREATE FUNCTION pg_temp.hand(key text, journal text, on_date date, label text, piece_ref text, lines jsonb,
+                             stage text DEFAULT 'posted') RETURNS SETOF text
+  LANGUAGE plpgsql
+AS $$
+BEGIN
+  RETURN NEXT pg_temp.req('salma', format(
+    'INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES (%L, %L, %L, %L) RETURNING id',
+    journal, on_date, label, piece_ref), key);
+  RETURN NEXT pg_temp.req('salma', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code, party_id)
+    SELECT {%s}, n, l ->> 0, (l ->> 1)::numeric, (l ->> 2)::numeric, l ->> 3, (SELECT p.id FROM core.party p WHERE p.name = l ->> 4)
+      FROM jsonb_array_elements(%L) WITH ORDINALITY x(l, n)$q$, key, lines));
+  RETURN QUERY SELECT * FROM pg_temp.post_steps(key, stage, key || '-entry');
+END
+$$;
+
+-- The 5141 statement of a range, kept as `key`: the books' movements on 5141 in it, less the entries kept under the
+-- keys `not_yet`, then the lines `not_booked` the books do not have yet; opening balance `opening` (a number, or the
+-- key of an earlier statement's closing); its closing kept as `<key>-closing`.
+CREATE FUNCTION pg_temp.statement(key text, date_from date, date_to date, opening text, not_yet text[] DEFAULT '{}',
+                                  not_booked jsonb DEFAULT '[]') RETURNS SETOF text
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_ids  text := '''{}''::bigint[]';
+  v_open text := CASE WHEN opening ~ '^-?[0-9.]+$' THEN opening ELSE format('{%s}::numeric', opening) END;
+BEGIN
+  IF cardinality(not_yet) > 0 THEN
+    v_ids := 'ARRAY[' || (SELECT string_agg(format('{%s}', k), ', ') FROM unnest(not_yet) k) || ']::bigint[]';
+  END IF;
+  -- the books' lines, read by Salma as she would on screen
+  RETURN NEXT pg_temp.req('salma', format($q$SELECT coalesce(jsonb_agg(jsonb_build_object('op_date', e.entry_date,
+      'label', upper(left(e.label, 40)), 'amount', l.debit - l.credit, 'line', l.id) ORDER BY e.entry_date, l.id), '[]') || %L::jsonb
+      FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id
+     WHERE l.account_no = '5141' AND e.entry_date BETWEEN %L AND %L AND e.journal_code <> 'OD' AND e.id <> ALL (%s)$q$,
+    not_booked, date_from, date_to, v_ids), key || '-lines');
+  RETURN NEXT pg_temp.req('salma', format($q$SELECT bank.statement_import('5141', (SELECT min(id) FROM bank.import_profile WHERE account_no = '5141'),
+      %L, sha256(%L::bytea), %L, %L, %s, %s + (SELECT coalesce(sum((x ->> 'amount')::numeric), 0) FROM jsonb_array_elements({%s}::jsonb) x),
+      (SELECT jsonb_agg(x - 'line') FROM jsonb_array_elements({%s}::jsonb) x)) ->> 'statement_id'$q$,
+    'releve-' || to_char(date_from, 'YYYY-MM') || '.csv', 'releve ' || date_from, date_from, date_to, v_open, v_open,
+    key || '-lines', key || '-lines'), key);
+  RETURN NEXT pg_temp.req('salma', format($q$SELECT closing_balance FROM bank.statement WHERE id = {%s}$q$, key), key || '-closing');
+END
+$$;
+
+-- The statement `key`'s lines matched to the books' lines they came from, one request each. Its own query reads the
+-- statement's lines as Salma (one request), so it runs once the statement is imported.
+CREATE FUNCTION pg_temp.matches(key text) RETURNS SETOF text
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_sl jsonb := pg_temp.act('salma', format('SELECT jsonb_agg(id ORDER BY id) FROM bank.statement_line WHERE statement_id = {%s}', key))::jsonb;
+  v_bl jsonb := (SELECT x.value::jsonb FROM val x WHERE x.key = matches.key || '-lines');
+BEGIN
+  RETURN QUERY
+    SELECT pg_temp.req('salma', format('SELECT bank.match(ARRAY[%s]::bigint[], ARRAY[%s]::bigint[], NULL)', v_sl ->> (b.n - 1)::int, b.l ->> 'line'))
+      FROM jsonb_array_elements(v_bl) WITH ORDINALITY b(l, n)
+     WHERE b.l ? 'line'
+     ORDER BY b.n;
+END
+$$;
+
+-- A month's TVA return prepared by Salma, validated by Kenza (unless nil), its filing recorded on the demo date;
+-- kept as `tva-<yyyy-mm>`.
+CREATE FUNCTION pg_temp.tva_return(month date) RETURNS SETOF text
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  k text := 'tva-' || to_char(month, 'YYYY-MM');
+BEGIN
+  RETURN NEXT pg_temp.req('salma', format('SELECT tva.prepare(%L, %L) ->> ''return_id''', month, (month + interval '1 month - 1 day')::date), k);
+  RETURN NEXT pg_temp.req('salma', format('SELECT draft_id FROM tva.return WHERE id = {%s}', k), k || '-draft');
+  RETURN NEXT format('SELECT pg_temp.act(%L, %L) WHERE pg_temp.fill(%L) IS NOT NULL', 'salma',
+                     format('SELECT core.draft_submit({%s})', k || '-draft'), format('{%s}', k || '-draft'));
+  RETURN NEXT format('SELECT pg_temp.act(%L, %L) WHERE pg_temp.fill(%L) IS NOT NULL', 'kenza',
+                     format('SELECT core.draft_approve(d.id, d.version) FROM core.draft_entry d WHERE d.id = {%s}', k || '-draft'),
+                     format('{%s}', k || '-draft'));
+  RETURN NEXT pg_temp.req('salma', format('SELECT tva.record_filing({%s}, core.today(), %L)', k, 'SIMPL-' || to_char(month, 'YYYYMM')));
 END
 $$;
 
 -- The TVA due of a month's return paid by bank, dated on the demo date.
-CREATE FUNCTION pg_temp.tva_pay(month date) RETURNS void
+CREATE FUNCTION pg_temp.tva_pay(month date) RETURNS SETOF text
   LANGUAGE plpgsql
 AS $$
+DECLARE
+  k text := 'tva-' || to_char(month, 'YYYY-MM');
 BEGIN
-  PERFORM pg_temp.post(pg_temp.act('salma', format('SELECT tva.payment_draft(%L, %L)',
-    (SELECT d.id FROM doc d WHERE d.key = 'tva-' || to_char(month, 'YYYY-MM')), 'BQ'))::uuid);
+  RETURN NEXT pg_temp.req('salma', format('SELECT tva.payment_draft({%s}, ''BQ'')', k), k || '-pay');
+  RETURN QUERY SELECT * FROM pg_temp.post_steps(k || '-pay');
 END
 $$;
 
 -- A month closed by Kenza once Salma has ticked its checklist.
-CREATE FUNCTION pg_temp.close_month(month date) RETURNS void
+CREATE FUNCTION pg_temp.close_month(month date) RETURNS SETOF text
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  p int := pg_temp.act('salma', format('SELECT id FROM core.period WHERE starts_on = %L', month))::int;
+  p text := format('(SELECT id FROM core.period WHERE starts_on = %L)', month);
 BEGIN
-  PERFORM pg_temp.act('salma', format('SELECT close.tick_set(%L, %s, true, NULL)', 'cash_counted', p));
-  PERFORM pg_temp.act('salma', format('SELECT close.tick_set(%L, %s, true, NULL)', 'payroll_booked', p));
-  PERFORM pg_temp.act('kenza', format('SELECT core.period_close(%s)', p));
+  RETURN NEXT pg_temp.req('salma', format('SELECT close.tick_set(''cash_counted'', %s, true, NULL)', p));
+  RETURN NEXT pg_temp.req('salma', format('SELECT close.tick_set(''payroll_booked'', %s, true, NULL)', p));
+  RETURN NEXT pg_temp.req('kenza', format('SELECT core.period_close(%s)', p));
 END
 $$;
 
--- A document uploaded to the Inbox by Salma (C17.4).
-CREATE FUNCTION pg_temp.upload(key text, file_base64 text, filename text) RETURNS uuid
-  LANGUAGE plpgsql
-AS $$
-DECLARE
-  d uuid := pg_temp.act('salma', format('SELECT core.document_upload(decode(%L, ''base64''))', file_base64), '/rpc/document_upload',
-                        jsonb_build_object('sync-filename', filename))::uuid;
-BEGIN
-  INSERT INTO doc VALUES (upload.key, d);
-  RETURN d;
-END
-$$;
+-- A document uploaded to the Inbox by Salma (C17.4), kept as `key`. One request.
+CREATE FUNCTION pg_temp.upload(key text, file_base64 text, filename text) RETURNS text
+  LANGUAGE sql
+  RETURN pg_temp.keep(key, pg_temp.act('salma', format('SELECT core.document_upload(decode(%L, ''base64''))', file_base64),
+                                       '/rpc/document_upload', jsonb_build_object('sync-filename', filename)));
 
--- Failed sign-ins on one email from one address (C14.16).
-CREATE FUNCTION pg_temp.fail_sign_in(email text, ip text, times int) RETURNS void
+-- One failed sign-in on an email from an address (C14.16); returns the refusal's code. One request.
+CREATE FUNCTION pg_temp.fail_sign_in(email text, ip text, attempt int) RETURNS text
   LANGUAGE plpgsql
 AS $$
 DECLARE
   r json;
 BEGIN
-  FOR i IN 1..times LOOP
-    PERFORM set_config('request.headers', json_build_object('x-forwarded-for', ip, 'user-agent', 'curl/8.7')::text, true);
-    PERFORM set_config('request.path', '/rpc/login', true);
-    PERFORM set_config('role', 'anon', true);
-    r := core.login(fail_sign_in.email, 'Wrong-password-' || i);
-    PERFORM set_config('role', 'authenticator', true);
-  END LOOP;
-  IF r ->> 'hint' IS DISTINCT FROM 'SYNC-AUTH-02' THEN
-    RAISE EXCEPTION 'demo loader: % is not locked for %', fail_sign_in.email, fail_sign_in.ip;
-  END IF;
-END
-$$;
-
--- An invoice made by Salma and only submitted: it waits for Kenza's validation.
-CREATE FUNCTION pg_temp.invoice_submitted(key text, kind text, party text, on_date date, ht numeric, account text,
-                                          supplier_number text DEFAULT NULL, code text DEFAULT 'T20', label text DEFAULT 'Goods') RETURNS uuid
-  LANGUAGE plpgsql
-AS $$
-DECLARE
-  i uuid;
-BEGIN
-  i := pg_temp.act('salma', format('SELECT inv.invoice_create(%L)', jsonb_strip_nulls(jsonb_build_object(
-         'kind', kind, 'party_id', pg_temp.act('salma', format('SELECT id FROM core.party WHERE name = %L', party)), 'invoice_date', on_date,
-         'supplier_number', supplier_number,
-         'items', jsonb_build_array(jsonb_build_object('description', label, 'quantity', 1, 'unit_price', ht,
-                                                       'tva_code', code, 'account_no', account))))))::uuid;
-  PERFORM pg_temp.act('salma', format('SELECT core.draft_submit((SELECT draft_id FROM inv.v_invoice WHERE id = %L))', i));
-  INSERT INTO doc VALUES (invoice_submitted.key, i);
-  RETURN i;
-END
-$$;
-
--- An entry written by Salma: lines [[account, debit, credit, tva code, party name]]; `stage` saved, submitted or posted.
-CREATE FUNCTION pg_temp.hand(journal text, on_date date, label text, piece_ref text, lines jsonb, stage text DEFAULT 'posted')
-  RETURNS uuid
-  LANGUAGE plpgsql
-AS $$
-DECLARE
-  d uuid := pg_temp.act('salma', format(
-    'INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES (%L, %L, %L, %L) RETURNING id',
-    journal, on_date, label, piece_ref))::uuid;
-BEGIN
-  PERFORM pg_temp.act('salma', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code, party_id)
-    SELECT %L, n, l ->> 0, (l ->> 1)::numeric, (l ->> 2)::numeric, l ->> 3, (SELECT p.id FROM core.party p WHERE p.name = l ->> 4)
-      FROM jsonb_array_elements(%L) WITH ORDINALITY x(l, n)$q$, d, lines));
-  IF stage = 'submitted' THEN
-    PERFORM pg_temp.act('salma', format('SELECT core.draft_submit(%L)', d));
-  ELSIF stage = 'posted' THEN
-    PERFORM pg_temp.post(d);
-  END IF;
-  RETURN d;
-END
-$$;
-
--- A payment by cheque of an invoice's open amount.
-CREATE FUNCTION pg_temp.pay_cheque(key text, on_date date, cheque text) RETURNS bigint
-  LANGUAGE plpgsql
-AS $$
-DECLARE
-  i uuid := (SELECT d.id FROM doc d WHERE d.key = pay_cheque.key);
-BEGIN
-  RETURN pg_temp.post(pg_temp.act('salma', format(
-    'SELECT inv.payment_draft((SELECT party_id FROM inv.v_invoice WHERE id = %L), %L, %L, %L, %L, NULL, %L, %L, NULL)',
-    i, jsonb_build_array(jsonb_build_object('invoice_id', i)), 'cheque', cheque, on_date, on_date, 'BQ'))::uuid);
+  PERFORM set_config('request.headers', json_build_object('x-forwarded-for', ip, 'user-agent', 'curl/8.7')::text, true);
+  PERFORM set_config('request.path', '/rpc/login', true);
+  PERFORM set_config('role', 'anon', true);
+  r := core.login(fail_sign_in.email, 'Wrong-password-' || attempt);
+  PERFORM set_config('role', 'authenticator', true);
+  RETURN r ->> 'hint';
 END
 $$;

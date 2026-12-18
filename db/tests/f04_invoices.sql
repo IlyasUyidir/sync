@@ -1057,3 +1057,19 @@ BEGIN
                    WHERE d.id IN (t.draft_of(s), t.draft_of(p), t.draft_of(sc), t.draft_of(pc))),
                  'Sale Souk | Purchase Atlas | Credit note Souk | Supplier credit note Atlas', 'each its own');
 END $$;
+
+CREATE FUNCTION test."F4-58 a sale's piece reference comes from a counter"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s1 uuid := t.sale('Souk', jsonb_build_array(t.sitem(100)));
+  s2 uuid := t.sale('Souk', jsonb_build_array(t.sitem(100)));
+  p1 uuid := t.buy('Atlas', 'L-58', jsonb_build_array(t.pitem(100)));
+  a  text;
+  b  text;
+BEGIN
+  a := (SELECT piece_ref FROM core.draft_entry WHERE id = t.draft_of(s1));
+  b := (SELECT piece_ref FROM core.draft_entry WHERE id = t.draft_of(s2));
+  RETURN NEXT matches(a, '^INV-[0-9]{6}$', 'six digits');
+  RETURN NEXT is(substr(b, 5)::int, substr(a, 5)::int + 1, 'the next sale, the next number');
+  RETURN NEXT is((SELECT piece_ref FROM core.draft_entry WHERE id = t.draft_of(p1)), 'L-58', 'a purchase keeps its supplier number');
+END $$;

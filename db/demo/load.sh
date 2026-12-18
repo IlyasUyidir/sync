@@ -8,7 +8,11 @@ set -eu
 
 scenario=${1:-june}
 here=$(dirname "$0")
-[ -f "$here/$scenario.sql" ] || { echo "No scenario $scenario"; exit 1; }
+[ -f "$here/$scenario.sql" ] || { echo "No scenario $scenario (built: june)"; exit 1; }
+case "${SYNC_CHECKPOINT:-}" in
+  '' | 1) ;;
+  *) echo "Only checkpoint 0 (CHECKPOINT=1) exists until the demo steps are scripted"; exit 1 ;;
+esac
 
 export PGHOST=${PGHOST:-db} PGDATABASE=${PGDATABASE:-sync}
 secrets=${SYNC_SECRETS:-/run/secrets}

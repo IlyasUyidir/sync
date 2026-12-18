@@ -11,7 +11,7 @@ SQL: `core_demo`
 - C14.3: No raw insert into ledger, plugin or audit tables by the demo loader.
 - C14.4: Scenarios: `june` (default) and `yearend` (demo step 9).
 - C14.5: `db/demo/load.sh` connects as `authenticator`, never as an owner.
-- C14.6: Each demo user signs in once with `core.login(email, password)` from the loader's address `10.77.0.1`; each step then, in its own transaction, sets `request.jwt.claims` from that user's token, runs `SET LOCAL ROLE` to the token's role and calls `core.check_request()`, as PostgREST does.
+- C14.6: Each demo user signs in once with `core.login(email, password)` from the loader's address `10.77.0.1`; each request then (one call, as one PostgREST request), in its own transaction, sets `request.jwt.claims` from that user's token, runs `SET LOCAL ROLE` to the token's role and calls `core.check_request()`, as PostgREST does.
 - C14.7: The loader's only extra power is `core.demo_set_today(date)`, owned by `sync_owner`, called through the `migrate`-time connection, refused unless the company is in demo mode, and refused for a date before the demo date already set: matches, payments and filings are read as they are now, so the date never moves back past them. A scenario moves the date forward as its steps need (TVA settings from 01/01/2025, F6.1; each month's return paid on time) and ends on its demo date; starting it again is `make reset`.
 - C14.8: Fictional names only (no real brands): Marjane → Al Baraka Market; ONEE → Énergie du Souss; Acme, Atlas Trading, Hôtel Medina, Imprimerie Nour kept.
 - C14.9: `june`: company "Sync Demo SARL", demo mode, `demo_today = 2025-06-29`, full profile with fictional ICE, IF, RC.
@@ -31,4 +31,4 @@ SQL: `core_demo`
 - [C14-1] reset from an empty machine ends with all tests green.
 - [C14-2] in the demo data, no entry has maker = checker and every entry has a seal.
 - [C14-3] every audit row caused by the loader has a session id, except its failed sign-ins (C14.16) and the rows the system user writes over the `migrate` connection (seeds, demo start and date, the demo sysadmin).
-- [C14-4] `make demo` on a fresh database in `live` mode ends in demo mode with the four users signed in once each, none with `must_change_password`; `sync_june_5` holds May's validated return and nothing of demo step 6.
+- [C14-4] `make demo` on a fresh database in `live` mode ends in demo mode with exactly the four users of C14.10, each with its role, signed in once each, none with `must_change_password`, and entries loaded; on a database that has a sysadmin it changes nothing; `sync_june_5` holds May's validated return and nothing of demo step 6.

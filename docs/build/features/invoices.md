@@ -2,7 +2,7 @@
 
 Touches: `core/ledger.md`, `core/rules-engine.md`, `features/tva.md`
 
-SQL: `inv`, `inv_fixes`, `inv_draft_label`
+SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`
 
 ## F4 Invoices, payments, matching
 
@@ -75,6 +75,7 @@ SQL: `inv`, `inv_fixes`, `inv_draft_label`
 - F4.67: In modes `approve` and `reverse` a check raises its blocker's own code; in mode `submit` each blocker is listed (`SYNC-ECR-15`), its message ending with its code.
 - F4.68: `inv.advance_draft(party_id, amount, tva_code, method, reference, instrument_date, offset_doc_id, date, journal)` and `inv.advance_apply(invoice_id, advance_line_id, amount, date)`: caller `accountant`.
 - F4.69: An invoice's draft, and so its entry, is labelled by the invoice's kind and party: `Sale <party>`, `Credit note <party>`, `Purchase <party>`, `Supplier credit note <party>`.
+- F4.70: An invoice's draft has piece ref its supplier number (purchases), else `INV-` and six digits from a counter of the invoices made, so the same steps on a fresh database give the same references; the sale number (F4.19) comes at validation.
 
 ## Error codes
 
@@ -162,3 +163,4 @@ Code · HTTP · message.
 - [F4-55] one cash draft paying Hassan 100,00 and Atlas 6 000,00 → the warning names Atlas, not Hassan.
 - [F4-56] a payment draft in `OD` → `SYNC-INV-14`.
 - [F4-57] a sale, a purchase and a credit note of each → their drafts are labelled `Sale Souk`, `Purchase Atlas`, `Credit note Souk`, `Supplier credit note Atlas`.
+- [F4-58] two sales in a row → piece refs `INV-` and six digits, the second one more than the first; a purchase → its supplier number.
