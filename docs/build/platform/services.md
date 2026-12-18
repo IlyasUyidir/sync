@@ -14,6 +14,7 @@
 - P1.10: Body limit 256 KB on `/api`; 6 MB on `/api/rpc/document_upload` only; over → 413.
 - P1.11: Rate limits per IP: 10 logins per minute, 30 refreshes per minute, 600 API calls per minute; over → 429.
 - P1.12: Caddy is built with its rate-limit module (`caddy/Dockerfile`).
+- P1.13: The rate limits of P1.11 count an IPv6 client by its /64 network, which one subscriber holds whole.
 
 ## P2 Services, configuration, secrets
 
@@ -28,8 +29,10 @@
 - P2.9: Statement timeouts: user roles 15 s; `sync_ops` and `sync_backup` 60 s; `pg_dump` sets its own session timeout to 0.
 - P2.10: Postgres: `password_encryption = scram-sha-256`, `logging_collector = on`, `log_destination = jsonlog`, `log_directory` on the shared `logs` volume, `log_min_error_statement = panic`, `log_parameter_max_length_on_error = 0`, `log_connections = on`, `shared_buffers = 512MB`.
 - P2.11: Run order: `migrate` applies every migration on a fresh volume, then `api` and `web` start; `make demo SCENARIO=june` loads data; `jobs` starts its schedule.
-- P2.12: Makefile targets: `reset`, `demo`, `test`, `e2e`, `backup`, `restore`, `restore-test`, `admin`, `psql`, `logs`.
+- P2.12: Makefile targets: `reset`, `demo`, `test`, `e2e`, `backup`, `restore`, `restore-test`, `admin`, `rotate-jwt`, `psql`, `logs`.
 - P2.13: Repository layout: `compose.yaml`; `.env.example`; `Makefile`; `caddy/` (`Dockerfile`, `Caddyfile`); `jobs/` (`Dockerfile` with postgres client, dbmate, cron; `crontab`, `backup.sh`, `restore_test.sh`, `integrity.sh`, `ingest_logs.sh`, `purge.sh`); `db/migrations/`; `db/schema.sql`; `db/demo/` (`load.sh`, `june.sql`, `yearend.sql`, `documents/`); `db/tests/` (`run.sh`, `setup.sql`, test files); `web/src/core/`; `web/src/plugins/<name>/`; `e2e/`; `scripts/docs.py`; `scripts/trace.sh`; `.github/workflows/ci.yml`.
+- P2.14: PostgREST pool: `db-pool = 10`, `db-pool-acquisition-timeout = 10` (seconds; then 504). With the jobs, `migrate`, backups and the test runner, connections stay far below Postgres' `max_connections` (100).
+- P2.15: `db` gets `shm_size: 256m`: parallel queries use `/dev/shm`, which Docker limits to 64 MB by default.
 
 ## Tests
 
@@ -39,6 +42,8 @@
 - [P1-4] a body over the limit → 413.
 - [P1-5] the CSP contains neither `'unsafe-inline'` nor `'unsafe-eval'`.
 - [P1-6] the 601st API call in one minute from one IP → 429.
+- [P1-7] a client's own `X-Forwarded-For` reaches PostgREST replaced by the client's address (P1.6); 601 calls from two addresses of one IPv6 /64 → 429 (P1.13).
 - [P2-1] the resolved Compose configuration contains no secret value.
 - [P2-2] every app role has a statement timeout.
 - [P2-3] every image reference is pinned by digest.
+- [P2-4] the resolved Compose configuration gives `db` 256 MB of shared memory and sets the PostgREST pool of P2.14.

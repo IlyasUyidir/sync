@@ -36,7 +36,8 @@ test-core: docker secrets
 admin: docker secrets
 	@[ -n "$(EMAIL)" ] && [ -n "$(NAME)" ] || { echo "Usage: make admin EMAIL=you@company.ma NAME='Your Name'"; exit 1; }
 	@docker compose up --detach --wait db
-	@printf 'Temporary password (12 to 72 characters): '; stty -echo; IFS= read -r pw; stty echo; echo; \
+	@printf 'Temporary password (12 to 72 characters): '; stty -echo; IFS= read -r pw; printf '\nAgain: '; IFS= read -r pw2; stty echo; echo; \
+	  [ "$$pw" = "$$pw2" ] || { echo "The two passwords differ; nothing was changed"; exit 1; }; \
 	  SYNC_ADMIN_EMAIL='$(EMAIL)' SYNC_ADMIN_NAME='$(NAME)' SYNC_ADMIN_PASSWORD="$$pw" \
 	  docker compose run --rm -T --entrypoint sh -e SYNC_ADMIN_EMAIL -e SYNC_ADMIN_NAME -e SYNC_ADMIN_PASSWORD migrate /db/admin.sh
 

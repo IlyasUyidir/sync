@@ -9,6 +9,7 @@ PGPASSWORD=$(cat /run/secrets/postgres_password)
 export PGPASSWORD
 
 psql -X -q -At -v ON_ERROR_STOP=1 <<'SQL'
+\set VERBOSITY terse
 \set email `printf '%s' "$SYNC_ADMIN_EMAIL"`
 \set name `printf '%s' "$SYNC_ADMIN_NAME"`
 \set pw `printf '%s' "$SYNC_ADMIN_PASSWORD"`

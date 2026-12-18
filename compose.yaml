@@ -32,6 +32,8 @@ services:
       - logs:/var/log/sync
     networks: [internal]
     mem_limit: 1024m
+    # P2.15
+    shm_size: 256m
     healthcheck:
       # Over TCP: the temporary server of the first start listens only on its socket.
       test: [CMD, pg_isready, -q, -h, 127.0.0.1, -U, postgres, -d, sync]

@@ -201,7 +201,7 @@ BEGIN
   END LOOP;
   RETURN NEXT is((SELECT count(*) FROM core.login_guard WHERE email_lower = 'salma@sync.test' AND locked_until IS NOT NULL), 0::bigint, '19 from 19 addresses: no lock');
   PERFORM t.run('anon', t.login('salma', 'wrong password', '10.1.0.20'));
-  RETURN NEXT is((t.run('anon', t.login('salma', 'right password', '10.0.0.1'))).code, 'SYNC-AUTH-02', '20: locked everywhere');
+  RETURN NEXT is((t.run('anon', t.login('salma', 'right password', '10.0.0.2'))).code, 'SYNC-AUTH-02', '20: locked everywhere else');
 END $$;
 
 CREATE FUNCTION test."C1-14 a new sign-in replaces the browser's session"() RETURNS SETOF text
@@ -289,4 +289,35 @@ BEGIN
   RETURN NEXT is((t.run('sync_owner', $q$INSERT INTO core.jwt_key VALUES (1, sha256('x')) ON CONFLICT DO NOTHING$q$)).code, NULL, 'a second insert passes');
   RETURN NEXT is((SELECT secret FROM core.jwt_key), key, 'and changes nothing');
   RETURN NEXT is((t.run('sync_owner', 'SELECT count(*) FROM core.jwt_key')).value, '0', 'the owner reads no row');
+END $$;
+
+CREATE FUNCTION test."C1-23 an IPv6 /64 is one address; a known address stays open"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.password('youssef', 'right password');
+  FOR i IN 1..5 LOOP
+    PERFORM t.run('anon', t.login('youssef', 'wrong password', '2001:db8:1:1::' || i));
+  END LOOP;
+  RETURN NEXT is((t.run('anon', t.login('youssef', 'right password', '2001:db8:1:1:ffff::9'))).code, 'SYNC-AUTH-02', 'five addresses of one /64: locked');
+  RETURN NEXT is((t.run('anon', t.login('youssef', 'right password', '2001:db8:1:2::1'))).code, NULL, 'not the next /64');
+  -- Salma signed in from 10.0.0.1; 20 failures elsewhere lock her email, not that address
+  PERFORM t.password('salma', 'right password');
+  RETURN NEXT is((t.run('anon', t.login('salma', 'right password', '10.0.0.1'))).code, NULL, 'she signs in from her office');
+  FOR i IN 1..20 LOOP
+    PERFORM t.run('anon', t.login('salma', 'wrong password', '10.3.0.' || i));
+  END LOOP;
+  RETURN NEXT is((t.run('anon', t.login('salma', 'right password', '10.4.0.1'))).code, 'SYNC-AUTH-02', 'a new address is locked out');
+  RETURN NEXT is((t.run('anon', t.login('salma', 'right password', '10.0.0.1'))).code, NULL, 'her office is not');
+  FOR i IN 1..5 LOOP
+    PERFORM t.run('anon', t.login('salma', 'wrong password', '10.0.0.1'));
+  END LOOP;
+  RETURN NEXT is((t.run('anon', t.login('salma', 'right password', '10.0.0.1'))).code, 'SYNC-AUTH-02', 'five failures there still lock it');
+  -- a sign-in older than 30 days makes no address known
+  PERFORM t.password('kenza', 'right password');
+  PERFORM t.run('anon', t.login('kenza', 'right password', '10.5.0.1'));
+  UPDATE core.session SET created_at = now() - interval '31 days' WHERE user_id = t.uid('kenza');
+  FOR i IN 1..20 LOOP
+    PERFORM t.run('anon', t.login('kenza', 'wrong password', '10.6.0.' || i));
+  END LOOP;
+  RETURN NEXT is((t.run('anon', t.login('kenza', 'right password', '10.5.0.1'))).code, 'SYNC-AUTH-02', 'known for 30 days only');
 END $$;

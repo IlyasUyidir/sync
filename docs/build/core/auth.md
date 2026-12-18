@@ -2,7 +2,7 @@
 
 Touches: `features/close.md`
 
-SQL: `core_auth`, `core_users`, `core_sysadmin_bootstrap`
+SQL: `core_auth`, `core_users`, `core_sysadmin_bootstrap`, `core_login_guard`
 
 ## C1 Sign-in and sessions
 
@@ -12,7 +12,7 @@ SQL: `core_auth`, `core_users`, `core_sysadmin_bootstrap`
 - C1.4: Unknown email and wrong password return the same code and message: `SYNC-AUTH-01`.
 - C1.5: Failure counters live in `core.login_guard`: one row per (lower(email), IP) and one per email with IP `0.0.0.0`; each failure counts in both.
 - C1.6: Lock when the (email, IP) row reaches 5 failures within 15 minutes, or the email row reaches 20 failures within 15 minutes.
-- C1.7: A lock locks the email for 15 minutes from the last counted failure; refusal `SYNC-AUTH-02`, whose message gives the end time. A lock set by the (email, IP) row holds for that IP; one set by the email row holds for every IP.
+- C1.7: A lock locks the email for 15 minutes from the last counted failure; refusal `SYNC-AUTH-02`, whose message gives the end time. A lock set by the (email, IP) row holds for that IP; one set by the email row holds for every IP but the user's known addresses (C1.51).
 - C1.8: Attempts during a lock are refused and change no counter.
 - C1.9: Locks are decided from `core.login_guard` only, never by counting `core.audit_log` rows.
 - C1.10: Only `core.login` writes `core.login_guard`.
@@ -55,6 +55,9 @@ SQL: `core_auth`, `core_users`, `core_sysadmin_bootstrap`
 - C1.47: `core.logout()`: caller `anon` (cookie) or any signed-in user; returns nothing.
 - C1.48: `core.change_password(old, new)`: caller any signed-in user; returns nothing.
 - C1.49: `core.whoami()`: caller any signed-in user; returns user, role, today, demo flag.
+- C1.50: The IP of an (email, IP) row is the address's key: an IPv6 address counts by its /64 network, which one subscriber holds whole; an IPv4 address by itself; `::` when unknown. Audit rows keep the full address.
+- C1.51: An address is known for a user when the user signed in from it (same key, C1.50) in the last 30 days, by `core.session.created_at`. The email-wide lock does not refuse a known address; its own (email, IP) limit still holds. So a stranger who knows an email cannot shut its owner out of the places they work from.
+- C1.52: `make rotate-jwt` changes the JWT secret: a new secret file, `core.jwt_key` updated in one transaction over the superuser connection of `migrate`, then `api` restarted. Access tokens signed with the old key are refused (401) and the UI refreshes; sessions survive, since a refresh token is not a JWT. Used after a leak of the key or of a backup role password (C1.19).
 
 ## C2 Users and roles
 
@@ -131,3 +134,5 @@ Code · HTTP · message.
 - [C1-20] the old refresh token replayed within 10 seconds on an idle session → refused, no `refresh_reuse` row.
 - [C1-21] the Sysadmin revokes an idle session → revoked with reason `admin`, one `security` row.
 - [C1-22] `sync_owner` inserts the key row once; a second insert does nothing; `sync_owner` reads no row of `core.jwt_key`.
+- [C1-23] five failures from five addresses of one IPv6 /64 → locked for any address of it, not for the next /64; after 20 failures elsewhere, the email is locked for a new address and not for the one the user signed in from; five failures there still lock it; an address last used 31 days ago is not known.
+- [C1-24] after `make rotate-jwt`, a token signed with the old key → 401; the same browser refreshes and goes on; signing in again works.

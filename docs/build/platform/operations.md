@@ -14,7 +14,9 @@ SQL: `ops`
 - P5.6: Weekly restore test: restore the latest dump into a scratch database, run `core.verify_integrity()` there, compare chain heads, counts and digest with the manifest; the result is one `ops.job_run` row.
 - P5.7: `make backup`; `make restore FILE=…` refuses a non-empty database without `FORCE=1`.
 - P5.8: Backups on their own volume, files mode 0600.
-- P5.9: Off-site copies and encryption are not built.
+- P5.9: Off-site copies are not built; the encrypted dumps (P5.10) and their manifests (P5.11) are safe to copy off the machine by hand.
+- P5.10: Each dump is written to a scratch file, encrypted with `age` to the public key `secrets/backup_age.pub` as `<name>.dump.age`, then the scratch file is deleted; the private key is kept off the machine (printed, or on a USB key), never under `secrets/`. On restore-test days the job runs P5.6 on the scratch file before deleting it. `make restore` asks for the private key file.
+- P5.11: The manifest (P5.1) stays in plain text next to its dump. Copied off the machine, its chain heads let anyone check that the chains were not rewritten from an earlier head, even by the database superuser (C12.16).
 
 ## P6 Jobs and technical logs
 
@@ -37,6 +39,8 @@ SQL: `ops`
 - [P5-3] retention pruning never removes a year-end backup.
 - [P5-4] the backup succeeds with row security forced on every table, and the dump holds no JWT secret.
 - [P5-5] restoring an older dump gives back exactly the chain heads of its manifest.
+- [P5-6] a backup file is not readable by `pg_restore` without the private key; with it, `make restore` gives the trial balance and chain heads of its manifest; no unencrypted dump stays on the volume.
+- [P5-7] each manifest's heads equal the seal and audit heads at the time of its dump.
 - [P6-1] a request to `/api/…?email=eq.x` appears in the technical log without its query string.
 - [P6-2] a permission-denied call appears with the caller's user id.
 - [P6-3] every job run writes one row with its status.
