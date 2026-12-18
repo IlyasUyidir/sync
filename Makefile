@@ -1,10 +1,11 @@
-.PHONY: help reset test test-core admin psql logs secrets docker
+.PHONY: help reset demo test test-core admin psql logs secrets docker
 .DEFAULT_GOAL := help
 
 SECRETS := postgres_password authenticator_password sync_ops_password sync_backup_password jwt_secret
 
 help:
-	@echo "make reset   delete the local database and build it again (all its data is lost)"
+	@echo "make reset   delete the local database and build it again with the june demo data (all its data is lost)"
+	@echo "make demo    load a demo scenario into a fresh database (SCENARIO=june; CHECKPOINT=1 keeps it as sync_june_0)"
 	@echo "make test    run the database tests, on copies of the database (one file: make test FILE=c08)"
 	@echo "make test-core  run the core tests on a database of the core migrations only (C16-3)"
 	@echo "make admin EMAIL=… NAME='…'  add the first sysadmin of a new installation (asks for a temporary password)"
@@ -16,7 +17,13 @@ reset: docker secrets
 	docker compose down --volumes --remove-orphans
 	docker compose up --detach --build --wait db
 	docker compose run --rm migrate
+	@$(MAKE) --no-print-directory demo
 	@$(MAKE) --no-print-directory test
+
+# C14.19: on a database that is still in live mode (a fresh `make reset` without it)
+demo: docker secrets
+	@docker compose up --detach --wait db
+	@docker compose run --rm -T --entrypoint sh -e SYNC_CHECKPOINT=$(CHECKPOINT) migrate /db/demo/load.sh $(or $(SCENARIO),june)
 
 test: docker secrets
 	@sh scripts/trace.sh

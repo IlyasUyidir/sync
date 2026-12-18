@@ -24,8 +24,8 @@ STATUSES = ("next", "optional", "done")
 MAX_PART_TOKENS = 46000
 
 # Change these numbers only when a rule, test or error code is added on purpose.
-RULE_COUNT = 902
-TEST_COUNT = 546
+RULE_COUNT = 903
+TEST_COUNT = 547
 CODE_COUNT = 134
 
 GUARDED = {"G5.3", "C1.12", "C1.19", "C2.17", "C8.4", "C8.23", "C10.2",

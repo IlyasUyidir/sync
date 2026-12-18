@@ -1040,3 +1040,20 @@ BEGIN
   RETURN NEXT is(r.code, 'SYNC-INV-14', 'refused');
   RETURN NEXT is(r.message, 'Method transfer doesn''t fit journal OD', 'naming the method and the journal');
 END $$;
+
+CREATE FUNCTION test."F4-57 an invoice's draft is labelled by its kind and party"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s uuid := t.sale('Souk', jsonb_build_array(t.sitem(100)));
+  p uuid := t.buy('Atlas', 'L-57', jsonb_build_array(t.pitem(100)));
+  sc uuid;
+  pc uuid;
+BEGIN
+  PERFORM t.post(s);
+  PERFORM t.post(p);
+  sc := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', s, '{"items": [{"line_no": 1, "unit_price": 10}]}'))::uuid;
+  pc := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', p, '{"supplier_number": "AV-57", "items": [{"line_no": 1, "unit_price": 10}]}'))::uuid;
+  RETURN NEXT is((SELECT string_agg(d.label, ' | ' ORDER BY d.created_at) FROM core.draft_entry d
+                   WHERE d.id IN (t.draft_of(s), t.draft_of(p), t.draft_of(sc), t.draft_of(pc))),
+                 'Sale Souk | Purchase Atlas | Credit note Souk | Supplier credit note Atlas', 'each its own');
+END $$;

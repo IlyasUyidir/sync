@@ -2,7 +2,7 @@
 
 Touches: `core/ledger.md`, `core/rules-engine.md`, `features/tva.md`
 
-SQL: `inv`, `inv_fixes`
+SQL: `inv`, `inv_fixes`, `inv_draft_label`
 
 ## F4 Invoices, payments, matching
 
@@ -74,6 +74,7 @@ SQL: `inv`, `inv_fixes`
 - F4.66: Reaction `m_10_inv`: a posted credit note is matched to the credited invoice's party line (source `credit`) up to what remains on it; the rest stays unapplied on the party.
 - F4.67: In modes `approve` and `reverse` a check raises its blocker's own code; in mode `submit` each blocker is listed (`SYNC-ECR-15`), its message ending with its code.
 - F4.68: `inv.advance_draft(party_id, amount, tva_code, method, reference, instrument_date, offset_doc_id, date, journal)` and `inv.advance_apply(invoice_id, advance_line_id, amount, date)`: caller `accountant`.
+- F4.69: An invoice's draft, and so its entry, is labelled by the invoice's kind and party: `Sale <party>`, `Credit note <party>`, `Purchase <party>`, `Supplier credit note <party>`.
 
 ## Error codes
 
@@ -160,3 +161,4 @@ Code · HTTP · message.
 - [F4-54] a `CUST_ADVANCE` draft made from the template alone, its code taken off by hand → refused at submit (`SYNC-INV-22`).
 - [F4-55] one cash draft paying Hassan 100,00 and Atlas 6 000,00 → the warning names Atlas, not Hassan.
 - [F4-56] a payment draft in `OD` → `SYNC-INV-14`.
+- [F4-57] a sale, a purchase and a credit note of each → their drafts are labelled `Sale Souk`, `Purchase Atlas`, `Credit note Souk`, `Supplier credit note Atlas`.

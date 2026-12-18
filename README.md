@@ -17,4 +17,5 @@ Needs Docker Desktop running.
 - `make test`: runs the database tests on copies of the database; your data is not touched. One file: `make test FILE=c08`.
 - `sh scripts/trace.sh --missing`: lists the test ids that have no test yet.
 - `make admin EMAIL=you@company.ma NAME='Your Name'`: on a new installation, adds the first sysadmin; it asks for a temporary password, to change at the first sign-in.
+- `make demo`: loads the `june` demo data (`make reset` does it too). Demo users: `salma@sync-demo.ma` (accountant, `Salma-demo-2025`), `kenza@sync-demo.ma` (finance manager, `Kenza-demo-2025`), `omar@sync-demo.ma` (auditor, `Omar-demo-2025`), `ilyas@sync-demo.ma` (sysadmin, `Ilyas-demo-2025`). With demo data loaded, `make admin` is refused: the demo already has its sysadmin.
 - `make psql`: opens the database. `make logs`: follows its log.
