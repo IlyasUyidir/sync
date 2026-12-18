@@ -34,36 +34,6 @@ SQL: `rep`, `rep_fixes`, `rep_layout_rules`
 - F7.26: Report amounts are numeric with 2 decimals; totals are not bounded by the line amount limit (G1.1).
 - F7.27: The bilan's liabilities show "Capital appelé" (capital less the uncalled part) and "dont versé" (called capital less the called unpaid part on 3462), outside the equity total; its conversion differences show their details: assets 271 "Diminution des créances immobilisées", 272 "Augmentation des dettes de financement"; liabilities 171 "Augmentation des créances immobilisées", 172 "Diminution des dettes de financement". Provisions on financial fixed assets reduce their own line: 2941 loans, 2948 other receivables, 2951 participations, 2958 other securities.
 
-## Tables
-
-Columns of the schema, until its migration exists (G0.2).
-
-```sql
-rep.layout
-  code        text not null check (code in ('cpc','bilan'))
-  version     int  not null
-  valid_from  date not null
-  pk (code, version)
-
-rep.layout_line
-  layout_code, layout_version, line_code text
-  side         text not null check (side in ('actif','passif','charge','produit','result'))
-  label        text not null                       -- official French
-  sort_order   int not null
-  kind         text not null check (kind in ('rubric','total'))
-  formula      text null                           -- totals: '+A +B -C' over line codes
-  pk (layout_code, layout_version, line_code)
-
-rep.layout_map
-  layout_code, layout_version
-  account_prefix  text not null
-  debit_line      text not null                    -- where a debit balance goes
-  credit_line     text not null                    -- where a credit balance goes
-  column_kind     text not null default 'net' check (column_kind in ('gross','amort','net'))
-  line_kind       text not null generated always as ('rubric') stored   -- both lines → (line_code, kind) of layout_line
-  pk (layout_code, layout_version, account_prefix)
-```
-
 ## Error codes
 
 Code · HTTP · message.

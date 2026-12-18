@@ -264,11 +264,11 @@ DECLARE
   add text := 'INSERT INTO core.account (number, label) VALUES (%L, ''x'')';
   r   record;
 BEGIN
-  r := t.race('salma', format(add, '34211'), 'youssef', format(add, '342111'));
+  r := t.race('salma', format(add, '61261'), 'youssef', format(add, '612611'));
   RETURN NEXT ok(r.blocked, 'the second waits for the first');
-  RETURN NEXT is((SELECT parent FROM core.account WHERE number = '342111'), '34211', 'its parent is the first');
-  RETURN NEXT is(core.is_postable('34211'), false, 'which is not postable any more');
-  r := t.race('salma', format(add, '34212'), 'youssef', format(add, '34212'));
+  RETURN NEXT is((SELECT parent FROM core.account WHERE number = '612611'), '61261', 'its parent is the first');
+  RETURN NEXT is(core.is_postable('61261'), false, 'which is not postable any more');
+  r := t.race('salma', format(add, '61262'), 'youssef', format(add, '61262'));
   RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-REF-02)', 'the same number twice');
 END $$;
 
@@ -379,5 +379,23 @@ BEGIN
   r := t.race('youssef', $q$UPDATE core.account SET active = false WHERE number = '61254'$q$,
               'kenza', t.publish('TPB', jsonb_build_array(t.line('D', '61254', 'amount'), t.line('C', '5141', 'amount')), 'OD'));
   RETURN NEXT ok(r.blocked, 'the publish waits for the deactivation');
+  RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-ECR-03)', 'then is refused');
+END $$;
+
+CREATE FUNCTION test."C3-13 a publish and a sub-account of its account take turns"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  add text := 'INSERT INTO core.account (number, label) VALUES (%L, ''x'')';
+  r   record;
+BEGIN
+  r := t.race('kenza', t.publish('TPC', jsonb_build_array(t.line('D', '6133', 'amount'), t.line('C', '5141', 'amount')), 'OD'),
+              'youssef', format(add, '61331'));
+  RETURN NEXT ok(r.blocked, 'the sub-account waits for the publish');
+  RETURN NEXT is(((r.first).code, (r.second).code, (r.second).message)::text,
+                 '(,SYNC-REF-11,"Account 6133 is in use by template TPC")', 'then is refused');
+  RETURN NEXT is(core.is_postable('6133'), true, 'the template keeps its account');
+  r := t.race('youssef', format(add, '61341'),
+              'kenza', t.publish('TPD', jsonb_build_array(t.line('D', '6134', 'amount'), t.line('C', '5141', 'amount')), 'OD'));
+  RETURN NEXT ok(r.blocked, 'the publish waits for the sub-account');
   RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-ECR-03)', 'then is refused');
 END $$;

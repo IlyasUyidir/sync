@@ -2,7 +2,7 @@
 
 Touches: `core/referentials.md`, `core/audit.md`, `core/ledger.md`, `core/read-models.md`, `features/invoices.md`, `features/reports.md`
 
-SQL: `bank`, `bank_close_exempt`, `bank_fixes`, `bank_review`, `bank_openings`
+SQL: `bank`, `bank_close_exempt`, `bank_fixes`, `bank_review`, `bank_openings`, `bank_register_lock`
 
 ## F5 Bank
 
@@ -45,7 +45,7 @@ SQL: `bank`, `bank_close_exempt`, `bank_fixes`, `bank_review`, `bank_openings`
 - F5.37: Deactivating a bank account is refused while one of its non-voided statements has a line in no active group (`SYNC-BNK-16`).
 - F5.38: Start difference = the account's ledger balance before S0's `date_from` − S0's opening; fixed, 0 when the books and the bank agreed at the start. Ledger lines dated before S0's `date_from` are outside the reconciliation and cannot join a group.
 - F5.39: In the reconciliation, a line dated ≤ as_of is unmatched unless every line of its active group is dated ≤ as_of, no entry line of it is dated before S0's `date_from` (S0 replaced after the group was made), and, with `upto_seal`, every entry line of the group is sealed ≤ it. GUARD: this makes groups straddling as_of add up (a June cheque cashed in July): lines of groups wholly ≤ as_of cancel out, every other line counts on its own side.
-- F5.40: A ledger line belongs to the registered bank account whose number is the longest prefix of its account (a bank journal posts to sub-accounts of its account, C5.11); matching, suggestions, the reaction, the close check and the reconciliation take that account's lines. Registering a bank account under another is refused while its account or a sub-account of it has entry lines, which belong to the one above (`SYNC-BNK-19`).
+- F5.40: A ledger line belongs to the registered bank account whose number is the longest prefix of its account (a bank journal posts to sub-accounts of its account, C5.11); matching, suggestions, the reaction, the close check and the reconciliation take that account's lines. Registering a bank account under another is refused while its account or a sub-account of it has entry lines, which belong to the one above (`SYNC-BNK-19`). Every validation takes the locks `bank:<account_no>` of the bank accounts its lines belong to, in account order, before its reactions; a registration takes the lock of the bank account above it, then its own, and reads the lines after them: a validation under way is waited for and its lines refuse the registration, and a validation that waits on a registration puts its lines on the new account, once.
 
 ## Error codes
 
@@ -112,3 +112,4 @@ Code · HTTP · message.
 - [F5-37] two finance managers edit one profile, or one rule, at the same moment → both edits kept; the second audit row's `before` is the first edit.
 - [F5-38] the close check of June while a June statement is being voided → waits, then reports June uncovered.
 - [F5-39] 2025 closed and its opening entries waiting → the reconciliation of 03/01/2026 counts the 900,00 they will carry and holds; once they are posted, the same; with a 100,00 receipt of 2026 posted before them (seal T) and 2027's waiting, the reconciliation of 03/01/2027 counts 1 000,00 and holds, live and at T.
+- [F5-40] a draft of 50,00 on 514151 in `BQE` (51415 registered) validated while 514151 is registered: validation first → the registration waits and gets `SYNC-BNK-19`, the 50,00 stays with 51415; registration first (514161 under 51416) → the validation waits, both go through, and its 50,00 belongs to 514161 once.

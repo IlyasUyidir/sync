@@ -2,7 +2,7 @@
 
 Touches: `core/rules-engine.md`, `core/ledger.md`, `platform/migrations.md`, `features/tva.md`, `features/close.md`, `features/bank.md`
 
-SQL: `core_referentials`, `core_one_opening_journal`
+SQL: `core_referentials`, `core_one_opening_journal`, `core_template_accounts`
 
 ## C3 Chart of accounts
 
@@ -18,6 +18,7 @@ SQL: `core_referentials`, `core_one_opening_journal`
 - C3.10: Every line on a collective account names a party (`SYNC-ECR-04`).
 - C3.11: Reports roll accounts up by number prefix.
 - C3.12: Deactivation is refused while the account has a non-zero balance in the open fiscal year, or is used by an active template line, or a journal default, which covers bank accounts (F5.1) (`SYNC-REF-04`). The balance is read after any posting in flight has committed.
+- C3.13: A sub-account is refused under an account that a line of an active template uses as its fixed account (`SYNC-REF-11`, naming those templates), so the template keeps a postable account; the Finance manager retires them, adds the sub-account, then publishes them on it. A template publish and such a sub-account at the same moment are placed one after the other: publish first → the sub-account is refused; sub-account first → the publish gets `SYNC-ECR-03`.
 
 ## C4 Parties
 
@@ -72,6 +73,7 @@ Code · HTTP · message.
 - SYNC-REF-08 · 409 · Demo date only in demo mode
 - SYNC-REF-09 · 422 · ICE key is wrong
 - SYNC-REF-10 · 422 · Add the parent account of x first
+- SYNC-REF-11 · 409 · Account x is in use by template y
 
 ## Tests
 
@@ -80,12 +82,14 @@ Code · HTTP · message.
 - [C3-3] posting to a non-postable or inactive account → refused.
 - [C3-4] a line on 3421 without a party → refused at submit.
 - [C3-5] deactivating an account with a balance, or used by an active template → refused.
-- [C3-6] a sub-account of 4411 needs a party.
+- [C3-6] a sub-account of 4481, once its template `PUR_ASSET` is retired, needs a party.
 - [C3-7] adding 61251 under 6125, which has lines → allowed; old lines stay on 6125; the prefix-6125 total is unchanged; a new line on 6125 → refused.
 - [C3-8] a deactivated account still appears in reports for ranges where it has lines.
-- [C3-9] two accountants add 34211 and then 342111 at the same moment → 342111 has parent 34211, and 34211 is not postable; the same number added twice at once → the second gets `SYNC-REF-02`.
+- [C3-9] two accountants add 61261 and then 612611 at the same moment → 612611 has parent 61261, and 61261 is not postable; the same number added twice at once → the second gets `SYNC-REF-02`.
 - [C3-10] a posting is validated while its account is being deactivated → the deactivation is refused with `SYNC-REF-04` (or, if it came first, the posting is refused with `SYNC-ECR-03`); the account never ends inactive with a balance.
 - [C3-11] a template publish and the deactivation of its fixed account at the same moment: publish first → the deactivation waits and gets `SYNC-REF-04`; deactivation first → the publish waits and gets `SYNC-ECR-03`.
+- [C3-12] after a purchase, 44111 → `SYNC-REF-11` naming `PUR_CREDIT, PUR_EXP, SUPP_PAY, SUPP_PAY_CASH`, and 34211 refused too; 4411 stays postable, a new purchase validates and the older one reverses; 44551 with `SALE` retired → refused naming `SALE_CREDIT`; with both retired → added.
+- [C3-13] a template publish and a sub-account of its fixed account at the same moment: publish first → the sub-account waits and gets `SYNC-REF-11`; sub-account first → the publish waits and gets `SYNC-ECR-03`.
 - [C4-1] professional party with a 14-digit ICE → refused.
 - [C4-2] editing a party writes one audit row holding the old and new values.
 - [C4-3] payment terms of 181 days → refused; 150 days without a sector decree → refused.

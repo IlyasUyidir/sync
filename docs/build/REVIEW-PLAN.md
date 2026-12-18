@@ -79,7 +79,7 @@ Verify: The settings, returns, locks and deadlines of F6 can all be followed, in
 ### tva-fixes
 Status: next
 Areas: tva
-SQL: `tva_close`, `tva_refusals`, `tva_review`
+SQL: `tva_close`, `tva_refusals`, `tva_review`, `tva_cash_supplier`
 Verify: The fixes after the tva review keep F6 intact: the AN passes the lock wall and no other line does, no return is prepared for a closed year, and every refused preparation leaves one refusal row.
 
 ### bank

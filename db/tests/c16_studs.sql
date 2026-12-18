@@ -97,6 +97,10 @@ BEGIN
     (SELECT string_agg(format('m_%s_%s', p.reaction_order, p.code), ' ' ORDER BY p.reaction_order) FROM core.plugin p
       WHERE p.reaction_order IS NOT NULL AND to_regnamespace(p.code) IS NOT NULL),
     'each trigger name carries its plugin''s order, and name order is that order');
+  RETURN NEXT is(
+    (SELECT string_agg(g.tgname::text, ' ' ORDER BY g.tgname) FROM pg_trigger g WHERE g.tgrelid = 'core.entry'::regclass AND g.tgname LIKE 'm\_%'),
+    CASE WHEN to_regnamespace('inv') IS NOT NULL THEN 'm_10_inv m_20_bank m_30_tva' END,
+    'the full build: invoice, bank, then TVA (core alone: none)');
   RETURN NEXT is((SELECT count(*) FROM pg_trigger g WHERE g.tgrelid = 'core.entry'::regclass AND g.tgname LIKE 'm\_%'
                     AND NOT (g.tgdeferrable AND g.tginitdeferred)), 0::bigint, 'all deferred, so they run after the lines exist');
 END $$;

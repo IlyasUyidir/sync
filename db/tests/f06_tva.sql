@@ -972,6 +972,8 @@ DECLARE
   r uuid;
   res t.result;
 BEGIN
+  PERFORM t.must('kenza', $q$SELECT core.template_retire('SALE')$q$);
+  PERFORM t.must('kenza', $q$SELECT core.template_retire('SALE_CREDIT')$q$);
   INSERT INTO core.account (number, label, parent, needs_party) VALUES ('44551', 'TVA facturée 20 %', '4455', false),
                                                                       ('44552', 'TVA facturée 10 %', '4455', false);
   res := t.run('salma', format('SELECT core.draft_submit(%L)', t.hand_draft('OD', '2025-06-15', '[["44551", 100, 0], ["7111", 0, 100]]')));
@@ -1686,4 +1688,30 @@ BEGIN
   END IF;
   RETURN NEXT is(t.lines(btrim(d.value, '"')::uuid), '6111 D 1166.67 | 34552 C 1166.67', 'of the refused tax');
   RETURN NEXT is((t.run('salma', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))).code, 'SYNC-TVA-12', 'and no third one');
+END $$;
+
+CREATE FUNCTION test."F6-89 a cash entry with deductible TVA pays one supplier"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  buy  text := '[["6111", 2500, 0, "T20"], ["34552", 500, 0, "T20"], ["5161", 0, 3000, null, "%s"]]';
+  two  text := '[["6111", 2500, 0, "T20"], ["34552", 500, 0, "T20"], ["6111", 2500, 0, "T20"], ["34552", 500, 0, "T20"], '
+               '["5161", 0, 3000, null, "%s"], ["5161", 0, 3000, null, "%s"]]';
+  res  t.result;
+BEGIN
+  INSERT INTO core.party (kind, name, is_professional, ice) VALUES ('supplier', 'Medina', true, '000000000000194');
+  PERFORM t.hand('CAI', '2025-06-10', '[["4411", 4000, 0, null, "Atlas"], ["5161", 0, 4000]]');
+  res := t.run('salma', format('SELECT core.draft_submit(%L)', t.hand_draft('CAI', '2025-06-10', format(two, 'Atlas', 'Medina')::jsonb)));
+  RETURN NEXT is(res.code || ' ' || (res.message LIKE '%(SYNC-TVA-17)%'), 'SYNC-ECR-15 true', 'two suppliers, Atlas first: refused');
+  res := t.run('salma', format('SELECT core.draft_submit(%L)', t.hand_draft('CAI', '2025-06-10', format(two, 'Medina', 'Atlas')::jsonb)));
+  RETURN NEXT is(res.code || ' ' || (res.message LIKE '%(SYNC-TVA-17)%'), 'SYNC-ECR-15 true', 'Medina first: refused too');
+  -- one entry per supplier: the same refusal whatever their order
+  PERFORM t.hand('CAI', '2025-06-10', format(buy, 'Atlas')::jsonb);
+  PERFORM t.hand('CAI', '2025-06-10', format(buy, 'Medina')::jsonb);
+  PERFORM t.hand('CAI', '2025-06-12', '[["4411", 4000, 0, null, "Atlas"], ["5161", 0, 4000]]');
+  PERFORM t.hand('CAI', '2025-06-12', format(buy, 'Medina')::jsonb);
+  PERFORM t.hand('CAI', '2025-06-12', format(buy, 'Atlas')::jsonb);
+  RETURN NEXT is(t.must('salma', format($q$SELECT string_agg(item_date || ' ' || refused, ', ' ORDER BY item_date)
+                                          FROM (SELECT item_date, sum(refused_tax) AS refused FROM tva.v_item WHERE return_id = %L
+                                                 GROUP BY item_date) x$q$, t.prep('2025-06-01', '2025-06-30'))),
+                 '2025-06-10 500.00, 2025-06-12 500.00', 'Atlas loses its 500,00 on each day, Medina keeps its own');
 END $$;

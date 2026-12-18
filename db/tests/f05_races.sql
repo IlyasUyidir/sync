@@ -160,3 +160,57 @@ BEGIN
   RETURN NEXT ok(r.blocked, 'the check waits for the void');
   RETURN NEXT is((r.second).value, 'Bank statement of CIH (51415) missing up to 30/06/2025', 'then sees June uncovered, not its voided line');
 END $$;
+
+-- A submitted draft of a receipt of `amount` on `acc` in `journal`; returns its id.
+CREATE FUNCTION t.receipt_draft(on_date date, amount numeric, journal text, acc text) RETURNS uuid
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  d uuid := t.must('salma', format(
+    'INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES (%L, %L, ''Receipt'', ''R-1'') RETURNING id', journal, on_date));
+BEGIN
+  PERFORM t.must('salma', format(
+    'INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit) VALUES (%1$L, 1, %3$L, %2$s, 0), (%1$L, 2, ''7111'', 0, %2$s)',
+    d, amount, acc));
+  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  RETURN d;
+END
+$$;
+
+-- The statement that registers `acc` as a bank account with its journal.
+CREATE FUNCTION t.register(acc text, journal text) RETURNS text
+  LANGUAGE sql IMMUTABLE
+  RETURN format('SELECT bank.account_set(%L, %L, ''CIH'', %L)', acc, journal,
+                rpad('011780' || acc, 22, '0') || lpad((97 - (rpad('011780' || acc, 22, '0')::numeric * 100) % 97)::text, 2, '0'));
+
+CREATE FUNCTION test."F5-40 a sub-account registered while its first entry posts"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d  uuid;
+  r  record;
+  v  text;
+  st text := $q$SELECT string_agg(account_no || ' ' || coalesce(bank.account_of(account_no), '-'), ', ' ORDER BY account_no)
+                  FROM core.entry_line WHERE account_no LIKE '5141_1'$q$;
+BEGIN
+  PERFORM t.connect('s');
+  PERFORM t.on('s', 'postgres', $q$SELECT t.bank('51415', 'BQE')$q$);
+  PERFORM t.on('s', 'salma', $q$INSERT INTO core.account (number, label) VALUES ('514151', 'Agence'), ('514161', 'Agence')$q$);
+  PERFORM t.on('s', 'postgres', $q$SELECT t.bank('51416', 'BQG')$q$);
+  PERFORM t.on('s', 'kenza', $q$SELECT core.journal_create('BQF', 'Branch', 'bank', '514151')$q$);
+  PERFORM t.on('s', 'kenza', $q$SELECT core.journal_create('BQH', 'Branch', 'bank', '514161')$q$);
+  d := (t.on('s', 'postgres', $q$SELECT t.receipt_draft('2025-06-06', 50, 'BQE', '514151')$q$)).value::uuid;
+  PERFORM t.disconnect('s');
+  r := t.race('kenza', t.approve(d), 'hicham', t.register('514151', 'BQF'));
+  RETURN NEXT ok(r.blocked, 'the registration waits for the validation');
+  RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-BNK-19)', 'validation first: the registration is refused');
+  EXECUTE st INTO v;
+  RETURN NEXT is(v, '514151 51415', 'the 50,00 stays with 51415');
+  PERFORM t.connect('s');
+  d := (t.on('s', 'postgres', $q$SELECT t.receipt_draft('2025-06-06', 50, 'BQG', '514161')$q$)).value::uuid;
+  PERFORM t.disconnect('s');
+  r := t.race('hicham', t.register('514161', 'BQH'), 'kenza', t.approve(d));
+  RETURN NEXT ok(r.blocked, 'the validation waits for the registration');
+  RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,)', 'registration first: both go through');
+  EXECUTE st INTO v;
+  RETURN NEXT is(v, '514151 51415, 514161 514161', 'and the new 50,00 belongs to 514161 once');
+END $$;

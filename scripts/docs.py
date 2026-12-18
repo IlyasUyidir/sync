@@ -24,9 +24,9 @@ STATUSES = ("next", "optional", "done")
 MAX_PART_TOKENS = 46000
 
 # Change these numbers only when a rule, test or error code is added on purpose.
-RULE_COUNT = 858
-TEST_COUNT = 518
-CODE_COUNT = 131
+RULE_COUNT = 859
+TEST_COUNT = 522
+CODE_COUNT = 133
 
 GUARDED = {"G5.3", "C1.12", "C1.19", "C2.17", "C8.4", "C8.23", "C10.2",
            "C12.2", "C12.10", "C13.8", "C16.6", "P5.3", "F5.14", "F5.24", "F5.39", "F6.10", "F6.39"}
@@ -74,6 +74,14 @@ def areas():
 
 def migrations():
     return {re.sub(r"^\d+_", "", p.stem): p for p in sorted(MIGRATIONS.glob("*.sql"))}
+
+
+FUNCTION = re.compile(r"^\s*CREATE (?:OR REPLACE )?FUNCTION\s+([\w.]+)\s*\(", re.M | re.I)
+
+
+def last_definitions():
+    """Function name -> the migration whose definition of it is the one in force (the last one applied)."""
+    return {name.lower(): s for s, p in migrations().items() for name in FUNCTION.findall(p.read_text())}
 
 
 def sql_comments(text):
@@ -489,12 +497,15 @@ def pack(wanted, review, focus=None, with_sql=True):
     if review and with_sql:
         # Statements of other migrations that enforce a rule of the chosen files.
         own = {rid for a in chosen if a.name != "SHARED" for rid, _ in a.rules}
+        last = last_definitions()
         for s, p in migrations().items():
             if s in mine:  # its own, here or in another part of the same area
                 continue
             hits = [(n, ls) for n, ls in statements(p.read_text())
                     if any(re.match(RULE_ID, c) and own & set(re.findall(RULE_ID, c))
-                           for _, c in sql_comments("\n".join(ls)))]
+                           for _, c in sql_comments("\n".join(ls)))
+                    # a function a later migration defines again is shown in that version only
+                    and all(last.get(f.lower()) == s for f in FUNCTION.findall("\n".join(ls)))]
             if hits:
                 body = "\n\n".join("\n".join(f"{i:4} {l}" for i, l in enumerate(ls, n)) for n, ls in hits)
                 out.append(f"===== db/migrations/{p.name} (extract) =====\n\n{body}")

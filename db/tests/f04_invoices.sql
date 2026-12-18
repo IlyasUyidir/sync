@@ -944,6 +944,9 @@ CREATE FUNCTION test."F4-48 an invoice reads its TVA on sub-accounts of the TVA 
 DECLARE
   i uuid;
 BEGIN
+  -- C3.13: the templates on 4455 step aside while it gets its sub-account
+  PERFORM t.must('kenza', $q$SELECT core.template_retire('SALE')$q$);
+  PERFORM t.must('kenza', $q$SELECT core.template_retire('SALE_CREDIT')$q$);
   PERFORM t.must('salma', $q$INSERT INTO core.account (number, label) VALUES ('44551', 'TVA facturée 20 %')$q$);
   PERFORM t.must('kenza', t.publish('SALE', jsonb_build_array(t.line('D', '3421', 'ttc', true), t.line('C', '{revenue:71}', 'ht'), t.line('C', '44551', 'tva')), 'VTE'));
   i := t.sale('Souk', jsonb_build_array(t.sitem(100)));

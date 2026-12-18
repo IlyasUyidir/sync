@@ -51,7 +51,7 @@ SQL: `inv`, `inv_fixes`
 - F4.43: Aged balance as of a date, customers (3421, 4421) or suppliers (4411, 4481), per party: not due, 1–30, 31–60, 61–90, 91–120, over 120 days past due, plus unapplied payments, advances or credits. Pinned to a seal (`upto_seal`), an entry or a reversal sealed after it stays out, and a match counts only when both its lines are in.
 - F4.44: Each party's aged-balance total = its balance on its side's collective accounts at that date (customers debit minus credit, suppliers credit minus debit).
 - F4.45: Open items live across fiscal years; AN lines never take part.
-- F4.46: Party history: invoices, payments, open amount (of its invoices; unapplied money shows in the aged balance), average days to pay (from the invoice date to the match that paid it, over invoices paid in the 12 months up to `core.today()`), templates used.
+- F4.46: Party history: invoices, payments, open amount (of its invoices; unapplied money shows in the aged balance), average days to pay (from the invoice date to the match that completed its payment, the latest active one, over invoices paid in the 12 months up to `core.today()`), templates used.
 - F4.47: Reaction `m_10_inv`: `meta.inv.invoice_id` on a `sale` or `sale_credit` → on a `sale`, F4.17 again; next number, `inv.invoice_number` row, `inv.invoice_snapshot` row.
 - F4.48: Reaction `m_10_inv`: `meta.inv.payment` → one `inv.payment` row; the method is `cash` exactly when the entry's journal kind is `cash` (`SYNC-INV-14`).
 - F4.49: Reaction `m_10_inv`: `meta.inv.allocate` → `inv.allocation` rows (source `payment`): for each planned line, the entry's own line on the same account and party, on the other side, matched for the planned amount.

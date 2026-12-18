@@ -63,12 +63,33 @@ BEGIN
   RETURN NEXT is((t.run('salma', format(off, '1111'))).code, NULL, 'a free account');
 END $$;
 
-CREATE FUNCTION test."C3-6 a sub-account of 4411 needs a party"() RETURNS SETOF text
+CREATE FUNCTION test."C3-6 a sub-account of a party account needs a party"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  PERFORM t.must('salma', t.add_account('44111'));
-  RETURN NEXT results_eq($q$SELECT parent, needs_party FROM core.account WHERE number = '44111'$q$, $q$VALUES ('4411', true)$q$, 'inherited');
-  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', t.draft('2025-06-10', 'salma', 100, 'x', '44111')))).code, 'SYNC-ECR-04', 'asked');
+  PERFORM t.must('kenza', $q$SELECT core.template_retire('PUR_ASSET')$q$);
+  PERFORM t.must('salma', t.add_account('44811'));
+  RETURN NEXT results_eq($q$SELECT parent, needs_party FROM core.account WHERE number = '44811'$q$, $q$VALUES ('4481', true)$q$, 'inherited');
+  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', t.draft('2025-06-10', 'salma', 100, 'x', '44811')))).code, 'SYNC-ECR-04', 'asked');
+END $$;
+
+CREATE FUNCTION test."C3-12 a sub-account never takes a template's account"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e bigint := t.purchased('Atlas');
+  r t.result;
+BEGIN
+  r := t.run('salma', t.add_account('44111'));
+  RETURN NEXT is(r.code || ' ' || r.message,
+    'SYNC-REF-11 Account 4411 is in use by template PUR_CREDIT, PUR_EXP, SUPP_PAY, SUPP_PAY_CASH', 'under 4411');
+  RETURN NEXT is((t.run('youssef', t.add_account('34211'))).code, 'SYNC-REF-11', 'under 3421');
+  RETURN NEXT is(core.is_postable('4411'), true, '4411 still takes entries');
+  RETURN NEXT ok(t.purchased('Atlas') IS NOT NULL, 'a purchase still validates');
+  RETURN NEXT ok(t.reversed(e) IS NOT NULL, 'and an older one still reverses');
+  PERFORM t.must('kenza', $q$SELECT core.template_retire('SALE')$q$);
+  RETURN NEXT is((t.run('salma', t.add_account('44551'))).message, 'Account 4455 is in use by template SALE_CREDIT', 'each active template counts');
+  PERFORM t.must('kenza', $q$SELECT core.template_retire('SALE_CREDIT')$q$);
+  RETURN NEXT is((t.run('salma', t.add_account('44551'))).code, NULL, 'once no active template uses it');
+  RETURN NEXT is((t.run('salma', t.add_account('61311'))).code, NULL, 'any other account takes sub-accounts');
 END $$;
 
 CREATE FUNCTION test."C3-7 a sub-account added under used lines"() RETURNS SETOF text

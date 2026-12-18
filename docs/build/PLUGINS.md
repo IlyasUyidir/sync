@@ -31,4 +31,4 @@ SQL: `core_plugins`, `core_plugin_grants`, `core_cmd_grants`
 - [C16-2] a plugin writing `meta` under another plugin's key → refused.
 - [C16-3] core migrations alone build a working database: `make test-core` runs the C and G test files (`c*.sql`, `races.sql`, `g_shared.sql`) on a database of the core migrations only, and all pass; on both builds no core function, table, view or constraint depends on a plugin's object. C tests that need a plugin live in that plugin's file (C9-8 in `f06_tva.sql`).
 - [C16-4] no function in an app schema is executable by `PUBLIC`; each function's grants equal the callers its rule names, those a plugin's migration adds counted only when that plugin is installed (same test on both builds).
-- [C16-5] plugin reactions run in their declared order (invoice, bank, then TVA), whatever their names.
+- [C16-5] plugin reactions run in their declared order (invoice, bank, then TVA), whatever their names; on the full build their names are exactly `m_10_inv m_20_bank m_30_tva` (core alone: none).
