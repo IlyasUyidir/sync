@@ -9,12 +9,12 @@ Touches: `core/auth.md`, `core/referentials.md`, `core/rules-engine.md`, `featur
 - F1.3: On page load the UI calls `core.refresh` to get an access token.
 - F1.4: The UI refreshes about 1 minute before expiry, only if the user acted in the last 30 minutes.
 - F1.5: One tab refreshes at a time (Web Locks); the new token goes to the other tabs (BroadcastChannel).
-- F1.6: Rail `accountant`: Home, Inbox, Journal, Invoices, Bank, TVA, Reports, Close, Settings (parties, accounts).
-- F1.7: Rail `finance_manager`: Home, Inbox, Journal (To validate), Invoices, Bank, TVA, Reports, Close, Settings.
+- F1.6: Rail `accountant`: Home, Inbox, Journal, Invoices, Bank, Reports, Close, then the avatar; TVA opens from Close's TVA check and from the command bar; Settings (parties, accounts) from the avatar menu.
+- F1.7: Rail `finance_manager`: the same as F1.6 (Journal opens on To validate); Settings from the avatar menu.
 - F1.8: Rail `auditor`: Home, Journal, Invoices, Bank, TVA, Reports, Close, Audit, Integrity.
 - F1.9: Rail `sysadmin`: Home, Users, Security, Technical logs.
 - F1.10: Menus hide what a role cannot use; direct navigation to another role's page shows "not allowed".
-- F1.11: Every page shows the demo date badge (G3.6) and the command bar (F10).
+- F1.11: Every page shows the demo date badge (G3.6), under the avatar in the rail, and the command bar (F10).
 - F1.12: Amount inputs follow G2 with a live preview.
 - F1.13: Errors: the database sentence as is, code in small text; 401 → sign-in page; 403 → the sentence, no retry.
 - F1.14: Settings for `accountant`: parties (C4), sub-accounts (C3).

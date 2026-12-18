@@ -8,7 +8,7 @@
 - P1.4: Route `/api/*` → PostgREST with the prefix stripped.
 - P1.5: Every other route → the built UI; hashed assets cached one year; `index.html` never cached.
 - P1.6: Caddy sets `X-Forwarded-For`, replacing any client value.
-- P1.7: Header on every response: `Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`.
+- P1.7: Header on every response: `Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; media-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`.
 - P1.8: The CSP never contains `'unsafe-inline'` or `'unsafe-eval'`.
 - P1.9: Headers on every response: `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`.
 - P1.10: Body limit 256 KB on `/api`; 6 MB on `/api/rpc/document_upload` only; over → 413.

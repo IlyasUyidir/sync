@@ -6,7 +6,7 @@ SQL: `roles_extensions`, `core_base`, `core_caller_checks`, `core_integrity_call
 
 - G0.1: Build only what `docs/build/` lists.
 - G0.2: Table and column definitions: `db/migrations/`; for a schema with no migration yet, the `## Tables` block of its file, which is removed once the migration exists. Where a `## Tables` block and a rule differ, the rule wins.
-- G0.3: The mockup is a visual reference only. Where it differs from `docs/build/` (account numbers, who may reverse, validate or reopen, draft numbers, labels), `docs/build/` wins.
+- G0.3: The mockup `design/Sync.html` is the visual contract: the app looks exactly like it (`platform/frontend.md`). Where its content differs from `docs/build/` (account numbers, amounts and their format, dates, labels, who may reverse, validate or reopen, draft numbers), `docs/build/` wins, and the generated golden copy of the mockup records the difference.
 - G0.4: A `GUARD` tag marks a rule that must stay exactly as written, even if a simpler form looks equivalent.
 - G0.5: Versions, images and packages: STACK.md.
 - G0.6: The text of a rule lives only in its file under `docs/build/`. The code that enforces it carries the id as a comment (`-- C8.4`, with `GUARD` after the id of a `GUARD` rule). An id is never reused.
@@ -70,7 +70,7 @@ SQL: `roles_extensions`, `core_base`, `core_caller_checks`, `core_integrity_call
 - G8.2: No role has a delete path to accounting records.
 - G8.3: Never store a national ID (CIN), a birth date or free notes about an individual.
 - G8.4: A request to erase personal data is refused while the 10-year retention runs; the message says so.
-- G9.1: Fonts: IBM Plex Sans and IBM Plex Mono, self-hosted.
+- G9.1: Fonts: screens use the mockup's Archivo and the system monospace; exported PDFs embed IBM Plex Sans and IBM Plex Mono. All self-hosted.
 - G9.2: Dark ink on a light paper background.
 - G9.3: Orange only for problems (blockers, overdue, broken).
 - G9.4: State is never shown by colour alone: always an icon or a word too.

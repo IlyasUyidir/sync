@@ -154,6 +154,23 @@ Status: optional
 Areas: demo-data
 Verify: `make reset` and the scenarios create only data the rules allow, and give the same result every time.
 
+### frontend
+Status: next
+Areas: frontend
+Verify: Every way the app could look different from the mockup is caught by a test, and no rule here lets the browser compute or decide what the database owns.
+
+### frontend-screens
+Status: optional
+Areas: frontend, shell, plugins
+SQL: no
+Verify: The rail, routes and screens give each role exactly the screens and calls F1 and C16.12 allow, and the mockup's layout leaves room for each of them.
+
+### frontend-data
+Status: optional
+Areas: frontend, demo-data, services
+SQL: no
+Verify: The `june` scenario can give every figure the golden mockup shows, and the CSP and headers let the screens, font, ink drawing and video load and nothing else.
+
 ### demo-story
 Status: next
 Areas: demo-data, referentials, close, auth, tva

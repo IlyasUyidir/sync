@@ -49,6 +49,7 @@ A rule is edited only in its file. Then run `python3 scripts/docs.py check`. Aft
 - `platform/tests-ci.md` (P4): test tools, demo steps, CI jobs.
 - `platform/operations.md` (P5, P6): backups, restore test, scheduled jobs, log ingest.
 - `platform/demo-data.md` (C14): `make reset`, the `june` and `yearend` scenarios.
+- `platform/frontend.md` (P7, P8, P9): the screens identical to the mockup, `web/` layout, tokens, components, moments.
 
 ### Features
 
