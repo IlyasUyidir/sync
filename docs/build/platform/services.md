@@ -28,7 +28,7 @@
 - P2.9: Statement timeouts: user roles 15 s; `sync_ops` and `sync_backup` 60 s; `pg_dump` sets its own session timeout to 0.
 - P2.10: Postgres: `password_encryption = scram-sha-256`, `logging_collector = on`, `log_destination = jsonlog`, `log_directory` on the shared `logs` volume, `log_min_error_statement = panic`, `log_parameter_max_length_on_error = 0`, `log_connections = on`, `shared_buffers = 512MB`.
 - P2.11: Run order: `migrate` applies every migration on a fresh volume, then `api` and `web` start; `make demo SCENARIO=june` loads data; `jobs` starts its schedule.
-- P2.12: Makefile targets: `reset`, `demo`, `test`, `e2e`, `backup`, `restore`, `restore-test`, `psql`, `logs`.
+- P2.12: Makefile targets: `reset`, `demo`, `test`, `e2e`, `backup`, `restore`, `restore-test`, `admin`, `psql`, `logs`.
 - P2.13: Repository layout: `compose.yaml`; `.env.example`; `Makefile`; `caddy/` (`Dockerfile`, `Caddyfile`); `jobs/` (`Dockerfile` with postgres client, dbmate, cron; `crontab`, `backup.sh`, `restore_test.sh`, `integrity.sh`, `ingest_logs.sh`, `purge.sh`); `db/migrations/`; `db/schema.sql`; `db/demo/` (`load.sh`, `june.sql`, `yearend.sql`, `documents/`); `db/tests/` (`run.sh`, `setup.sql`, test files); `web/src/core/`; `web/src/plugins/<name>/`; `e2e/`; `scripts/docs.py`; `scripts/trace.sh`; `.github/workflows/ci.yml`.
 
 ## Tests

@@ -1,4 +1,4 @@
-.PHONY: help reset test test-core psql logs secrets docker
+.PHONY: help reset test test-core admin psql logs secrets docker
 .DEFAULT_GOAL := help
 
 SECRETS := postgres_password authenticator_password sync_ops_password sync_backup_password jwt_secret
@@ -7,6 +7,7 @@ help:
 	@echo "make reset   delete the local database and build it again (all its data is lost)"
 	@echo "make test    run the database tests, on copies of the database (one file: make test FILE=c08)"
 	@echo "make test-core  run the core tests on a database of the core migrations only (C16-3)"
+	@echo "make admin EMAIL=… NAME='…'  add the first sysadmin of a new installation (asks for a temporary password)"
 	@echo "make psql    open the database as superuser"
 	@echo "make logs    follow the database log"
 
@@ -30,6 +31,14 @@ test-core: docker secrets
 	@docker compose --progress quiet exec -T -e PGOPTIONS='-c client_min_messages=warning' db dropdb -U postgres --if-exists --force sync_test
 	@docker compose --progress quiet run --rm -T -e PGDATABASE=sync_test -e SYNC_CORE=1 migrate > /dev/null
 	@docker compose --progress quiet run --rm -T -e SYNC_CORE=1 test $(FILE)
+
+# C2.18: the password is typed without echo and reaches the container through the environment, never a command line
+admin: docker secrets
+	@[ -n "$(EMAIL)" ] && [ -n "$(NAME)" ] || { echo "Usage: make admin EMAIL=you@company.ma NAME='Your Name'"; exit 1; }
+	@docker compose up --detach --wait db
+	@printf 'Temporary password (12 to 72 characters): '; stty -echo; IFS= read -r pw; stty echo; echo; \
+	  SYNC_ADMIN_EMAIL='$(EMAIL)' SYNC_ADMIN_NAME='$(NAME)' SYNC_ADMIN_PASSWORD="$$pw" \
+	  docker compose run --rm -T --entrypoint sh -e SYNC_ADMIN_EMAIL -e SYNC_ADMIN_NAME -e SYNC_ADMIN_PASSWORD migrate /db/admin.sh
 
 psql: docker secrets
 	@docker compose up --detach --wait db

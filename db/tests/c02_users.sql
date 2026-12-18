@@ -139,3 +139,23 @@ BEGIN
                  ARRAY['id', 'full_name', 'role', 'active'], 'four columns');
   RETURN NEXT is((t.run('salma', 'SELECT count(*) FROM core.app_user')).code, '42501', 'not the table');
 END $$;
+
+CREATE FUNCTION test."C2-15 the first sysadmin of a new installation"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  boot text := $q$SELECT core.sysadmin_bootstrap('admin@company.ma', 'Ilyas B', 'a long temporary pass')$q$;
+  id   uuid;
+BEGIN
+  RETURN NEXT throws_ok(boot, 'PT409', 'A sysadmin already exists; add users from the Users screen', 'refused once a sysadmin exists');
+  RETURN NEXT is((t.run('ilyas', boot)).code, '42501', 'no app role may call it');
+  -- a new installation: no active sysadmin yet
+  UPDATE core.app_user SET active = false WHERE role = 'sysadmin';
+  RETURN NEXT throws_ok($q$SELECT core.sysadmin_bootstrap('admin@company.ma', 'Ilyas B', 'short')$q$, 'PT422', NULL, 'a short password');
+  EXECUTE boot INTO id;
+  RETURN NEXT results_eq(format($q$SELECT role::text, active, must_change_password FROM core.app_user WHERE id = %L$q$, id),
+                         $q$VALUES ('sysadmin', true, true)$q$, 'an active sysadmin who must change the password');
+  RETURN NEXT results_eq(format($q$SELECT a.category, a.action, u.role::text FROM core.audit_log a JOIN core.app_user u ON u.id = a.user_id
+                                    WHERE a.object_id = %L$q$, id),
+                         $q$VALUES ('admin', 'sysadmin_bootstrap', 'system')$q$, 'one audit row, by the system user');
+  RETURN NEXT throws_ok(boot, 'PT409', 'A sysadmin already exists; add users from the Users screen', 'a second run is refused');
+END $$;

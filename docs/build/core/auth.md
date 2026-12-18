@@ -2,7 +2,7 @@
 
 Touches: `features/close.md`
 
-SQL: `core_auth`, `core_users`
+SQL: `core_auth`, `core_users`, `core_sysadmin_bootstrap`
 
 ## C1 Sign-in and sessions
 
@@ -75,6 +75,7 @@ SQL: `core_auth`, `core_users`
 - C2.15: `core.session_list(user_id)` and `core.session_revoke(id)`: caller `sysadmin`.
 - C2.16: `core.app_user.email` is unique on `lower(email)`.
 - C2.17: Functions lock user rows with `FOR NO KEY UPDATE`, never `FOR UPDATE`. GUARD: every audit row refers to its user; a full lock on the user and the audit lock would wait for each other.
+- C2.18: The first sysadmin of a new installation is added by `make admin EMAIL=… NAME='…'`, which asks for a temporary password without echo and calls `core.sysadmin_bootstrap(email, full_name, temp_password)` over the superuser connection of the `migrate` service; no role holds EXECUTE on it. Refused while an active sysadmin exists (`SYNC-USR-04`); the password follows C1.2 and C1.3; the user has `must_change_password = true` (C1.41); one `admin` audit row with the system user as actor. Two runs at the same moment add one sysadmin. Email, name and password never appear on a command line.
 
 ## Error codes
 
@@ -89,6 +90,7 @@ Code · HTTP · message.
 - SYNC-USR-01 · 409 · You can't change your own role or deactivate yourself
 - SYNC-USR-02 · 409 · At least one active sysadmin is required
 - SYNC-USR-03 · 409 · The system user can't be changed
+- SYNC-USR-04 · 409 · A sysadmin already exists; add users from the Users screen
 
 ## Tests
 
@@ -124,6 +126,7 @@ Code · HTTP · message.
 - [C2-12] a user edits a draft while the Sysadmin resets their password → both succeed; two Sysadmins resetting each other at the same moment → both succeed.
 - [C2-13] in `core.v_security_log`: the third sign-in failure within 15 minutes for one email, a refresh reuse and a permission denial are suspicious; two failures are not; the Sysadmin reads it, other roles cannot.
 - [C2-14] every user role reads `core.user_directory`; it shows no other column of `core.app_user`.
+- [C2-15] `core.sysadmin_bootstrap` with an active sysadmin → `SYNC-USR-04`; called by an app role → permission denied; with none active: a short password → refused; then one active sysadmin with `must_change_password`, one `admin` audit row by the system user; a second run → `SYNC-USR-04`.
 - [C1-19] a sign-in with the old password that runs while a reset commits → refused; the user has no live session after the reset.
 - [C1-20] the old refresh token replayed within 10 seconds on an idle session → refused, no `refresh_reuse` row.
 - [C1-21] the Sysadmin revokes an idle session → revoked with reason `admin`, one `security` row.
