@@ -167,7 +167,7 @@ Verify: The rail, routes and screens give each role exactly the screens and call
 
 ### frontend-data
 Status: optional
-Areas: frontend, demo-data, services
+Areas: frontend, demo-data, services, reports
 SQL: no
 Verify: The `june` scenario can give every figure the golden mockup shows, and the CSP and headers let the screens, font, ink drawing and video load and nothing else.
 

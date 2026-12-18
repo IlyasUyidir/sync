@@ -33,6 +33,7 @@ SQL: `rep`, `rep_fixes`, `rep_layout_rules`
 - F7.25: Opening entries are pending for a year at a seal when no AN entry of that year is visible at that seal and either a live AN draft is dated the year's first day or an AN entry is sealed above it. A year that never needed one (a first year, or nothing to carry) is never pending.
 - F7.26: Report amounts are numeric with 2 decimals; totals are not bounded by the line amount limit (G1.1).
 - F7.27: The bilan's liabilities show "Capital appelé" (capital less the uncalled part) and "dont versé" (called capital less the called unpaid part on 3462), outside the equity total; its conversion differences show their details: assets 271 "Diminution des créances immobilisées", 272 "Augmentation des dettes de financement"; liabilities 171 "Augmentation des créances immobilisées", 172 "Diminution des dettes de financement". Provisions on financial fixed assets reduce their own line: 2941 loans, 2948 other receivables, 2951 participations, 2958 other securities.
+- F7.28: `rep.screen_view(date_from, date_to, with_drafts)`: caller books readers; for any range inside one fiscal year, the Reports screen's blocks: each CPC and bilan rubric's amount for the range, placed by F7.8 and F7.9, the same for the month before the range, and the change in whole percent; screens only, so with drafts it is never exported (F7.15).
 
 ## Error codes
 
@@ -67,3 +68,4 @@ Code · HTTP · message.
 - [F7-19] a bilan layout without P_TG → the export refusal names it and no difference; without both → not valid, not exported, both named; totals that differ with no gap → the export refusal names the difference.
 - [F7-20] a gap of 1 200 000 000 000,00 → the export refusal shows it in full.
 - [F7-21] capital 1 000 with 300 uncalled and 100 called unpaid → capital appelé 700, dont versé 600, equity 700; conversion differences on the seeded 2710, 2720, 1710 and 1720 each on their own line.
+- [F7-22] `rep.screen_view` for June with drafts → each block equals the sum of its accounts in `rep.trial_balance` for June with drafts; without drafts, the official figures; the change against May rounded to a whole percent.
