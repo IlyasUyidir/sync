@@ -21,13 +21,13 @@ BEGIN
   PERFORM t.on('s', 'postgres', $q$SELECT t.close_upto('2025-12-31')$q$);
   -- h holds what a TVA prepare and an item edit hold while they work.
   PERFORM * FROM dblink('h', $q$SELECT pg_advisory_lock(hashtext('tva_return'))::text || pg_advisory_lock(hashtext('close_items'))::text$q$) AS x(v text);
-  PERFORM dblink_send_query('b', t.call('kenza', format('SELECT close.year_close(%s)', (SELECT id FROM core.fiscal_year WHERE label = '2025'))));
-  w1 := t.waits('b', 'kenza');
-  a1 := t.holds_audit('kenza');
+  PERFORM dblink_send_query('b', t.call('ilyas', format('SELECT close.year_close(%s)', (SELECT id FROM core.fiscal_year WHERE label = '2025'))));
+  w1 := t.waits('b', 'ilyas');
+  a1 := t.holds_audit('ilyas');
   PERFORM * FROM dblink('h', $q$SELECT pg_advisory_unlock(hashtext('tva_return'))::text$q$) AS x(v text);
   PERFORM pg_sleep(0.2);
-  w2 := t.waits('b', 'kenza');
-  a2 := t.holds_audit('kenza');
+  w2 := t.waits('b', 'ilyas');
+  a2 := t.holds_audit('ilyas');
   PERFORM * FROM dblink('h', $q$SELECT pg_advisory_unlock(hashtext('close_items'))::text$q$) AS x(v text);
   r := t.result_of('b');
   PERFORM t.disconnect('s', 'b', 'h');

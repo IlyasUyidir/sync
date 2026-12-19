@@ -1,0 +1,60 @@
+/* P8.8, P9.5: the mockup's rail. */
+.rail {
+  flex: 0 0 80px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap-8);
+  padding: 26px 0;
+}
+
+.rail .logo {
+  margin-bottom: 18px;
+}
+
+.rail .logo-a {
+  fill: var(--c-ink);
+}
+
+.rail .logo-b {
+  fill: var(--c-violet);
+}
+
+.rail-item {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-14);
+  display: grid;
+  place-items: center;
+  color: var(--c-muted);
+}
+
+.rail-item:hover {
+  color: var(--c-muted);
+  background: var(--c-e0ded8);
+}
+
+.rail-item[aria-current='page'],
+.rail-item[aria-current='page']:hover {
+  background: var(--c-e7e4f6);
+  color: var(--c-violet);
+}
+
+.rail-rule {
+  width: 32px;
+  height: 2px;
+  background: var(--c-line);
+  margin: 10px 0;
+}
+
+.avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--r-50);
+  background: var(--c-ink);
+  color: var(--c-card);
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-700);
+}

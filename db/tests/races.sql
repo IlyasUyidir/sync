@@ -9,7 +9,7 @@ BEGIN
   PERFORM t.connect('s');
   d := (t.on('s', 'postgres', $q$SELECT t.submitted('2025-06-10')$q$)).value;
   PERFORM t.disconnect('s');
-  r := t.race('kenza', t.approve(d), 'hicham', t.approve(d));
+  r := t.race('ilyas', t.approve(d), 'hicham', t.approve(d));
   RETURN NEXT ok(r.blocked, 'the second waits for the first');
   RETURN NEXT is((r.first).code, NULL, 'the first validates');
   RETURN NEXT is((r.second).code, 'SYNC-ECR-10', 'the second is refused');
@@ -25,7 +25,7 @@ BEGIN
   PERFORM t.connect('s');
   e := (t.on('s', 'postgres', $q$SELECT t.posted('2025-06-11')$q$)).value;
   PERFORM t.disconnect('s');
-  r := t.race('salma', format('SELECT core.entry_reverse(%s)', e), 'youssef', format('SELECT core.entry_reverse(%s)', e));
+  r := t.race('aya', format('SELECT core.entry_reverse(%s)', e), 'youssef', format('SELECT core.entry_reverse(%s)', e));
   RETURN NEXT ok(r.blocked, 'the second waits for the first');
   RETURN NEXT is((r.first).code, NULL, 'the first gets its draft');
   RETURN NEXT is((r.second).code, 'SYNC-ECR-11', 'the second is refused');
@@ -43,7 +43,7 @@ BEGIN
   -- The validation starts first: the close waits, then succeeds with the entry posted.
   PERFORM t.connect('s');
   d := (t.on('s', 'postgres', $q$SELECT t.submitted('2025-01-10')$q$)).value;
-  r := t.race('kenza', t.approve(d), 'hicham', t.close('2025-01-31'));
+  r := t.race('ilyas', t.approve(d), 'hicham', t.close('2025-01-31'));
   RETURN NEXT ok(r.blocked, 'the close waits for the validation');
   RETURN NEXT is((r.first).code, NULL, 'the validation succeeds');
   RETURN NEXT is((r.second).code, NULL, 'then the close succeeds');
@@ -63,8 +63,8 @@ BEGIN
   PERFORM dblink_send_query('a', t.call('hicham', t.close('2025-02-28')));
   RETURN NEXT ok(t.waits('a', 'hicham'), 'the close is under way');
   d := (t.on('s', 'postgres', $q$SELECT t.submitted('2025-02-10')$q$)).value;
-  PERFORM dblink_send_query('b', t.call('kenza', t.approve(d)));
-  RETURN NEXT ok(t.waits('b', 'kenza'), 'the validation waits for the close');
+  PERFORM dblink_send_query('b', t.call('ilyas', t.approve(d)));
+  RETURN NEXT ok(t.waits('b', 'ilyas'), 'the validation waits for the close');
   PERFORM t.on('s', 'postgres', 'SELECT pg_advisory_unlock(4242)');
   closed := t.result_of('a');
   late := t.result_of('b');
@@ -79,7 +79,7 @@ DECLARE
   m date := (SELECT min(starts_on) FROM core.period WHERE status = 'open');
   r record;
 BEGIN
-  r := t.race('kenza', t.close(m), 'hicham', format('SELECT core.tva_rate_add(''T20'', 0.21, %L, ''x'')', m + 14));
+  r := t.race('ilyas', t.close(m), 'hicham', format('SELECT core.tva_rate_add(''T20'', 0.21, %L, ''x'')', m + 14));
   RETURN NEXT ok(r.blocked, 'the rate waits for the close');
   RETURN NEXT is((r.first).code, NULL, 'the close succeeds');
   RETURN NEXT is((r.second).code, 'SYNC-RULE-03', 'then the rate is refused');
@@ -91,7 +91,7 @@ DECLARE
   s text := $q$SELECT core.tva_rate_add('T10', 0.11, '2027-01-01', 'x')$q$;
   r record;
 BEGIN
-  r := t.race('kenza', s, 'hicham', s);
+  r := t.race('ilyas', s, 'hicham', s);
   RETURN NEXT ok(r.blocked, 'the second waits for the first');
   RETURN NEXT is((r.first).code, NULL, 'the first adds it');
   RETURN NEXT is((r.second).code, 'SYNC-REF-02', 'the second is refused');
@@ -103,7 +103,7 @@ DECLARE
   s text := t.publish('RACE', jsonb_build_array(t.line('D', '6131', 'amount'), t.line('C', '5141', 'amount')));
   r record;
 BEGIN
-  r := t.race('kenza', s, 'hicham', s);
+  r := t.race('ilyas', s, 'hicham', s);
   RETURN NEXT ok(r.blocked, 'the second waits for the first');
   RETURN NEXT is(ARRAY[(r.first).value, (r.second).value], ARRAY['1', '2'], 'versions');
   RETURN NEXT results_eq($q$SELECT version, active FROM core.template WHERE code = 'RACE' ORDER BY version$q$,
@@ -121,8 +121,8 @@ BEGIN
   d := (t.on('s', 'postgres', $q$SELECT t.draft('2025-06-12')$q$)).value;
   PERFORM t.disconnect('s');
   SELECT version, core.draft_json(d) -> 'lines' AS lines INTO before FROM core.draft_entry WHERE id = d;
-  r := t.race('salma', format('SELECT core.draft_submit(%L)', d),
-              'salma', format('UPDATE core.draft_line SET debit = debit * 2, credit = credit * 2 WHERE draft_id = %L', d));
+  r := t.race('aya', format('SELECT core.draft_submit(%L)', d),
+              'aya', format('UPDATE core.draft_line SET debit = debit * 2, credit = credit * 2 WHERE draft_id = %L', d));
   RETURN NEXT ok(r.blocked, 'the edit waits for the submit');
   RETURN NEXT is((r.first).code, NULL, 'the submit succeeds');
   RETURN NEXT is((r.second).code, 'SYNC-ECR-10', 'the edit is refused');
@@ -136,7 +136,7 @@ DECLARE
   n bigint := (SELECT count(*) FROM core.document);
   r record;
 BEGIN
-  r := t.race('salma', t.upload($q$'%PDF-race'::bytea$q$), 'youssef', t.upload($q$'%PDF-race'::bytea$q$));
+  r := t.race('aya', t.upload($q$'%PDF-race'::bytea$q$), 'youssef', t.upload($q$'%PDF-race'::bytea$q$));
   RETURN NEXT ok(r.blocked, 'the second waits for the first');
   RETURN NEXT isnt((r.first).value, NULL, 'the first gets an id');
   RETURN NEXT is((r.second).value, (r.first).value, 'the second gets the same id');
@@ -168,7 +168,7 @@ BEGIN
   PERFORM t.connect('s');
   PERFORM t.on('s', 'postgres', $q$SELECT t.password('omar', 'old password 1')$q$);
   PERFORM t.disconnect('s');
-  r := t.race('ilyas', format('SELECT core.user_reset_password(%L, ''new password 2'')', t.uid('omar')), 'anon', t.login('omar', 'old password 1'));
+  r := t.race('admin', format('SELECT core.user_reset_password(%L, ''new password 2'')', t.uid('omar')), 'anon', t.login('omar', 'old password 1'));
   RETURN NEXT ok(r.blocked, 'the sign-in waits for the reset');
   RETURN NEXT is((r.first).code, NULL, 'the reset succeeds');
   RETURN NEXT is((r.second).code, 'SYNC-AUTH-01', 'the old password is refused');
@@ -184,9 +184,9 @@ DECLARE
 BEGIN
   PERFORM t.connect('s');
   d := (t.on('s', 'postgres', $q$SELECT t.submitted('2025-06-13')$q$)).value;
-  tok := (t.on('s', 'postgres', $q$SELECT (t.sign_in('kenza')).token$q$)).value;
+  tok := (t.on('s', 'postgres', $q$SELECT (t.sign_in('ilyas')).token$q$)).value;
   PERFORM t.disconnect('s');
-  r := t.race('kenza', t.approve(d), 'ilyas', format('SELECT core.user_reset_password(%L, ''new password 2'')', t.uid('kenza')));
+  r := t.race('ilyas', t.approve(d), 'admin', format('SELECT core.user_reset_password(%L, ''new password 2'')', t.uid('ilyas')));
   RETURN NEXT is((r.first).code, NULL, 'the validation commits');
   RETURN NEXT is((SELECT count(*) FROM core.entry e JOIN core.entry_seal s ON s.entry_id = e.id WHERE e.draft_id = d), 1::bigint, 'whole, with its seal');
   RETURN NEXT is((r.second).code, NULL, 'so does the reset');
@@ -208,9 +208,9 @@ BEGIN
                               VALUES ('nadia@sync.test', 'Nadia', 'sysadmin', '!', false)$q$);
   FOR i IN 1..300 LOOP
     -- Both are signed in before they act.
-    PERFORM t.on('s', 'ilyas', 'SELECT 1'), t.on('s', 'nadia', 'SELECT 1');
-    PERFORM dblink_send_query('a', t.call('ilyas', format(cut, t.uid('nadia'))));
-    PERFORM dblink_send_query('b', t.call('nadia', format(cut, t.uid('ilyas'))));
+    PERFORM t.on('s', 'admin', 'SELECT 1'), t.on('s', 'nadia', 'SELECT 1');
+    PERFORM dblink_send_query('a', t.call('admin', format(cut, t.uid('nadia'))));
+    PERFORM dblink_send_query('b', t.call('nadia', format(cut, t.uid('admin'))));
     a := t.result_of('a');
     b := t.result_of('b');
     -- A connection is free again only once its result has been read to the end.
@@ -238,9 +238,9 @@ BEGIN
   PERFORM t.connect('s', 'a', 'b');
   d := (t.on('s', 'postgres', $q$SELECT t.draft('2025-06-14')$q$)).value;
   -- The reset holds the user's row while it hashes the password; the edit then writes an audit row of that user.
-  PERFORM dblink_send_query('a', t.call('ilyas', format(reset, t.uid('salma'))));
+  PERFORM dblink_send_query('a', t.call('admin', format(reset, t.uid('aya'))));
   PERFORM pg_sleep(0.05);
-  PERFORM dblink_send_query('b', t.call('salma', format('UPDATE core.draft_entry SET label = ''Edited'' WHERE id = %L', d)));
+  PERFORM dblink_send_query('b', t.call('aya', format('UPDATE core.draft_entry SET label = ''Edited'' WHERE id = %L', d)));
   a := t.result_of('a');
   b := t.result_of('b');
   PERFORM t.result_of('a'), t.result_of('b');
@@ -249,9 +249,9 @@ BEGIN
 
   PERFORM dblink_exec('s', $q$INSERT INTO core.app_user (email, full_name, role, password_hash, must_change_password)
                               VALUES ('samir@sync.test', 'Samir', 'sysadmin', '!', false)$q$);
-  PERFORM t.on('s', 'ilyas', 'SELECT 1'), t.on('s', 'samir', 'SELECT 1');
-  PERFORM dblink_send_query('a', t.call('ilyas', format(reset, t.uid('samir'))));
-  PERFORM dblink_send_query('b', t.call('samir', format(reset, t.uid('ilyas'))));
+  PERFORM t.on('s', 'admin', 'SELECT 1'), t.on('s', 'samir', 'SELECT 1');
+  PERFORM dblink_send_query('a', t.call('admin', format(reset, t.uid('samir'))));
+  PERFORM dblink_send_query('b', t.call('samir', format(reset, t.uid('admin'))));
   a := t.result_of('a');
   b := t.result_of('b');
   PERFORM t.disconnect('s', 'a', 'b');
@@ -264,11 +264,11 @@ DECLARE
   add text := 'INSERT INTO core.account (number, label) VALUES (%L, ''x'')';
   r   record;
 BEGIN
-  r := t.race('salma', format(add, '61261'), 'youssef', format(add, '612611'));
+  r := t.race('aya', format(add, '61261'), 'youssef', format(add, '612611'));
   RETURN NEXT ok(r.blocked, 'the second waits for the first');
   RETURN NEXT is((SELECT parent FROM core.account WHERE number = '612611'), '61261', 'its parent is the first');
   RETURN NEXT is(core.is_postable('61261'), false, 'which is not postable any more');
-  r := t.race('salma', format(add, '61262'), 'youssef', format(add, '61262'));
+  r := t.race('aya', format(add, '61262'), 'youssef', format(add, '61262'));
   RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-REF-02)', 'the same number twice');
 END $$;
 
@@ -281,14 +281,14 @@ DECLARE
   r   record;
 BEGIN
   PERFORM t.connect('s');
-  PERFORM t.on('s', 'salma', $q$INSERT INTO core.account (number, label) VALUES ('61251', 'a'), ('61252', 'b')$q$);
-  d := (t.on('s', 'postgres', $q$SELECT t.submitted('2025-06-15', 'salma', 10, '61251')$q$)).value;
-  e := (t.on('s', 'postgres', $q$SELECT t.submitted('2025-06-15', 'salma', 10, '61252')$q$)).value;
+  PERFORM t.on('s', 'aya', $q$INSERT INTO core.account (number, label) VALUES ('61251', 'a'), ('61252', 'b')$q$);
+  d := (t.on('s', 'postgres', $q$SELECT t.submitted('2025-06-15', 'aya', 10, '61251')$q$)).value;
+  e := (t.on('s', 'postgres', $q$SELECT t.submitted('2025-06-15', 'aya', 10, '61252')$q$)).value;
   PERFORM t.disconnect('s');
-  r := t.race('kenza', t.approve(d), 'youssef', format(off, '61251'));
+  r := t.race('ilyas', t.approve(d), 'youssef', format(off, '61251'));
   RETURN NEXT ok(r.blocked, 'the deactivation waits for the posting');
   RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-REF-04)', 'then is refused');
-  r := t.race('youssef', format(off, '61252'), 'kenza', t.approve(e));
+  r := t.race('youssef', format(off, '61252'), 'ilyas', t.approve(e));
   RETURN NEXT ok(r.blocked, 'the posting waits for the deactivation');
   RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-ECR-03)', 'then is refused');
 END $$;
@@ -299,10 +299,10 @@ DECLARE
   add text := 'INSERT INTO core.party (kind, name, ice, payment_terms_days, sector_decree_ref) VALUES (''both'', %L, ''000000000000388'', %s, %L)';
   r   record;
 BEGIN
-  r := t.race('salma', format(add, 'One', 60, NULL), 'youssef', format(add, 'Two', 60, NULL));
+  r := t.race('aya', format(add, 'One', 60, NULL), 'youssef', format(add, 'Two', 60, NULL));
   RETURN NEXT ok(r.blocked, 'the second waits for the first');
   RETURN NEXT is(((r.second).code, (r.second).message)::text, '(SYNC-REF-02,"Already exists: One has this ICE")', 'then is refused, naming it');
-  RETURN NEXT is((t.run('salma', format(add, 'Three', 150, '  '))).code, 'SYNC-REF-06', '150 days with a blank decree');
+  RETURN NEXT is((t.run('aya', format(add, 'Three', 150, '  '))).code, 'SYNC-REF-06', '150 days with a blank decree');
 END $$;
 
 -- A reaction trigger holds one validation between its entry and its seal.
@@ -317,19 +317,19 @@ DECLARE
   pin  bigint;
 BEGIN
   PERFORM t.connect('s', 'a');
-  slow := (t.on('s', 'postgres', $q$SELECT t.submitted('2025-06-16', 'salma', 5)$q$)).value;
-  fast := (t.on('s', 'postgres', $q$SELECT t.draft('2025-06-16', 'salma', 3)$q$)).value;
+  slow := (t.on('s', 'postgres', $q$SELECT t.submitted('2025-06-16', 'aya', 5)$q$)).value;
+  fast := (t.on('s', 'postgres', $q$SELECT t.draft('2025-06-16', 'aya', 3)$q$)).value;
   -- Another journal: two validations in one journal take turns on its counter.
-  PERFORM t.on('s', 'salma', format('UPDATE core.draft_entry SET journal_code = ''BQ'' WHERE id = %L', fast));
-  PERFORM t.on('s', 'salma', format('SELECT core.draft_submit(%L)', fast));
+  PERFORM t.on('s', 'aya', format('UPDATE core.draft_entry SET journal_code = ''BQ'' WHERE id = %L', fast));
+  PERFORM t.on('s', 'aya', format('SELECT core.draft_submit(%L)', fast));
   PERFORM dblink_exec('s', format($q$
     CREATE FUNCTION t.hold_entry() RETURNS trigger LANGUAGE plpgsql AS
       $f$BEGIN IF NEW.draft_id = %L THEN PERFORM pg_advisory_xact_lock(4343); END IF; RETURN NULL; END$f$;
     GRANT USAGE ON SCHEMA t TO sync_engine;
     CREATE CONSTRAINT TRIGGER m_98_hold AFTER INSERT ON core.entry DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION t.hold_entry()$q$, slow));
   PERFORM t.on('s', 'postgres', 'SELECT pg_advisory_lock(4343)');
-  PERFORM dblink_send_query('a', t.call('kenza', t.approve(slow)));
-  RETURN NEXT ok(t.waits('a', 'kenza'), 'the first validation has its entry, not its seal');
+  PERFORM dblink_send_query('a', t.call('ilyas', t.approve(slow)));
+  RETURN NEXT ok(t.waits('a', 'ilyas'), 'the first validation has its entry, not its seal');
   e2 := (t.on('s', 'hicham', t.approve(fast))).value;
   pin := (SELECT id FROM core.entry_seal WHERE entry_id = e2);
   PERFORM t.on('s', 'postgres', 'SELECT pg_advisory_unlock(4343)');
@@ -348,14 +348,14 @@ DECLARE
   r record;
   b t.result;
 BEGIN
-  r := t.race('salma', x, 'youssef', x);
+  r := t.race('aya', x, 'youssef', x);
   RETURN NEXT ok(r.blocked, 'the second waits for the first');
   RETURN NEXT is(((r.first).value::json ->> 'copy_no') || ' ' || ((r.second).value::json ->> 'copy_no'), '1 2', 'copies 1 and 2');
   -- Two sessions that both read the table before either exports.
   PERFORM t.connect('s', 'a', 'b');
   PERFORM t.on('s', 'youssef', 'SELECT 1');
   PERFORM dblink_exec(c, 'BEGIN ISOLATION LEVEL REPEATABLE READ'), t.on(c, 'postgres', 'SELECT count(*) FROM core.export_log') FROM unnest(ARRAY['a', 'b']) c;
-  PERFORM t.on('a', 'salma', x);
+  PERFORM t.on('a', 'aya', x);
   PERFORM dblink_exec('a', 'COMMIT');
   b := t.on('b', 'youssef', x);
   PERFORM dblink_exec('b', 'COMMIT');
@@ -370,14 +370,14 @@ DECLARE
   r record;
 BEGIN
   PERFORM t.connect('s');
-  PERFORM t.on('s', 'salma', $q$INSERT INTO core.account (number, label) VALUES ('61253', 'a'), ('61254', 'b')$q$);
+  PERFORM t.on('s', 'aya', $q$INSERT INTO core.account (number, label) VALUES ('61253', 'a'), ('61254', 'b')$q$);
   PERFORM t.disconnect('s');
-  r := t.race('kenza', t.publish('TPA', jsonb_build_array(t.line('D', '61253', 'amount'), t.line('C', '5141', 'amount')), 'OD'),
+  r := t.race('ilyas', t.publish('TPA', jsonb_build_array(t.line('D', '61253', 'amount'), t.line('C', '5141', 'amount')), 'OD'),
               'youssef', $q$UPDATE core.account SET active = false WHERE number = '61253'$q$);
   RETURN NEXT ok(r.blocked, 'the deactivation waits for the publish');
   RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-REF-04)', 'then is refused');
   r := t.race('youssef', $q$UPDATE core.account SET active = false WHERE number = '61254'$q$,
-              'kenza', t.publish('TPB', jsonb_build_array(t.line('D', '61254', 'amount'), t.line('C', '5141', 'amount')), 'OD'));
+              'ilyas', t.publish('TPB', jsonb_build_array(t.line('D', '61254', 'amount'), t.line('C', '5141', 'amount')), 'OD'));
   RETURN NEXT ok(r.blocked, 'the publish waits for the deactivation');
   RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-ECR-03)', 'then is refused');
 END $$;
@@ -388,14 +388,14 @@ DECLARE
   add text := 'INSERT INTO core.account (number, label) VALUES (%L, ''x'')';
   r   record;
 BEGIN
-  r := t.race('kenza', t.publish('TPC', jsonb_build_array(t.line('D', '6133', 'amount'), t.line('C', '5141', 'amount')), 'OD'),
+  r := t.race('ilyas', t.publish('TPC', jsonb_build_array(t.line('D', '6133', 'amount'), t.line('C', '5141', 'amount')), 'OD'),
               'youssef', format(add, '61331'));
   RETURN NEXT ok(r.blocked, 'the sub-account waits for the publish');
   RETURN NEXT is(((r.first).code, (r.second).code, (r.second).message)::text,
                  '(,SYNC-REF-11,"Account 6133 is in use by template TPC")', 'then is refused');
   RETURN NEXT is(core.is_postable('6133'), true, 'the template keeps its account');
   r := t.race('youssef', format(add, '61341'),
-              'kenza', t.publish('TPD', jsonb_build_array(t.line('D', '6134', 'amount'), t.line('C', '5141', 'amount')), 'OD'));
+              'ilyas', t.publish('TPD', jsonb_build_array(t.line('D', '6134', 'amount'), t.line('C', '5141', 'amount')), 'OD'));
   RETURN NEXT ok(r.blocked, 'the publish waits for the sub-account');
   RETURN NEXT is(((r.first).code, (r.second).code)::text, '(,SYNC-ECR-03)', 'then is refused');
 END $$;

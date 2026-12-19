@@ -13,14 +13,14 @@ BEGIN
   PERFORM t.on('s', 'postgres', $q$SELECT t.close_upto('2025-12-31')$q$);
 
   -- The reopen first: the annual close waits, then finds December open.
-  r := t.race('hicham', reopen, 'kenza', close);
+  r := t.race('hicham', reopen, 'ilyas', close);
   RETURN NEXT ok(r.blocked, 'the annual close waits for the reopen');
   RETURN NEXT is((r.first).code, NULL, 'the reopen succeeds');
   RETURN NEXT is((r.second).code || ' ' || (r.second).message, 'SYNC-CLO-01 Year can''t close: months still open: 12/2025', 'then the close is refused');
 
   -- The annual close first: the reopen waits, then finds the year closed.
   PERFORM t.on('s', 'postgres', $q$SELECT t.close_upto('2025-12-31')$q$);
-  r := t.race('kenza', close, 'hicham', reopen);
+  r := t.race('ilyas', close, 'hicham', reopen);
   RETURN NEXT ok(r.blocked, 'the reopen waits for the annual close');
   RETURN NEXT is((r.first).code, NULL, 'the annual close succeeds');
   RETURN NEXT is((r.second).code, 'SYNC-PER-03', 'then the reopen is refused');

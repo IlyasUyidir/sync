@@ -10,12 +10,12 @@ BEGIN
   PERFORM t.connect('s', 'l', 'a');
   PERFORM t.on('s', 'postgres', $q$SELECT t.posted('2025-03-10')$q$);
   -- read on its own connection: this one must not hold draft_entry
-  RETURN NEXT is((t.on('s', 'salma', format(q, y))).value, 'A_TG 0.00 true | P_TG 0.00 true', 'before');
+  RETURN NEXT is((t.on('s', 'aya', format(q, y))).value, 'A_TG 0.00 true | P_TG 0.00 true', 'before');
   -- The bilan first reads draft_entry for its pending flag, after its valid flag: a lock there holds it in between.
   PERFORM dblink_exec('l', 'BEGIN');
   PERFORM dblink_exec('l', 'LOCK TABLE core.draft_entry IN ACCESS EXCLUSIVE MODE');
-  PERFORM dblink_send_query('a', t.call('salma', format(q, y)));
-  RETURN NEXT ok(t.waits('a', 'salma'), 'the bilan waits between its valid flag and its lines');
+  PERFORM dblink_send_query('a', t.call('aya', format(q, y)));
+  RETURN NEXT ok(t.waits('a', 'aya'), 'the bilan waits between its valid flag and its lines');
   -- a change committed meanwhile, as a migration would: a bank overdraft read as a deduction
   PERFORM dblink_exec('s', $q$UPDATE rep.layout_map SET column_kind = 'amort' WHERE layout_code = 'bilan' AND account_prefix = '514'$q$);
   PERFORM dblink_exec('l', 'COMMIT');
@@ -45,17 +45,17 @@ BEGIN
     INSERT INTO core.export_check (code, plugin, fn) VALUES ('a_hold', 'rep', 't.hold_check(text, jsonb, bigint)')$q$);
   ex := (SELECT count(*) FROM core.export_log);
   PERFORM t.on('s', 'postgres', 'SELECT pg_advisory_lock(4346)');
-  PERFORM dblink_send_query('a', t.call('kenza', q));
-  RETURN NEXT ok(t.waits('a', 'kenza'), 'the export has its seal and waits');
+  PERFORM dblink_send_query('a', t.call('ilyas', q));
+  RETURN NEXT ok(t.waits('a', 'ilyas'), 'the export has its seal and waits');
   -- meanwhile one more entry of the year is sealed and the year closes
   PERFORM t.on('s', 'postgres', $q$SELECT t.posted('2025-06-20')$q$);
-  PERFORM dblink_exec('s', format($q$UPDATE core.period SET status = 'closed', closed_at = now(), closed_by = %L WHERE fiscal_year_id = %s$q$, t.uid('kenza'), y));
-  PERFORM dblink_exec('s', format($q$UPDATE core.fiscal_year SET status = 'closed', closed_at = now(), closed_by = %L WHERE id = %s$q$, t.uid('kenza'), y));
+  PERFORM dblink_exec('s', format($q$UPDATE core.period SET status = 'closed', closed_at = now(), closed_by = %L WHERE fiscal_year_id = %s$q$, t.uid('ilyas'), y));
+  PERFORM dblink_exec('s', format($q$UPDATE core.fiscal_year SET status = 'closed', closed_at = now(), closed_by = %L WHERE id = %s$q$, t.uid('ilyas'), y));
   PERFORM t.on('s', 'postgres', 'SELECT pg_advisory_unlock(4346)');
   r := t.result_of('a');
   PERFORM dblink_exec('s', $q$DELETE FROM core.export_check WHERE code = 'a_hold'$q$);
   PERFORM t.disconnect('s', 'a');
   RETURN NEXT is(r.code, 'SYNC-REP-04', 'the year is closed, but past the stamp''s seal: refused');
   RETURN NEXT is((SELECT count(*) FROM core.export_log), ex, 'no export row');
-  RETURN NEXT is((t.run('kenza', q)).code, NULL, 'exported again: at the new seal');
+  RETURN NEXT is((t.run('ilyas', q)).code, NULL, 'exported again: at the new seal');
 END $$;

@@ -45,13 +45,13 @@ BEGIN
       ('omar',  'trial_balance', '{"as_of": "2025-06-30", "date_to": "2025-12-31"}', 'SYNC-REP-01'),
       ('omar',  'trial_balance', jsonb_build_object('year_id', (SELECT id FROM core.fiscal_year WHERE label = '2025'), 'date_from', '2025-02-01')::text, 'SYNC-REP-01'),
       ('omar',  'trial_balance', jsonb_build_object('year_id', (SELECT id FROM core.fiscal_year WHERE label = '2025'), 'date_to', '2025-06-30')::text, 'SYNC-REP-01'),
-      ('ilyas', 'security_log',  jsonb_build_object('year_id', (SELECT id FROM core.fiscal_year WHERE label = '2025'))::text, 'SYNC-REP-01'),
-      ('ilyas', 'security_log',  '{"year_id": 99999}', 'SYNC-REP-01'),
-      ('ilyas', 'security_log',  '{"date_from": "2020-01-01", "date_to": "2020-12-31"}', NULL),
-      ('salma', 'invoice',       '{}', 'SYNC-EXP-04'),
-      ('salma', 'invoice',       '{"invoice_id": ""}', 'SYNC-EXP-04'),
-      ('salma', 'invoice',       '{"invoice_id": "   "}', 'SYNC-EXP-04'),
-      ('salma', 'invoice',       '{"invoice_id": "7"}', NULL),
+      ('admin', 'security_log',  jsonb_build_object('year_id', (SELECT id FROM core.fiscal_year WHERE label = '2025'))::text, 'SYNC-REP-01'),
+      ('admin', 'security_log',  '{"year_id": 99999}', 'SYNC-REP-01'),
+      ('admin', 'security_log',  '{"date_from": "2020-01-01", "date_to": "2020-12-31"}', NULL),
+      ('aya', 'invoice',       '{}', 'SYNC-EXP-04'),
+      ('aya', 'invoice',       '{"invoice_id": ""}', 'SYNC-EXP-04'),
+      ('aya', 'invoice',       '{"invoice_id": "   "}', 'SYNC-EXP-04'),
+      ('aya', 'invoice',       '{"invoice_id": "7"}', NULL),
       ('omar',  'audit_extract', '{}', NULL)) v(who, kind, params, code) LOOP
     RETURN NEXT is((t.run(x.who, t.export(x.kind, x.params::jsonb))).code, x.code, x.kind || ' ' || x.params);
   END LOOP;
@@ -73,16 +73,16 @@ END $$;
 CREATE FUNCTION test."C15-1 each export kind is refused outside its roles"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE
-  books  text[] := ARRAY['salma', 'kenza', 'omar'];
+  books  text[] := ARRAY['aya', 'ilyas', 'omar'];
   x      record;
   who    text;
   code   text;
 BEGIN
-  FOR x IN SELECT k, CASE k WHEN 'party_data' THEN ARRAY['kenza'] WHEN 'audit_extract' THEN ARRAY['omar']
-                            WHEN 'security_log' THEN ARRAY['ilyas'] ELSE books END AS allowed
+  FOR x IN SELECT k, CASE k WHEN 'party_data' THEN ARRAY['ilyas'] WHEN 'audit_extract' THEN ARRAY['omar']
+                            WHEN 'security_log' THEN ARRAY['admin'] ELSE books END AS allowed
              FROM unnest(ARRAY['trial_balance', 'general_ledger', 'journal', 'cpc', 'bilan', 'tva_return', 'aged_balance', 'bank_reconciliation',
                          'invoice', 'ledger_csv', 'inventory_book', 'party_data', 'audit_extract', 'security_log']) k LOOP
-    FOREACH who IN ARRAY ARRAY['salma', 'kenza', 'omar', 'ilyas'] LOOP
+    FOREACH who IN ARRAY ARRAY['aya', 'ilyas', 'omar', 'admin'] LOOP
       code := (t.run(who, t.export(x.k, '{"date_from": "2025-01-01", "date_to": "2025-06-30", "invoice_id": "1"}'))).code;
       -- the role decision only: what follows it (the period, the plugins' checks) is tested where it is decided
       RETURN NEXT is(code IS NOT DISTINCT FROM 'SYNC-EXP-01', who <> ALL (x.allowed), x.k || ' by ' || who);
@@ -95,9 +95,9 @@ CREATE FUNCTION test."C15-7 an invoice id in capitals is the same invoice"() RET
 DECLARE
   i text := 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 BEGIN
-  PERFORM t.must('salma', t.export('invoice', jsonb_build_object('invoice_id', i)));
-  PERFORM t.must('salma', t.export('invoice', jsonb_build_object('invoice_id', upper(i))));
-  PERFORM t.must('salma', t.export('invoice', jsonb_build_object('invoice_id', ' ' || i || ' ')));
+  PERFORM t.must('aya', t.export('invoice', jsonb_build_object('invoice_id', i)));
+  PERFORM t.must('aya', t.export('invoice', jsonb_build_object('invoice_id', upper(i))));
+  PERFORM t.must('aya', t.export('invoice', jsonb_build_object('invoice_id', ' ' || i || ' ')));
   RETURN NEXT is((SELECT string_agg(copy_no::text, ' ' ORDER BY id) FROM core.export_log WHERE kind = 'invoice'), '1 2 3', 'copies 1, 2, 3');
 END $$;
 
@@ -109,12 +109,12 @@ DECLARE
   n  bigint;
   ex bigint;
 BEGIN
-  RETURN NEXT is((t.run('salma', t.export('trial_balance', jsonb_build_object('year_id', y, 'date_from', '2024-12-01', 'date_to', '2024-12-31')))).code,
+  RETURN NEXT is((t.run('aya', t.export('trial_balance', jsonb_build_object('year_id', y, 'date_from', '2024-12-01', 'date_to', '2024-12-31')))).code,
                  'SYNC-REP-01', 'dates outside the year named');
-  RETURN NEXT is((t.run('salma', t.export('trial_balance', jsonb_build_object('date_from', '2025-06-30', 'date_to', '2025-06-01')))).code,
+  RETURN NEXT is((t.run('aya', t.export('trial_balance', jsonb_build_object('date_from', '2025-06-30', 'date_to', '2025-06-01')))).code,
                  'SYNC-REP-01', 'reversed dates');
   -- the kinds with no fiscal year: the same audited refusal, no export row
-  FOR x IN SELECT * FROM (VALUES ('kenza', 'party_data'), ('omar', 'audit_extract'), ('ilyas', 'security_log')) v(who, k) LOOP
+  FOR x IN SELECT * FROM (VALUES ('ilyas', 'party_data'), ('omar', 'audit_extract'), ('admin', 'security_log')) v(who, k) LOOP
     n := coalesce((SELECT max(id) FROM core.audit_log), 0);
     ex := (SELECT count(*) FROM core.export_log);
     RETURN NEXT is((t.run(x.who, t.export(x.k, '{"date_from": "2025-06-30", "date_to": "2025-06-01"}'))).code, 'SYNC-REP-01', x.k || ': reversed dates');
@@ -122,20 +122,20 @@ BEGIN
                    1::bigint, x.k || ': one refusal row');
     RETURN NEXT is((SELECT count(*) FROM core.export_log), ex, x.k || ': no export row');
   END LOOP;
-  RETURN NEXT is((t.run('salma', t.export('trial_balance', jsonb_build_object('year_id', y, 'as_of', '2024-06-30')))).code,
+  RETURN NEXT is((t.run('aya', t.export('trial_balance', jsonb_build_object('year_id', y, 'as_of', '2024-06-30')))).code,
                  'SYNC-REP-01', 'an as_of outside the year named');
-  RETURN NEXT is((t.run('salma', t.export('bilan', jsonb_build_object('year_id', y, 'as_of', '2025-06-30', 'date_to', '2025-12-31')))).code,
+  RETURN NEXT is((t.run('aya', t.export('bilan', jsonb_build_object('year_id', y, 'as_of', '2025-06-30', 'date_to', '2025-12-31')))).code,
                  'SYNC-REP-01', 'an as_of with an end of its own');
-  RETURN NEXT is((t.run('salma', t.export('cpc', jsonb_build_object('year_id', y, 'as_of', '2025-06-30')))).code, 'SYNC-REP-01', 'a CPC to June');
-  RETURN NEXT is((t.run('salma', t.export('inventory_book', jsonb_build_object('year_id', y, 'date_from', '2025-04-01', 'date_to', '2025-06-30')))).code,
+  RETURN NEXT is((t.run('aya', t.export('cpc', jsonb_build_object('year_id', y, 'as_of', '2025-06-30')))).code, 'SYNC-REP-01', 'a CPC to June');
+  RETURN NEXT is((t.run('aya', t.export('inventory_book', jsonb_build_object('year_id', y, 'date_from', '2025-04-01', 'date_to', '2025-06-30')))).code,
                  'SYNC-REP-01', 'an inventory book of one quarter');
-  RETURN NEXT is((t.run('salma', t.export('bilan', jsonb_build_object('date_from', '2025-04-01', 'date_to', '2025-12-31')))).code,
+  RETURN NEXT is((t.run('aya', t.export('bilan', jsonb_build_object('date_from', '2025-04-01', 'date_to', '2025-12-31')))).code,
                  'SYNC-REP-01', 'a bilan from April');
-  RETURN NEXT is((t.run('salma', t.export('cpc', jsonb_build_object('year_id', y)))).code, NULL, 'a CPC of its whole year');
+  RETURN NEXT is((t.run('aya', t.export('cpc', jsonb_build_object('year_id', y)))).code, NULL, 'a CPC of its whole year');
   RETURN NEXT is((SELECT concat_ws(' ', s ->> 'period_from', s ->> 'period_to')
-                    FROM (SELECT t.must('salma', t.export('bilan', jsonb_build_object('year_id', y, 'as_of', '2025-06-30')))::json s) x),
+                    FROM (SELECT t.must('aya', t.export('bilan', jsonb_build_object('year_id', y, 'as_of', '2025-06-30')))::json s) x),
                  '2025-01-01 2025-06-30', 'an as_of ends the period, which starts with the year');
-  RETURN NEXT is((t.run('salma', t.export('trial_balance', '{"year_id": 99999}'))).code, 'P0002', 'an unknown year: not found');
+  RETURN NEXT is((t.run('aya', t.export('trial_balance', '{"year_id": 99999}'))).code, 'P0002', 'an unknown year: not found');
 END $$;
 
 -- C15-9: an export check that refuses a journal export and records the seal it was given.
@@ -164,11 +164,11 @@ BEGIN
   INSERT INTO core.export_check (code, plugin, fn) VALUES ('stub', 'rep', 't.export_stub(text, jsonb, bigint)');
   PERFORM t.posted('2025-06-10');
   n := (SELECT max(id) FROM core.audit_log);
-  RETURN NEXT is((t.run('salma', t.export('journal', '{"date_from": "2025-01-01", "date_to": "2025-06-30"}'))).code, 'SYNC-REP-03', 'its code');
+  RETURN NEXT is((t.run('aya', t.export('journal', '{"date_from": "2025-01-01", "date_to": "2025-06-30"}'))).code, 'SYNC-REP-03', 'its code');
   RETURN NEXT results_eq(format('SELECT category, action FROM core.audit_log WHERE id > %s', n), $q$VALUES ('refusal', 'export_log')$q$, 'one refusal row');
   RETURN NEXT is((SELECT count(*) FROM core.export_log), ex, 'no export row');
   DELETE FROM t.seen;
-  st := t.must('salma', t.export('trial_balance'))::json;
+  st := t.must('aya', t.export('trial_balance'))::json;
   RETURN NEXT is((SELECT array_agg(seal) FROM t.seen), ARRAY[(st ->> 'upto_seal')::bigint], 'the check got the stamp''s seal');
   RETURN NEXT is((SELECT array_agg(export_rows) FROM t.seen), ARRAY[ex], 'before the export row was written');
   RETURN NEXT is((SELECT array_agg(period) FROM t.seen), ARRAY[concat_ws(' ', (SELECT id FROM core.fiscal_year WHERE label = '2025'), st ->> 'period_from', st ->> 'period_to')],
@@ -178,6 +178,6 @@ BEGIN
   CREATE FUNCTION t.gone(kind text, params jsonb, upto_seal bigint) RETURNS void LANGUAGE plpgsql AS 'BEGIN END';
   INSERT INTO core.export_check (code, plugin, fn) VALUES ('stub_gone', 'rep', 't.gone(text, jsonb, bigint)');
   DROP FUNCTION t.gone(text, jsonb, bigint);
-  RETURN NEXT is((t.run('salma', t.export('trial_balance'))).code, '42883', 'a lost check: an error');
+  RETURN NEXT is((t.run('aya', t.export('trial_balance'))).code, '42883', 'a lost check: an error');
   RETURN NEXT is((SELECT count(*) FROM core.export_log), ex, 'and no export row');
 END $$;

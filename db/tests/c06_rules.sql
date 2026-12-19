@@ -19,11 +19,11 @@ DECLARE
   items jsonb := jsonb_build_array(t.item(100));
   d     uuid;
 BEGIN
-  PERFORM t.must('kenza', $q$SELECT core.tva_rate_add('T20', 0.22, '2025-07-01', 'New rate')$q$);
+  PERFORM t.must('ilyas', $q$SELECT core.tva_rate_add('T20', 0.22, '2025-07-01', 'New rate')$q$);
   UPDATE core.company SET demo_today = '2025-07-03';
-  d := t.must('salma', format('SELECT core.draft_from_template(''PUR_EXP'', %L)', t.purchase(items, '{"date": "2025-06-30"}')));
+  d := t.must('aya', format('SELECT core.draft_from_template(''PUR_EXP'', %L)', t.purchase(items, '{"date": "2025-06-30"}')));
   RETURN NEXT is((SELECT debit FROM core.draft_line WHERE draft_id = d AND account_no = '34552'), 20.00, 'a June draft built in July');
-  d := t.must('salma', format('SELECT core.draft_from_template(''PUR_EXP'', %L)', t.purchase(items, '{"date": "2025-07-01"}')));
+  d := t.must('aya', format('SELECT core.draft_from_template(''PUR_EXP'', %L)', t.purchase(items, '{"date": "2025-07-01"}')));
   RETURN NEXT is((SELECT debit FROM core.draft_line WHERE draft_id = d AND account_no = '34552'), 22.00, 'a July draft');
 END $$;
 
@@ -52,9 +52,9 @@ BEGIN
     t.publish('TPL', lines),
     $q$SELECT core.template_retire('TPL')$q$] LOOP
     SELECT max(id) INTO last FROM core.audit_log;
-    PERFORM t.must('kenza', s);
+    PERFORM t.must('ilyas', s);
     RETURN NEXT results_eq(format('SELECT category, user_id FROM core.audit_log WHERE id > %s', last),
-                           format('VALUES (''rule'', %L::uuid)', t.uid('kenza')), left(s, 60));
+                           format('VALUES (''rule'', %L::uuid)', t.uid('ilyas')), left(s, 60));
   END LOOP;
 END $$;
 
@@ -86,16 +86,16 @@ CREATE FUNCTION test."C6-8 a rate cannot start in a closed month"() RETURNS SETO
   LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM t.close_upto('2025-01-31');
-  RETURN NEXT is((t.run('kenza', $q$SELECT core.tva_rate_add('T20', 0.21, '2025-01-31', 'x')$q$)).code, 'SYNC-RULE-03', 'its last day');
-  RETURN NEXT is((t.run('kenza', $q$SELECT core.tva_rate_add('T20', 0.21, '2025-02-01', 'x')$q$)).code, NULL, 'the day after');
+  RETURN NEXT is((t.run('ilyas', $q$SELECT core.tva_rate_add('T20', 0.21, '2025-01-31', 'x')$q$)).code, 'SYNC-RULE-03', 'its last day');
+  RETURN NEXT is((t.run('ilyas', $q$SELECT core.tva_rate_add('T20', 0.21, '2025-02-01', 'x')$q$)).code, NULL, 'the day after');
 END $$;
 
 CREATE FUNCTION test."C6-9 an unbalanced template is refused"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  RETURN NEXT is((t.run('kenza', t.publish('TPL', jsonb_build_array(t.line('D', '{expense:6}', 'ht'), t.line('C', '4411', 'ttc', true))))).code,
+  RETURN NEXT is((t.run('ilyas', t.publish('TPL', jsonb_build_array(t.line('D', '{expense:6}', 'ht'), t.line('C', '4411', 'ttc', true))))).code,
                  'SYNC-RULE-04', 'the tax is missing');
-  RETURN NEXT is((t.run('kenza', t.publish('TPL', jsonb_build_array(t.line('D', '6131', 'amount'))))).code, 'SYNC-RULE-04', 'one side only');
+  RETURN NEXT is((t.run('ilyas', t.publish('TPL', jsonb_build_array(t.line('D', '6131', 'amount'))))).code, 'SYNC-RULE-04', 'one side only');
   RETURN NEXT is((SELECT count(*) FROM core.template WHERE code = 'TPL'), 0::bigint, 'nothing is kept');
 END $$;
 
@@ -125,7 +125,7 @@ END $$;
 CREATE FUNCTION test."C6-12 the odd cent of split tax is placed once"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE
-  d uuid := t.must('salma', format('SELECT core.draft_from_template(''PUR_EXP'', %L)',
+  d uuid := t.must('aya', format('SELECT core.draft_from_template(''PUR_EXP'', %L)',
               t.purchase(jsonb_build_array(t.item(250), t.item(250, 'T20', '6125')),
                          '{"deductible": false, "tax_override": {"T20": 100.01}}')));
 BEGIN
@@ -163,16 +163,16 @@ CREATE FUNCTION test."C6-15 a draft keeps its template version"() RETURNS SETOF 
 DECLARE
   p jsonb := t.purchase(jsonb_build_array(t.item(100)));
   v int := (SELECT version FROM core.template WHERE code = 'PUR_EXP' AND active);
-  d uuid := t.must('salma', format('SELECT core.draft_from_template(''PUR_EXP'', %L)', p));
+  d uuid := t.must('aya', format('SELECT core.draft_from_template(''PUR_EXP'', %L)', p));
   e bigint;
 BEGIN
   -- The new version takes another expense account, so a rebuild would show which one was used.
-  PERFORM t.must('kenza', t.publish('PUR_EXP', jsonb_build_array(
+  PERFORM t.must('ilyas', t.publish('PUR_EXP', jsonb_build_array(
     t.line('D', '6125', 'ht'), t.line('D', '34552', 'tva'), t.line('C', '4411', 'ttc', true))));
-  PERFORM t.must('kenza', $q$SELECT core.template_retire('PUR_EXP')$q$);
-  PERFORM t.must('salma', format('SELECT core.draft_regenerate(id, version, %L) FROM core.draft_entry WHERE id = %L', p, d));
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
-  e := t.must('kenza', t.approve(d));
+  PERFORM t.must('ilyas', $q$SELECT core.template_retire('PUR_EXP')$q$);
+  PERFORM t.must('aya', format('SELECT core.draft_regenerate(id, version, %L) FROM core.draft_entry WHERE id = %L', p, d));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  e := t.must('ilyas', t.approve(d));
   RETURN NEXT is((SELECT template_version FROM core.entry WHERE id = e), v, 'version');
   RETURN NEXT is((SELECT account_no FROM core.entry_line WHERE entry_id = e AND line_no = 1), '6131', 'lines of that version');
 END $$;
@@ -180,9 +180,9 @@ END $$;
 CREATE FUNCTION test."C6-16 a template has one line per side and kind"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  RETURN NEXT is((t.run('kenza', t.publish('TPL', jsonb_build_array(t.line('D', '6131', 'ht'), t.line('D', '6125', 'ht'),
+  RETURN NEXT is((t.run('ilyas', t.publish('TPL', jsonb_build_array(t.line('D', '6131', 'ht'), t.line('D', '6125', 'ht'),
                    t.line('D', '34552', 'tva'), t.line('C', '4411', 'ttc', true))))).code, 'SYNC-RULE-07', 'two ht lines on one side');
-  RETURN NEXT is((t.run('kenza', t.publish('TPL', jsonb_build_array(t.line('D', '6131', 'ht'), t.line('C', '6125', 'ht'),
+  RETURN NEXT is((t.run('ilyas', t.publish('TPL', jsonb_build_array(t.line('D', '6131', 'ht'), t.line('C', '6125', 'ht'),
                    t.line('D', '6131', 'amount'), t.line('C', '5141', 'amount'))))).code, 'SYNC-RULE-07', 'ht and amount');
 END $$;
 
@@ -191,7 +191,7 @@ CREATE FUNCTION test."C6-17 a chosen tax account is still a purchase"() RETURNS 
 DECLARE
   p jsonb := t.purchase(jsonb_build_array(t.item(100)), '{"accounts": {"tax": "34552"}}');
 BEGIN
-  PERFORM t.must('kenza', t.publish('TPL', jsonb_build_array(
+  PERFORM t.must('ilyas', t.publish('TPL', jsonb_build_array(
     t.line('D', '{expense:6}', 'ht'), t.line('D', '{tax:3455}', 'tva'), t.line('C', '4411', 'ttc', true))));
   RETURN NEXT is((t.preview(p, 'TPL')).value, '6131 T20 D 100.00 | 34552 T20 D 20.00 | 4411 C 120.00', 'deductible');
   RETURN NEXT is((t.preview(p || '{"deductible": false}', 'TPL')).value, '6131 T20 D 120.00 | 4411 C 120.00', 'not deductible');
@@ -200,22 +200,22 @@ END $$;
 CREATE FUNCTION test."C6-21 a template on an unknown account is refused"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  RETURN NEXT is((t.run('kenza', t.publish('TPL', jsonb_build_array(t.line('D', '6999', 'amount'), t.line('C', '5141', 'amount'))))).code,
+  RETURN NEXT is((t.run('ilyas', t.publish('TPL', jsonb_build_array(t.line('D', '6999', 'amount'), t.line('C', '5141', 'amount'))))).code,
                  'SYNC-ECR-03', 'no such account');
-  RETURN NEXT is((t.run('kenza', t.publish('TPL', jsonb_build_array(t.line('D', '3455', 'amount'), t.line('C', '5141', 'amount'))))).code,
+  RETURN NEXT is((t.run('ilyas', t.publish('TPL', jsonb_build_array(t.line('D', '3455', 'amount'), t.line('C', '5141', 'amount'))))).code,
                  'SYNC-ECR-03', 'an account with sub-accounts');
 END $$;
 
 CREATE FUNCTION test."C6-22 a template's tva line sits on 4455 for sales, under 3455 otherwise"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  RETURN NEXT is((t.run('kenza', t.publish('TPL', jsonb_build_array(
+  RETURN NEXT is((t.run('ilyas', t.publish('TPL', jsonb_build_array(
     t.line('D', '{expense:6}', 'ht'), t.line('D', '4455', 'tva'), t.line('C', '4411', 'ttc', true))))).code, 'SYNC-RULE-02', 'a purchase on 4455');
-  RETURN NEXT is((t.run('kenza', t.publish('TPL', jsonb_build_array(
+  RETURN NEXT is((t.run('ilyas', t.publish('TPL', jsonb_build_array(
     t.line('D', '3421', 'ttc', true), t.line('C', '{revenue:71}', 'ht'), t.line('C', '34552', 'tva'))))).code, 'SYNC-RULE-02', 'a sale on 34552');
-  RETURN NEXT is((t.run('kenza', t.publish('TPL', jsonb_build_array(
+  RETURN NEXT is((t.run('ilyas', t.publish('TPL', jsonb_build_array(
     t.line('D', '{asset:2}', 'ht'), t.line('D', '34551', 'tva'), t.line('C', '4481', 'ttc', true))))).code, NULL, 'an asset purchase on 34551');
-  RETURN NEXT is((t.run('kenza', t.publish('TPL2', jsonb_build_array(
+  RETURN NEXT is((t.run('ilyas', t.publish('TPL2', jsonb_build_array(
     t.line('D', '{customer:3421}', 'ttc', true), t.line('C', '{revenue:71}', 'ht'), t.line('C', '34552', 'tva')), 'VTE'))).code, 'SYNC-RULE-02', 'a sale by prefix 3421 on 34552');
 END $$;
 

@@ -115,19 +115,19 @@ BEGIN
 END
 $$;
 
--- ------------------------------------------------------------------ books helpers (Salma makes, Kenza validates)
+-- ------------------------------------------------------------------ books helpers (Aya makes, Ilyas validates)
 -- Each returns the statements of its requests, in order, for \gexec.
 
--- Submitted by Salma, then validated by Kenza: the draft kept as `draft` (the validated entry kept as `entry`).
+-- Submitted by Aya, then validated by Ilyas: the draft kept as `draft` (the validated entry kept as `entry`).
 CREATE FUNCTION pg_temp.post_steps(draft text, stage text DEFAULT 'posted', entry text DEFAULT NULL) RETURNS SETOF text
   LANGUAGE plpgsql
 AS $$
 BEGIN
   IF stage IN ('submitted', 'posted') THEN
-    RETURN NEXT pg_temp.req('salma', format('SELECT core.draft_submit({%s})', draft));
+    RETURN NEXT pg_temp.req('aya', format('SELECT core.draft_submit({%s})', draft));
   END IF;
   IF stage = 'posted' THEN
-    RETURN NEXT pg_temp.req('kenza', format('SELECT core.draft_approve(d.id, d.version) FROM core.draft_entry d WHERE d.id = {%s}', draft), entry);
+    RETURN NEXT pg_temp.req('ilyas', format('SELECT core.draft_approve(d.id, d.version) FROM core.draft_entry d WHERE d.id = {%s}', draft), entry);
   END IF;
 END
 $$;
@@ -139,11 +139,11 @@ CREATE FUNCTION pg_temp.invoice(key text, kind text, party text, on_date date, h
   LANGUAGE plpgsql
 AS $$
 BEGIN
-  RETURN NEXT pg_temp.req('salma', format(
+  RETURN NEXT pg_temp.req('aya', format(
     'SELECT inv.invoice_create(jsonb_strip_nulls(jsonb_build_object(''kind'', %L, ''party_id'', (SELECT id FROM core.party WHERE name = %L), ''invoice_date'', %L, ''supplier_number'', %L, ''items'', %L::jsonb)))',
     kind, party, on_date, supplier_number,
     jsonb_build_array(jsonb_build_object('description', label, 'quantity', 1, 'unit_price', ht, 'tva_code', code, 'account_no', account))), key);
-  RETURN NEXT pg_temp.req('salma', format('SELECT draft_id FROM inv.v_invoice WHERE id = {%s}', key), key || '-draft');
+  RETURN NEXT pg_temp.req('aya', format('SELECT draft_id FROM inv.v_invoice WHERE id = {%s}', key), key || '-draft');
   RETURN QUERY SELECT * FROM pg_temp.post_steps(key || '-draft', stage);
 END
 $$;
@@ -154,7 +154,7 @@ CREATE FUNCTION pg_temp.pay(key text, on_date date, amount numeric DEFAULT NULL,
   LANGUAGE plpgsql
 AS $$
 BEGIN
-  RETURN NEXT pg_temp.req('salma', format(
+  RETURN NEXT pg_temp.req('aya', format(
     'SELECT inv.payment_draft((SELECT party_id FROM inv.v_invoice WHERE id = {%s}), jsonb_strip_nulls(jsonb_build_array(jsonb_build_object(''invoice_id'', {%s}, ''amount'', %s::numeric))), %L, %L, %L, NULL, %L, ''BQ'', %s)',
     key, key, coalesce(amount::text, 'NULL'), method, coalesce(reference, 'VIR-' || key),
     CASE WHEN method = 'cheque' THEN on_date END, on_date, coalesce(amount::text, 'NULL')), 'pay-' || key || '-draft');
@@ -162,16 +162,16 @@ BEGIN
 END
 $$;
 
--- An entry written by Salma: lines [[account, debit, credit, tva code, party name]]; its draft kept as `key`.
+-- An entry written by Aya: lines [[account, debit, credit, tva code, party name]]; its draft kept as `key`.
 CREATE FUNCTION pg_temp.hand(key text, journal text, on_date date, label text, piece_ref text, lines jsonb,
                              stage text DEFAULT 'posted') RETURNS SETOF text
   LANGUAGE plpgsql
 AS $$
 BEGIN
-  RETURN NEXT pg_temp.req('salma', format(
+  RETURN NEXT pg_temp.req('aya', format(
     'INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES (%L, %L, %L, %L) RETURNING id',
     journal, on_date, label, piece_ref), key);
-  RETURN NEXT pg_temp.req('salma', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code, party_id)
+  RETURN NEXT pg_temp.req('aya', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code, party_id)
     SELECT {%s}, n, l ->> 0, (l ->> 1)::numeric, (l ->> 2)::numeric, l ->> 3, (SELECT p.id FROM core.party p WHERE p.name = l ->> 4)
       FROM jsonb_array_elements(%L) WITH ORDINALITY x(l, n)$q$, key, lines));
   RETURN QUERY SELECT * FROM pg_temp.post_steps(key, stage, key || '-entry');
@@ -192,39 +192,39 @@ BEGIN
   IF cardinality(not_yet) > 0 THEN
     v_ids := 'ARRAY[' || (SELECT string_agg(format('{%s}', k), ', ') FROM unnest(not_yet) k) || ']::bigint[]';
   END IF;
-  -- the books' lines, read by Salma as she would on screen
-  RETURN NEXT pg_temp.req('salma', format($q$SELECT coalesce(jsonb_agg(jsonb_build_object('op_date', e.entry_date,
+  -- the books' lines, read by Aya as she would on screen
+  RETURN NEXT pg_temp.req('aya', format($q$SELECT coalesce(jsonb_agg(jsonb_build_object('op_date', e.entry_date,
       'label', upper(left(e.label, 40)), 'amount', l.debit - l.credit, 'line', l.id) ORDER BY e.entry_date, l.id), '[]') || %L::jsonb
       FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id
      WHERE l.account_no = '5141' AND e.entry_date BETWEEN %L AND %L AND e.journal_code <> 'OD' AND e.id <> ALL (%s)$q$,
     not_booked, date_from, date_to, v_ids), key || '-lines');
-  RETURN NEXT pg_temp.req('salma', format($q$SELECT bank.statement_import('5141', (SELECT min(id) FROM bank.import_profile WHERE account_no = '5141'),
+  RETURN NEXT pg_temp.req('aya', format($q$SELECT bank.statement_import('5141', (SELECT min(id) FROM bank.import_profile WHERE account_no = '5141'),
       %L, sha256(%L::bytea), %L, %L, %s, %s + (SELECT coalesce(sum((x ->> 'amount')::numeric), 0) FROM jsonb_array_elements({%s}::jsonb) x),
       (SELECT jsonb_agg(x - 'line') FROM jsonb_array_elements({%s}::jsonb) x)) ->> 'statement_id'$q$,
     'releve-' || to_char(date_from, 'YYYY-MM') || '.csv', 'releve ' || date_from, date_from, date_to, v_open, v_open,
     key || '-lines', key || '-lines'), key);
-  RETURN NEXT pg_temp.req('salma', format($q$SELECT closing_balance FROM bank.statement WHERE id = {%s}$q$, key), key || '-closing');
+  RETURN NEXT pg_temp.req('aya', format($q$SELECT closing_balance FROM bank.statement WHERE id = {%s}$q$, key), key || '-closing');
 END
 $$;
 
 -- The statement `key`'s lines matched to the books' lines they came from, one request each. Its own query reads the
--- statement's lines as Salma (one request), so it runs once the statement is imported.
+-- statement's lines as Aya (one request), so it runs once the statement is imported.
 CREATE FUNCTION pg_temp.matches(key text) RETURNS SETOF text
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  v_sl jsonb := pg_temp.act('salma', format('SELECT jsonb_agg(id ORDER BY id) FROM bank.statement_line WHERE statement_id = {%s}', key))::jsonb;
+  v_sl jsonb := pg_temp.act('aya', format('SELECT jsonb_agg(id ORDER BY id) FROM bank.statement_line WHERE statement_id = {%s}', key))::jsonb;
   v_bl jsonb := (SELECT x.value::jsonb FROM val x WHERE x.key = matches.key || '-lines');
 BEGIN
   RETURN QUERY
-    SELECT pg_temp.req('salma', format('SELECT bank.match(ARRAY[%s]::bigint[], ARRAY[%s]::bigint[], NULL)', v_sl ->> (b.n - 1)::int, b.l ->> 'line'))
+    SELECT pg_temp.req('aya', format('SELECT bank.match(ARRAY[%s]::bigint[], ARRAY[%s]::bigint[], NULL)', v_sl ->> (b.n - 1)::int, b.l ->> 'line'))
       FROM jsonb_array_elements(v_bl) WITH ORDINALITY b(l, n)
      WHERE b.l ? 'line'
      ORDER BY b.n;
 END
 $$;
 
--- A month's TVA return prepared by Salma, validated by Kenza (unless nil), its filing recorded on the demo date;
+-- A month's TVA return prepared by Aya, validated by Ilyas (unless nil), its filing recorded on the demo date;
 -- kept as `tva-<yyyy-mm>`.
 CREATE FUNCTION pg_temp.tva_return(month date) RETURNS SETOF text
   LANGUAGE plpgsql
@@ -232,14 +232,14 @@ AS $$
 DECLARE
   k text := 'tva-' || to_char(month, 'YYYY-MM');
 BEGIN
-  RETURN NEXT pg_temp.req('salma', format('SELECT tva.prepare(%L, %L) ->> ''return_id''', month, (month + interval '1 month - 1 day')::date), k);
-  RETURN NEXT pg_temp.req('salma', format('SELECT draft_id FROM tva.return WHERE id = {%s}', k), k || '-draft');
-  RETURN NEXT format('SELECT pg_temp.act(%L, %L) WHERE pg_temp.fill(%L) IS NOT NULL', 'salma',
+  RETURN NEXT pg_temp.req('aya', format('SELECT tva.prepare(%L, %L) ->> ''return_id''', month, (month + interval '1 month - 1 day')::date), k);
+  RETURN NEXT pg_temp.req('aya', format('SELECT draft_id FROM tva.return WHERE id = {%s}', k), k || '-draft');
+  RETURN NEXT format('SELECT pg_temp.act(%L, %L) WHERE pg_temp.fill(%L) IS NOT NULL', 'aya',
                      format('SELECT core.draft_submit({%s})', k || '-draft'), format('{%s}', k || '-draft'));
-  RETURN NEXT format('SELECT pg_temp.act(%L, %L) WHERE pg_temp.fill(%L) IS NOT NULL', 'kenza',
+  RETURN NEXT format('SELECT pg_temp.act(%L, %L) WHERE pg_temp.fill(%L) IS NOT NULL', 'ilyas',
                      format('SELECT core.draft_approve(d.id, d.version) FROM core.draft_entry d WHERE d.id = {%s}', k || '-draft'),
                      format('{%s}', k || '-draft'));
-  RETURN NEXT pg_temp.req('salma', format('SELECT tva.record_filing({%s}, core.today(), %L)', k, 'SIMPL-' || to_char(month, 'YYYYMM')));
+  RETURN NEXT pg_temp.req('aya', format('SELECT tva.record_filing({%s}, core.today(), %L)', k, 'SIMPL-' || to_char(month, 'YYYYMM')));
 END
 $$;
 
@@ -250,28 +250,28 @@ AS $$
 DECLARE
   k text := 'tva-' || to_char(month, 'YYYY-MM');
 BEGIN
-  RETURN NEXT pg_temp.req('salma', format('SELECT tva.payment_draft({%s}, ''BQ'')', k), k || '-pay');
+  RETURN NEXT pg_temp.req('aya', format('SELECT tva.payment_draft({%s}, ''BQ'')', k), k || '-pay');
   RETURN QUERY SELECT * FROM pg_temp.post_steps(k || '-pay');
 END
 $$;
 
--- A month closed by Kenza once Salma has ticked its checklist.
+-- A month closed by Ilyas once Aya has ticked its checklist.
 CREATE FUNCTION pg_temp.close_month(month date) RETURNS SETOF text
   LANGUAGE plpgsql
 AS $$
 DECLARE
   p text := format('(SELECT id FROM core.period WHERE starts_on = %L)', month);
 BEGIN
-  RETURN NEXT pg_temp.req('salma', format('SELECT close.tick_set(''cash_counted'', %s, true, NULL)', p));
-  RETURN NEXT pg_temp.req('salma', format('SELECT close.tick_set(''payroll_booked'', %s, true, NULL)', p));
-  RETURN NEXT pg_temp.req('kenza', format('SELECT core.period_close(%s)', p));
+  RETURN NEXT pg_temp.req('aya', format('SELECT close.tick_set(''cash_counted'', %s, true, NULL)', p));
+  RETURN NEXT pg_temp.req('aya', format('SELECT close.tick_set(''payroll_booked'', %s, true, NULL)', p));
+  RETURN NEXT pg_temp.req('ilyas', format('SELECT core.period_close(%s)', p));
 END
 $$;
 
--- A document uploaded to the Inbox by Salma (C17.4), kept as `key`. One request.
+-- A document uploaded to the Inbox by Aya (C17.4), kept as `key`. One request.
 CREATE FUNCTION pg_temp.upload(key text, file_base64 text, filename text) RETURNS text
   LANGUAGE sql
-  RETURN pg_temp.keep(key, pg_temp.act('salma', format('SELECT core.document_upload(decode(%L, ''base64''))', file_base64),
+  RETURN pg_temp.keep(key, pg_temp.act('aya', format('SELECT core.document_upload(decode(%L, ''base64''))', file_base64),
                                        '/rpc/document_upload', jsonb_build_object('sync-filename', filename)));
 
 -- One failed sign-in on an email from an address (C14.16); returns the refusal's code. One request.

@@ -1,0 +1,21 @@
+.shell {
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-ink);
+  background: var(--c-paper);
+  min-height: 900px;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.shell-main {
+  flex: 999 1 560px;
+  min-width: 0;
+  padding: 28px 48px 64px 16px;
+  box-sizing: border-box;
+}
+
+.shell-page {
+  max-width: 1200px;
+  margin: 0 auto;
+}

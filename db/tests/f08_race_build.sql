@@ -26,7 +26,7 @@ BEGIN
     UPDATE core.company SET demo_today = '2026-01-05'$q$);
   PERFORM dblink_exec('a', 'BEGIN');
   first := (SELECT (r.value, r.code, r.message, r.detail)::t.result
-              FROM dblink('a', t.call_as('kenza', build, 'sync_close')) r(value text, code text, message text, detail text));
+              FROM dblink('a', t.call_as('ilyas', build, 'sync_close')) r(value text, code text, message text, detail text));
   PERFORM dblink_send_query('b', t.call_as('hicham', build, 'sync_close'));
   blocked := t.waits('b', 'hicham');
   PERFORM dblink_exec('a', 'COMMIT');

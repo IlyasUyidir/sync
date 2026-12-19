@@ -1,0 +1,45 @@
+// P9.4: the mockup's inline SVGs, paths unchanged; colours come from CSS (P9.2).
+import type { ReactNode } from 'react';
+
+type Props = { size: number; stroke: string; children: ReactNode; join?: boolean };
+
+function Stroke({ size, stroke, children, join = true }: Props) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke}
+      strokeLinecap="round" strokeLinejoin={join ? 'round' : undefined} aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+export function Logo() {
+  return (
+    <svg className="logo" width="30" height="30" viewBox="0 0 30 30" role="img" aria-label="Sync">
+      <rect className="logo-a" x="2" y="8" width="18" height="5" rx="2.5"></rect>
+      <rect className="logo-b" x="10" y="17" width="18" height="5" rx="2.5"></rect>
+    </svg>
+  );
+}
+
+export const HomeIcon = () => <Stroke size={22} stroke="1.8"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" /></Stroke>;
+export const InboxIcon = () => (
+  <Stroke size={22} stroke="1.8"><path d="M4 13l2.5-8h11L20 13v6H4z" /><path d="M4 13h5l1 2h4l1-2h5" /></Stroke>
+);
+export const JournalIcon = () => <Stroke size={22} stroke="1.8"><path d="M12 4v16M4 8h16" /></Stroke>;
+export const InvoicesIcon = () => (
+  <Stroke size={22} stroke="1.8"><path d="M6 3h9l4 4v14H6z" /><path d="M9 12h7M9 16h5" /></Stroke>
+);
+export const BankIcon = () => (
+  <Stroke size={22} stroke="1.8"><path d="M3 10l9-6 9 6" /><path d="M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18" /></Stroke>
+);
+export const ReportsIcon = () => <Stroke size={22} stroke="1.8"><path d="M5 20V10M12 20V4M19 20v-7" /></Stroke>;
+export const CloseIcon = () => (
+  <Stroke size={22} stroke="1.8"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" /></Stroke>
+);
+export const CalendarIcon = () => (
+  <Stroke size={16} stroke="2"><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></Stroke>
+);
+export const ChevronIcon = () => <Stroke size={14} stroke="2.4"><path d="M6 9l6 6 6-6" /></Stroke>;
+export const SearchIcon = () => (
+  <Stroke size={16} stroke="2.2" join={false}><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></Stroke>
+);

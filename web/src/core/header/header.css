@@ -1,0 +1,88 @@
+/* P9.5: the mockup's screen header: title, headline, period button, search button. */
+.header {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--gap-12) var(--gap-24);
+  flex-wrap: wrap;
+}
+
+.header-title {
+  margin: 0;
+  font-size: var(--fs-104);
+  line-height: var(--lh-p8);
+  font-weight: var(--fw-800);
+  font-stretch: var(--fx-62);
+  letter-spacing: var(--ls-mp01em);
+}
+
+.header-headline {
+  margin: 0 0 4px;
+  font-size: var(--fs-24);
+  line-height: var(--lh-1p2);
+  font-weight: var(--fw-500);
+  font-stretch: var(--fx-87p5);
+}
+
+.header-space {
+  flex: 1;
+}
+
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-12);
+  flex-wrap: wrap;
+}
+
+.period {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-8);
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--r-999);
+  border: 2px solid var(--c-line);
+  background: transparent;
+  color: var(--c-ink);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-15);
+  font-weight: var(--fw-600);
+  cursor: pointer;
+}
+
+.search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-10);
+  min-height: 44px;
+  min-width: 170px;
+  padding: 0 10px 0 16px;
+  border-radius: var(--r-999);
+  border: 0;
+  background: var(--c-card);
+  color: var(--c-muted);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-15);
+  cursor: pointer;
+  box-shadow: var(--sh-10);
+}
+
+.period:hover,
+.search:hover {
+  background: var(--c-e0ded8);
+}
+
+.search-label {
+  flex: 1;
+  text-align: left;
+}
+
+.search kbd {
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-600);
+  padding: 3px 8px;
+  border-radius: var(--r-8);
+  background: var(--c-paper);
+  color: var(--c-ink);
+}

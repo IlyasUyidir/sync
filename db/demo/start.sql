@@ -5,5 +5,5 @@
 \set VERBOSITY terse
 BEGIN;
 SELECT core.demo_start('2024-12-22');
-SELECT core.sysadmin_bootstrap('ilyas@sync-demo.ma', 'Ilyas Bouazza', :'boot');
+SELECT core.sysadmin_bootstrap('admin@sync-demo.ma', 'Sync Admin', :'boot');
 COMMIT;

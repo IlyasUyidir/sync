@@ -8,13 +8,13 @@ CREATE FUNCTION t.posted_sale() RETURNS uuid
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  i uuid := t.must('salma', format('SELECT inv.invoice_create(%L)', jsonb_build_object('kind', 'sale', 'party_id', t.party('Souk'),
+  i uuid := t.must('aya', format('SELECT inv.invoice_create(%L)', jsonb_build_object('kind', 'sale', 'party_id', t.party('Souk'),
               'invoice_date', '2025-06-10', 'items', jsonb_build_array(jsonb_build_object('description', 'Goods', 'quantity', 1,
               'unit_price', 1000, 'tva_code', 'EXO', 'account_no', '7111')))))::uuid;
   d uuid := (SELECT draft_id FROM inv.invoice WHERE id = i);
 BEGIN
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
-  PERFORM t.must('kenza', t.approve(d));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  PERFORM t.must('ilyas', t.approve(d));
   RETURN i;
 END
 $$;
@@ -24,13 +24,13 @@ CREATE FUNCTION t.posted_purchase() RETURNS uuid
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  i uuid := t.must('salma', format('SELECT inv.invoice_create(%L)', jsonb_build_object('kind', 'purchase', 'party_id', t.party('Atlas'),
+  i uuid := t.must('aya', format('SELECT inv.invoice_create(%L)', jsonb_build_object('kind', 'purchase', 'party_id', t.party('Atlas'),
               'supplier_number', 'R-120', 'invoice_date', '2025-06-10', 'items', jsonb_build_array(jsonb_build_object('description', 'Supplies',
               'quantity', 1, 'unit_price', 100, 'tva_code', 'T20', 'account_no', '6111')))))::uuid;
   d uuid := (SELECT draft_id FROM inv.invoice WHERE id = i);
 BEGIN
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
-  PERFORM t.must('kenza', t.approve(d));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  PERFORM t.must('ilyas', t.approve(d));
   RETURN i;
 END
 $$;
@@ -40,12 +40,12 @@ CREATE FUNCTION t.paid_by_hand() RETURNS bigint
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  d uuid := t.must('salma', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES ('BQ', '2025-06-20', 'By hand', 'H-1') RETURNING id$q$);
+  d uuid := t.must('aya', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES ('BQ', '2025-06-20', 'By hand', 'H-1') RETURNING id$q$);
 BEGIN
-  PERFORM t.must('salma', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, party_id, debit, credit)
+  PERFORM t.must('aya', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, party_id, debit, credit)
                                    VALUES (%1$L, 1, '4411', %2$L, 120, 0), (%1$L, 2, '5141', NULL, 0, 120)$q$, d, t.party('Atlas')));
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
-  RETURN t.must('kenza', t.approve(d))::bigint;
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  RETURN t.must('ilyas', t.approve(d))::bigint;
 END
 $$;
 
@@ -61,13 +61,13 @@ DECLARE
 BEGIN
   PERFORM t.connect('s');
   i := btrim((t.on('s', 'postgres', 'SELECT t.posted_sale()')).value, '"');
-  c1 := btrim((t.on('s', 'salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"items": [{"line_no": 1, "unit_price": 600}]}'))).value, '"');
-  c2 := btrim((t.on('s', 'salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"items": [{"line_no": 1, "unit_price": 600}]}'))).value, '"');
+  c1 := btrim((t.on('s', 'aya', format('SELECT inv.credit_note_create(%L, %L)', i, '{"items": [{"line_no": 1, "unit_price": 600}]}'))).value, '"');
+  c2 := btrim((t.on('s', 'aya', format('SELECT inv.credit_note_create(%L, %L)', i, '{"items": [{"line_no": 1, "unit_price": 600}]}'))).value, '"');
   PERFORM t.disconnect('s');
   d1 := (SELECT draft_id FROM inv.invoice WHERE id = c1);
   d2 := (SELECT draft_id FROM inv.invoice WHERE id = c2);
   -- The second submit checks once the first has committed: a submitted credit note already holds its amount.
-  r := t.race('salma', format('SELECT core.draft_submit(%L)', d1), 'salma', format('SELECT core.draft_submit(%L)', d2));
+  r := t.race('aya', format('SELECT core.draft_submit(%L)', d1), 'aya', format('SELECT core.draft_submit(%L)', d2));
   RETURN NEXT ok(r.blocked, 'the second submit waits for the first');
   RETURN NEXT is((r.first).code, NULL, 'the first submits');
   RETURN NEXT is((r.second).code || ' ' || (r.second).message, 'SYNC-ECR-15 Blocked by: Credit note exceeds what remains to credit (400,00) (SYNC-INV-03)',
@@ -86,15 +86,15 @@ DECLARE
 BEGIN
   PERFORM t.connect('s');
   i := btrim((t.on('s', 'postgres', 'SELECT t.posted_sale()')).value, '"');
-  p1 := btrim((t.on('s', 'salma', format('SELECT inv.payment_draft(%L, %L, %L, %L)', t.party('Souk'),
+  p1 := btrim((t.on('s', 'aya', format('SELECT inv.payment_draft(%L, %L, %L, %L)', t.party('Souk'),
                  jsonb_build_array(jsonb_build_object('invoice_id', i, 'amount', 700)), 'transfer', 'VIR-1'))).value, '"');
   -- In the cash journal: two journals keep the entry counters apart, so only the matching itself can make them wait.
-  p2 := btrim((t.on('s', 'salma', format('SELECT inv.payment_draft(%L, %L, %L)', t.party('Souk'),
+  p2 := btrim((t.on('s', 'aya', format('SELECT inv.payment_draft(%L, %L, %L)', t.party('Souk'),
                  jsonb_build_array(jsonb_build_object('invoice_id', i, 'amount', 700)), 'cash'))).value, '"');
-  PERFORM t.on('s', 'salma', format('SELECT core.draft_submit(%L)', p1));
-  PERFORM t.on('s', 'salma', format('SELECT core.draft_submit(%L)', p2));
+  PERFORM t.on('s', 'aya', format('SELECT core.draft_submit(%L)', p1));
+  PERFORM t.on('s', 'aya', format('SELECT core.draft_submit(%L)', p2));
   PERFORM t.disconnect('s');
-  r := t.race('kenza', t.approve(p1), 'hicham', t.approve(p2));
+  r := t.race('ilyas', t.approve(p1), 'hicham', t.approve(p2));
   RETURN NEXT ok(r.blocked, 'the second validation waits for the first');
   RETURN NEXT is((r.first).code, NULL, 'the first posts');
   RETURN NEXT is((r.second).code || ' ' || (r.second).message, 'SYNC-INV-09 Amount is more than what remains to match (300,00)', 'the second is refused');
@@ -112,17 +112,17 @@ DECLARE
 BEGIN
   PERFORM t.connect('s', 'a', 'b');
   FOR n IN 1..2 LOOP
-    i2 := btrim((t.on('s', 'salma', format('SELECT inv.invoice_create(%L)', jsonb_build_object('kind', 'sale', 'party_id', t.party('Souk'),
+    i2 := btrim((t.on('s', 'aya', format('SELECT inv.invoice_create(%L)', jsonb_build_object('kind', 'sale', 'party_id', t.party('Souk'),
            'invoice_date', '2025-06-10', 'items', jsonb_build_array(jsonb_build_object('description', 'Goods', 'quantity', 1,
            'unit_price', 120, 'tva_code', 'EXO', 'account_no', '7111')))))).value, '"');
     d1 := d2;
     d2 := (SELECT draft_id FROM inv.invoice WHERE id = i2);
-    PERFORM t.on('s', 'salma', format('SELECT core.draft_submit(%L)', d2));
+    PERFORM t.on('s', 'aya', format('SELECT core.draft_submit(%L)', d2));
   END LOOP;
   -- A validates a first sale and has not committed. B validates a second: its checks pass, then it waits for A.
   -- Meanwhile the company ICE is cleared and committed; then A commits and B goes on to the numbering.
   PERFORM dblink_exec('a', 'BEGIN');
-  PERFORM t.on('a', 'kenza', t.approve(d1));
+  PERFORM t.on('a', 'ilyas', t.approve(d1));
   PERFORM dblink_send_query('b', t.call('hicham', t.approve(d2)));
   w := t.waits('b', 'hicham');
   -- (with no audit row, so it does not queue behind A's audit chain and commits now, while B waits)
@@ -148,7 +148,7 @@ BEGIN
   i := btrim((t.on('s', 'postgres', 'SELECT t.posted_purchase()')).value, '"');
   e := (t.on('s', 'postgres', 'SELECT t.paid_by_hand()')).value::bigint;
   PERFORM t.disconnect('s');
-  r := t.race('salma', format('SELECT core.entry_reverse(%s)', e),
+  r := t.race('aya', format('SELECT core.entry_reverse(%s)', e),
               'youssef', format('SELECT inv.allocate(%s, %s, 120)', (SELECT id FROM core.entry_line WHERE entry_id = e AND account_no = '4411'),
                                 (SELECT party_line_id FROM inv.v_invoice WHERE id = i)));
   RETURN NEXT ok(r.blocked, 'the match waits for the reversal request');

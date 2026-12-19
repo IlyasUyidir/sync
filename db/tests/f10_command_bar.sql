@@ -8,55 +8,55 @@ INSERT INTO core.party (kind, name, is_professional, ice, city) VALUES ('custome
 
 CREATE FUNCTION t.sale(customer uuid, price numeric, more jsonb DEFAULT '{}', code text DEFAULT 'T20') RETURNS uuid
   LANGUAGE sql
-  RETURN t.must('salma', format('SELECT inv.invoice_create(%L)', jsonb_build_object(
+  RETURN t.must('aya', format('SELECT inv.invoice_create(%L)', jsonb_build_object(
     'kind', 'sale', 'party_id', customer, 'invoice_date', '2025-06-10',
     'items', jsonb_build_array(jsonb_build_object('description', 'Goods', 'quantity', 1, 'unit_price', price,
                                                   'tva_code', code, 'account_no', '7111'))) || more))::uuid;
 
 CREATE FUNCTION t.buy(supplier uuid, number text, price numeric, more jsonb DEFAULT '{}') RETURNS uuid
   LANGUAGE sql
-  RETURN t.must('salma', format('SELECT inv.invoice_create(%L)', jsonb_build_object(
+  RETURN t.must('aya', format('SELECT inv.invoice_create(%L)', jsonb_build_object(
     'kind', 'purchase', 'party_id', supplier, 'supplier_number', number, 'invoice_date', '2025-06-10',
     'items', jsonb_build_array(jsonb_build_object('description', 'Supplies', 'quantity', 1, 'unit_price', price,
                                                   'tva_code', 'T20', 'account_no', '6111'))) || more))::uuid;
 
--- Submits as Salma, validates as Kenza; returns the entry id.
+-- Submits as Aya, validates as Ilyas; returns the entry id.
 CREATE FUNCTION t.post(i uuid) RETURNS bigint
   LANGUAGE plpgsql
 AS $$
 DECLARE
   d uuid := coalesce((SELECT x.draft_id FROM inv.invoice x WHERE x.id = i), i);
 BEGIN
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
-  RETURN t.must('kenza', t.approve(d))::bigint;
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  RETURN t.must('ilyas', t.approve(d))::bigint;
 END
 $$;
 
 -- A bank payment of `amount` on one invoice, posted.
 CREATE FUNCTION t.pay(party uuid, i uuid, amount numeric) RETURNS bigint
   LANGUAGE sql
-  RETURN t.post(btrim(t.must('salma', format('SELECT inv.payment_draft(%L, %L, ''transfer'', ''VIR-1'', NULL, NULL, ''2025-06-20'', NULL, %L)',
+  RETURN t.post(btrim(t.must('aya', format('SELECT inv.payment_draft(%L, %L, ''transfer'', ''VIR-1'', NULL, NULL, ''2025-06-20'', NULL, %L)',
                   party, jsonb_build_array(jsonb_build_object('invoice_id', i, 'amount', amount)), amount)), '"')::uuid);
 
 -- A credit note of `ttc` on a T20 purchase, posted.
 CREATE FUNCTION t.credit(i uuid, ttc numeric) RETURNS bigint
   LANGUAGE sql
-  RETURN t.post(t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', i, jsonb_build_object(
+  RETURN t.post(t.must('aya', format('SELECT inv.credit_note_create(%L, %L)', i, jsonb_build_object(
                   'supplier_number', 'AV-' || left(i::text, 8),
                   'items', jsonb_build_array(jsonb_build_object('line_no', 1, 'unit_price', round(ttc / 1.2, 2))))))::uuid);
 
 CREATE FUNCTION t.v(i uuid, col text DEFAULT 'open_amount') RETURNS text
   LANGUAGE sql
-  RETURN t.must('salma', format('SELECT %s FROM inv.v_invoice WHERE id = %L', col, i));
+  RETURN t.must('aya', format('SELECT %s FROM inv.v_invoice WHERE id = %L', col, i));
 
 CREATE FUNCTION t.propose(action text, party text, amount text, on_date text DEFAULT NULL, cash boolean DEFAULT false,
-                          code text DEFAULT NULL, who text DEFAULT 'salma') RETURNS t.result
+                          code text DEFAULT NULL, who text DEFAULT 'aya') RETURNS t.result
   LANGUAGE sql
   RETURN t.run(who, format('SELECT cmd.propose(%L, %L, %L, %L, %L, %L)', action, party, amount, on_date, cash, code));
 
 CREATE FUNCTION t.p(action text, party text, amount text, on_date text DEFAULT NULL, cash boolean DEFAULT false, code text DEFAULT NULL) RETURNS jsonb
   LANGUAGE sql
-  RETURN t.must('salma', format('SELECT cmd.propose(%L, %L, %L, %L, %L, %L)', action, party, amount, on_date, cash, code))::jsonb;
+  RETURN t.must('aya', format('SELECT cmd.propose(%L, %L, %L, %L, %L, %L)', action, party, amount, on_date, cash, code))::jsonb;
 
 -- Each reading as `party text amount`: `Atlas 2700.00 | Atlas 2 700.00`.
 CREATE FUNCTION t.splits(p jsonb) RETURNS text
@@ -77,7 +77,7 @@ CREATE FUNCTION t.ids(p jsonb, reading int DEFAULT 0) RETURNS text
 -- cmd.payment_candidates as rows `reference due open`, each reference read back from its returned id (`!` when they differ).
 CREATE FUNCTION t.candidates(action text, party uuid, amount text) RETURNS text
   LANGUAGE sql
-  RETURN t.must('salma', format($q$
+  RETURN t.must('aya', format($q$
     SELECT coalesce(string_agg(concat((SELECT coalesce(v.number, v.supplier_number) FROM inv.v_invoice v WHERE v.id = x.id),
                                       CASE WHEN x.reference IS DISTINCT FROM (SELECT coalesce(v.number, v.supplier_number) FROM inv.v_invoice v WHERE v.id = x.id) THEN '!' END,
                                       ' ', to_char(x.due_date, 'DD/MM'), ' ', x.open_amount), ' | ' ORDER BY n), 'none')
@@ -98,7 +98,7 @@ DECLARE
   p jsonb;
 BEGIN
   INSERT INTO core.party (kind, name, is_professional) VALUES ('supplier', 'Al Baraka', false);
-  PERFORM t.run('salma', 'SELECT 1');  -- the caller's session exists before counting
+  PERFORM t.run('aya', 'SELECT 1');  -- the caller's session exists before counting
   before := t.counts();
   p := t.p('supplier_payment', 'Al Baraka', '2700');
   RETURN NEXT is(p - 'readings', '{"action": "supplier_payment", "template": "SUPP_PAY", "amount": "2700.00", "date": "2025-06-29", "cash": false, "code": null}'::jsonb,
@@ -141,7 +141,7 @@ END $$;
 CREATE FUNCTION test."F10-5 French words give the same actions as English ones"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  RETURN NEXT is(t.must('salma', $q$SELECT string_agg(word || '/' || lang || '=' || action, ' ' ORDER BY action, lang) FROM cmd.word$q$),
+  RETURN NEXT is(t.must('aya', $q$SELECT string_agg(word || '/' || lang || '=' || action, ' ' ORDER BY action, lang) FROM cmd.word$q$),
                  'fee/en=bank_fee frais/fr=bank_fee received/en=customer_payment reçu/fr=customer_payment invoice/en=sale_invoice facture/fr=sale_invoice paid/en=supplier_payment payé/fr=supplier_payment',
                  'each French word next to its English one');
 END $$;
@@ -149,8 +149,8 @@ END $$;
 CREATE FUNCTION test."F10-6 a name matching two parties offers both"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  INSERT INTO core.party (kind, name, is_professional) VALUES ('supplier', 'Bennani Import', false), ('supplier', 'Bennani Export', false);
-  RETURN NEXT is(t.names(t.p('supplier_payment', 'Bennani', '100')), 'Bennani Export, Bennani Import', 'both, by score then name');
+  INSERT INTO core.party (kind, name, is_professional) VALUES ('supplier', 'Bouazza Import', false), ('supplier', 'Bouazza Export', false);
+  RETURN NEXT is(t.names(t.p('supplier_payment', 'Bouazza', '100')), 'Bouazza Export, Bouazza Import', 'both, by score then name');
 
   INSERT INTO core.party (kind, name, is_professional, city) VALUES ('both', 'Atlas', false, 'Figuig'), ('both', 'Atlas', false, 'Rabat');
   RETURN NEXT is(t.ids(t.p('sale_invoice', 'Atlas', '2700')),
@@ -169,7 +169,7 @@ CREATE FUNCTION test."F10-7 a name matching no party offers to create it"() RETU
 DECLARE
   before text;
 BEGIN
-  PERFORM t.run('salma', 'SELECT 1');  -- the caller's session exists before counting
+  PERFORM t.run('aya', 'SELECT 1');  -- the caller's session exists before counting
   before := t.counts();
   RETURN NEXT is(t.p('supplier_payment', 'Zzyzx Trading', '100') -> 'readings' -> 0 -> 'party_candidates', '[]'::jsonb,
                  'no candidate: the browser offers the party form');
@@ -180,9 +180,9 @@ CREATE FUNCTION test."F10-9 names are scored without granting ext to a user"() R
   LANGUAGE plpgsql AS $$
 BEGIN
   RETURN NEXT is(t.names(t.p('supplier_payment', 'atlas', '1')), 'Atlas', 'the accountant gets scores');
-  RETURN NEXT is(t.must('salma', $q$SELECT cmd.name_score('atlas', 'atlas nord')$q$)::real, ext.similarity('atlas', 'atlas nord'), 'the extension''s score');
-  RETURN NEXT is((t.run('salma', $q$SELECT ext.similarity('a', 'b')$q$)).code, '42501', 'but cannot execute ext');
-  RETURN NEXT is((t.run('kenza', $q$SELECT cmd.name_score('a', 'b')$q$, 'accountant')).code, 'SYNC-PERM-01',
+  RETURN NEXT is(t.must('aya', $q$SELECT cmd.name_score('atlas', 'atlas nord')$q$)::real, ext.similarity('atlas', 'atlas nord'), 'the extension''s score');
+  RETURN NEXT is((t.run('aya', $q$SELECT ext.similarity('a', 'b')$q$)).code, '42501', 'but cannot execute ext');
+  RETURN NEXT is((t.run('ilyas', $q$SELECT cmd.name_score('a', 'b')$q$, 'accountant')).code, 'SYNC-PERM-01',
                  'a finance manager reaching it with the accountant''s database role: refused by its own check');
   RETURN NEXT is_empty($q$
     SELECT r.rolname, p.oid::regprocedure FROM pg_proc p, pg_roles r
@@ -252,7 +252,7 @@ BEGIN
   PERFORM t.post(s);
   RETURN NEXT is(t.v(s), '1000.00', 'one sale of 1 000,00 open');
   RETURN NEXT is(t.candidates('customer_payment', t.party('Acme'), '300'), 'none', 'received Acme 300: no candidate');
-  RETURN NEXT is((t.run('salma', format('SELECT inv.payment_draft(%L, ''[]'', ''transfer'', ''VIR-1'', NULL, NULL, NULL, NULL, 300)', t.party('Acme')))).code,
+  RETURN NEXT is((t.run('aya', format('SELECT inv.payment_draft(%L, ''[]'', ''transfer'', ''VIR-1'', NULL, NULL, NULL, NULL, 300)', t.party('Acme')))).code,
                  '22023', 'an empty allocation is refused, so the bar never sends one');
   PERFORM t.pay(t.party('Acme'), s, 300);
   RETURN NEXT is(t.v(s), '700.00', '300,00 chosen in the form leaves 700,00');
@@ -294,13 +294,13 @@ BEGIN
                  'never an unposted, paid or cancelled invoice, nor a credit note''s unapplied credit');
 
   e := t.post(t.buy(a, 'P-REV', 2250));
-  rv := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
+  rv := t.must('aya', format('SELECT core.entry_reverse(%s)', e))::uuid;
   RETURN NEXT unalike(t.candidates('supplier_payment', a, '2700'), '%P-REV%', 'a reversal draft: left out');
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', rv));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', rv));
   RETURN NEXT unalike(t.candidates('supplier_payment', a, '2700'), '%P-REV%', 'submitted: left out');
-  PERFORM t.must('kenza', format('SELECT core.draft_reject(%L, %s, ''Wrong reversal date'')', rv, (SELECT version FROM core.draft_entry WHERE id = rv)));
+  PERFORM t.must('ilyas', format('SELECT core.draft_reject(%L, %s, ''Wrong reversal date'')', rv, (SELECT version FROM core.draft_entry WHERE id = rv)));
   RETURN NEXT unalike(t.candidates('supplier_payment', a, '2700'), '%P-REV%', 'rejected: left out');
-  PERFORM t.must('salma', format('SELECT core.draft_discard(%L, ''Not reversing after all'')', rv));
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L, ''Not reversing after all'')', rv));
   RETURN NEXT alike(t.candidates('supplier_payment', a, '2700'), '%P-REV 09/08 2700.00', 'discarded: offered again');
   PERFORM t.reversed(e);
   RETURN NEXT unalike(t.candidates('supplier_payment', a, '2700'), '%P-REV%', 'reversal posted: left out');
@@ -323,12 +323,12 @@ BEGIN
   PERFORM t.post(p12);
   RETURN NEXT is(t.candidates('supplier_payment', a, '2700'), 'P-12 01/07 2700.00 | P-11 05/07 2700.00 | P-13 05/07 2700.00',
                  'by due date, then reference; never another supplier''s P-11');
-  chosen := t.must('salma', format($q$SELECT id FROM cmd.payment_candidates('supplier_payment', %L, '2700') WHERE reference = 'P-11'$q$, a))::uuid;
+  chosen := t.must('aya', format($q$SELECT id FROM cmd.payment_candidates('supplier_payment', %L, '2700') WHERE reference = 'P-11'$q$, a))::uuid;
   RETURN NEXT is(chosen, p11, 'the chosen id is P-11''s');
 
   PERFORM t.pay(a, p11, 300);
   drafts := (SELECT count(*) FROM core.draft_entry);
-  RETURN NEXT is((t.run('salma', format('SELECT inv.payment_draft(%L, %L, ''transfer'', ''VIR-2'', NULL, NULL, NULL, NULL, 2700)', a,
+  RETURN NEXT is((t.run('aya', format('SELECT inv.payment_draft(%L, %L, ''transfer'', ''VIR-2'', NULL, NULL, NULL, NULL, 2700)', a,
                    jsonb_build_array(jsonb_build_object('invoice_id', chosen, 'amount', 2700))))).code,
                  'SYNC-INV-09', 'the confirmed choice at 2 700,00 is refused');
   RETURN NEXT is(t.v(p11) || ' ' || t.v(p12) || ' ' || ((SELECT count(*) FROM core.draft_entry) - drafts), '2400.00 2700.00 0',
@@ -348,7 +348,7 @@ BEGIN
   FOREACH p IN ARRAY ARRAY[t.p('sale_invoice', 'Acme', '1000', code => 't20'), t.p('sale_invoice', 'Acme', '1000', code => 'T10')] LOOP
     s := t.sale((p -> 'readings' -> 0 -> 'party_candidates' -> 0 ->> 'id')::uuid, (p ->> 'amount')::numeric,
                 jsonb_build_object('invoice_date', p ->> 'date'), p ->> 'code');
-    RETURN NEXT is(t.must('salma', format('SELECT quantity || '' '' || unit_price || '' '' || tva_code || '' '' || discount_pct FROM inv.invoice_item WHERE invoice_id = %L', s)) || ' ' || t.v(s, 'ttc'),
+    RETURN NEXT is(t.must('aya', format('SELECT quantity || '' '' || unit_price || '' '' || tva_code || '' '' || discount_pct FROM inv.invoice_item WHERE invoice_id = %L', s)) || ' ' || t.v(s, 'ttc'),
                    CASE p ->> 'code' WHEN 'T20' THEN '1.000 1000.00 T20 0.00 1200.00' ELSE '1.000 1000.00 T10 0.00 1100.00' END,
                    p ->> 'code' || ': one item of 1 000,00 HT from the proposal');
   END LOOP;
@@ -357,7 +357,7 @@ BEGIN
 
   p := t.p('sale_invoice', 'Acme', '1000', code => 'T10');
   UPDATE core.tva_code SET active = false WHERE code = 'T10';
-  r := t.run('salma', format('SELECT inv.invoice_create(%L)', jsonb_build_object('kind', 'sale', 'party_id', t.party('Acme'), 'invoice_date', p ->> 'date',
+  r := t.run('aya', format('SELECT inv.invoice_create(%L)', jsonb_build_object('kind', 'sale', 'party_id', t.party('Acme'), 'invoice_date', p ->> 'date',
          'items', jsonb_build_array(jsonb_build_object('description', 'Goods', 'quantity', 1, 'unit_price', p ->> 'amount',
                                                        'tva_code', p ->> 'code', 'account_no', '7111')))));
   RETURN NEXT is(r.code, 'SYNC-INV-17', 'deactivated after the proposal: the sale form refuses it with its own code');
@@ -374,17 +374,17 @@ BEGIN
   RETURN NEXT is(p ->> 'template', 'BANK_FEE', 'the fee template');
   params := jsonb_build_object('date', p ->> 'date', 'journal', 'BQ', 'piece_ref', 'BF-29', 'items', jsonb_build_array(jsonb_build_object('ht', p ->> 'amount', 'tva_code', 'T10')));
   RETURN NEXT is((t.preview(params, p ->> 'template')).value, '6147 T10 D 100.00 | 34552 T10 D 10.00 | 5141 C 110.00', 'preview: 110,00 from the bank');
-  d := t.must('salma', format('SELECT core.draft_from_template(%L, %L)', p ->> 'template', params))::uuid;
-  RETURN NEXT is(t.must('salma', format($q$SELECT string_agg(concat_ws(' ', account_no, tax_code, CASE WHEN debit > 0 THEN 'D' ELSE 'C' END, debit + credit), ' | ' ORDER BY line_no) FROM core.draft_line WHERE draft_id = %L$q$, d)),
+  d := t.must('aya', format('SELECT core.draft_from_template(%L, %L)', p ->> 'template', params))::uuid;
+  RETURN NEXT is(t.must('aya', format($q$SELECT string_agg(concat_ws(' ', account_no, tax_code, CASE WHEN debit > 0 THEN 'D' ELSE 'C' END, debit + credit), ' | ' ORDER BY line_no) FROM core.draft_line WHERE draft_id = %L$q$, d)),
                  '6147 T10 D 100.00 | 34552 T10 D 10.00 | 5141 C 110.00', 'saved from the same parameters: the same lines and sides');
 
   PERFORM t.close_upto('2025-05-31');
   p := t.p('bank_fee', NULL, '100', '31/05/2025');
-  d := t.must('salma', format('SELECT core.draft_from_template(%L, %L)', p ->> 'template',
+  d := t.must('aya', format('SELECT core.draft_from_template(%L, %L)', p ->> 'template',
                 params || jsonb_build_object('date', p ->> 'date', 'piece_ref', 'BF-31')))::uuid;
-  RETURN NEXT is(t.must('salma', format('SELECT status || '' '' || entry_date FROM core.draft_entry WHERE id = %L', d)), 'draft 2025-05-31',
+  RETURN NEXT is(t.must('aya', format('SELECT status || '' '' || entry_date FROM core.draft_entry WHERE id = %L', d)), 'draft 2025-05-31',
                  'a closed month still saves a draft, on the date typed');
-  RETURN NEXT matches((SELECT r.code || ' ' || r.detail FROM t.run('salma', format('SELECT core.draft_submit(%L)', d)) r), 'SYNC-ECR-06',
+  RETURN NEXT matches((SELECT r.code || ' ' || r.detail FROM t.run('aya', format('SELECT core.draft_submit(%L)', d)) r), 'SYNC-ECR-06',
                       'its submit lists SYNC-ECR-06');
 END $$;
 
@@ -400,7 +400,7 @@ BEGIN
   RETURN NEXT is(t.names(t.p('customer_payment', 'Atlas', '2700'), 0), 'Atlas', 'the customer-only Atlas for a receipt');
   RETURN NEXT is((t.propose('bank_fee', 'Atlas', '100')).code, 'SYNC-CMD-04', 'a fee takes no party');
   RETURN NEXT is(t.p('bank_fee', NULL, '100') -> 'readings', '[]'::jsonb, 'nor offers one');
-  RETURN NEXT is((t.run('salma', $q$SELECT cmd.party_candidates('bank_fee', 'Acme')$q$)).code, 'SYNC-CMD-04', 'nor does the helper called directly');
+  RETURN NEXT is((t.run('aya', $q$SELECT cmd.party_candidates('bank_fee', 'Acme')$q$)).code, 'SYNC-CMD-04', 'nor does the helper called directly');
 
   INSERT INTO core.party (kind, name, is_professional) SELECT 'supplier', 'Souss', false FROM generate_series(1, 11);
   RETURN NEXT is(t.ids(t.p('supplier_payment', 'Souss', '1')),
@@ -444,14 +444,14 @@ BEGIN
   RETURN NEXT is((t.propose('supplier_payment', '   ', '100')).code, 'SYNC-CMD-04', 'a payment with a blank party');
   RETURN NEXT is((t.propose(NULL, 'Atlas', '100')).code, 'SYNC-CMD-04', 'no action');
   RETURN NEXT is((t.propose('refund', 'Atlas', '100')).code, 'SYNC-CMD-04', 'an unknown action');
-  RETURN NEXT is((t.run('salma', format('SELECT * FROM cmd.payment_candidates(''bank_fee'', %L, ''100'')', t.party('Atlas')))).code, 'SYNC-CMD-04', 'candidates for a fee');
-  RETURN NEXT is((t.run('salma', $q$SELECT * FROM cmd.payment_candidates('supplier_payment', NULL, '100')$q$)).code, 'SYNC-CMD-04', 'candidates for no party');
-  RETURN NEXT is((t.run('salma', $q$SELECT * FROM cmd.payment_candidates('supplier_payment', '00000000-0000-0000-0000-000000000000', '2700')$q$)).code,
+  RETURN NEXT is((t.run('aya', format('SELECT * FROM cmd.payment_candidates(''bank_fee'', %L, ''100'')', t.party('Atlas')))).code, 'SYNC-CMD-04', 'candidates for a fee');
+  RETURN NEXT is((t.run('aya', $q$SELECT * FROM cmd.payment_candidates('supplier_payment', NULL, '100')$q$)).code, 'SYNC-CMD-04', 'candidates for no party');
+  RETURN NEXT is((t.run('aya', $q$SELECT * FROM cmd.payment_candidates('supplier_payment', '00000000-0000-0000-0000-000000000000', '2700')$q$)).code,
                  'P0002', 'an unknown party is not found');
 
   RETURN NEXT is((t.propose('bank_fee', NULL, E'2\n700')).code, 'SYNC-CMD-01', 'a line break between digits');
   RETURN NEXT is((t.propose('bank_fee', NULL, E'2\t700')).code, 'SYNC-CMD-01', 'a tab between digits');
-  RETURN NEXT is((t.run('salma', format('SELECT * FROM cmd.payment_candidates(''supplier_payment'', %L, %L)', t.party('Atlas'), E'2\n700'))).code,
+  RETURN NEXT is((t.run('aya', format('SELECT * FROM cmd.payment_candidates(''supplier_payment'', %L, %L)', t.party('Atlas'), E'2\n700'))).code,
                  'SYNC-CMD-01', 'the same in the candidate lookup');
   RETURN NEXT is(t.p('bank_fee', NULL, U&'2\00A0700') ->> 'amount', '2700.00', 'a no-break space groups digits');
   RETURN NEXT is((t.propose('bank_fee', NULL, '0,00')).code, 'SYNC-CMD-01', '0,00 refused');
@@ -490,12 +490,12 @@ CREATE FUNCTION test."F10-21 each caller gets only its part"() RETURNS SETOF tex
   LANGUAGE plpgsql AS $$
 BEGIN
   INSERT INTO core.party (kind, name, is_professional) VALUES ('supplier', 'Paid Atlas', false);
-  RETURN NEXT is((t.propose('supplier_payment', 'Atlas', '2700', who => 'kenza')).code, '42501', 'a finance manager gets no proposal');
-  RETURN NEXT is(t.search('kenza', 'paid atlas'), 'party Paid Atlas', 'their command is searched as text');
-  RETURN NEXT is((t.run('ilyas', $q$SELECT * FROM cmd.search('Atlas')$q$)).code, '42501', 'a sysadmin makes no books call');
+  RETURN NEXT is((t.propose('supplier_payment', 'Atlas', '2700', who => 'ilyas')).code, '42501', 'a finance manager gets no proposal');
+  RETURN NEXT is(t.search('ilyas', 'paid atlas'), 'party Paid Atlas', 'their command is searched as text');
+  RETURN NEXT is((t.run('admin', $q$SELECT * FROM cmd.search('Atlas')$q$)).code, '42501', 'a sysadmin makes no books call');
   RETURN NEXT is((t.run('anon', $q$SELECT * FROM cmd.search('Atlas')$q$)).code, '42501', 'nor does a signed-out session');
-  RETURN NEXT is((t.run('kenza', $q$SELECT count(*) FROM cmd.word$q$)).code, '42501', 'words are the accountant''s');
-  RETURN NEXT is((t.run('salma', $q$UPDATE cmd.word SET action = 'bank_fee'$q$)).code, '42501', 'and written by migrations only');
+  RETURN NEXT is((t.run('ilyas', $q$SELECT count(*) FROM cmd.word$q$)).code, '42501', 'words are the accountant''s');
+  RETURN NEXT is((t.run('aya', $q$UPDATE cmd.word SET action = 'bank_fee'$q$)).code, '42501', 'and written by migrations only');
   RETURN NEXT ok((SELECT c.relrowsecurity AND c.relforcerowsecurity FROM pg_class c WHERE c.oid = 'cmd.word'::regclass), 'row security forced');
   RETURN NEXT set_eq($q$SELECT polname || ' ' || polroles::regrole[]::text FROM pg_policy WHERE polrelid = 'cmd.word'::regclass$q$,
                      ARRAY['accountant_select {accountant}', 'sync_cmd_insert {sync_cmd}'], 'one named policy per role and command');

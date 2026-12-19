@@ -26,13 +26,13 @@ CREATE FUNCTION t.draft_of(i uuid) RETURNS uuid
   LANGUAGE sql STABLE
   RETURN (SELECT draft_id FROM inv.invoice WHERE id = i);
 
--- Submits a draft as Salma, validates it as Kenza; returns the entry id.
+-- Submits a draft as Aya, validates it as Ilyas; returns the entry id.
 CREATE FUNCTION t.post_draft(d uuid) RETURNS bigint
   LANGUAGE plpgsql
 AS $$
 BEGIN
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
-  RETURN t.must('kenza', t.approve(d))::bigint;
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  RETURN t.must('ilyas', t.approve(d))::bigint;
 END
 $$;
 
@@ -41,7 +41,7 @@ CREATE FUNCTION t.sale(items jsonb, on_date date DEFAULT '2025-06-10') RETURNS u
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  i uuid := t.must('salma', format('SELECT inv.invoice_create(%L)', jsonb_build_object(
+  i uuid := t.must('aya', format('SELECT inv.invoice_create(%L)', jsonb_build_object(
               'kind', 'sale', 'party_id', t.party('Souk'), 'invoice_date', on_date, 'items', items)))::uuid;
 BEGIN
   PERFORM t.post_draft(t.draft_of(i));
@@ -54,7 +54,7 @@ CREATE FUNCTION t.buy(supplier text, number text, items jsonb, on_date date DEFA
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  i uuid := t.must('salma', format('SELECT inv.invoice_create(%L)', jsonb_build_object(
+  i uuid := t.must('aya', format('SELECT inv.invoice_create(%L)', jsonb_build_object(
               'kind', 'purchase', 'party_id', t.party(supplier), 'supplier_number', number, 'invoice_date', on_date, 'items', items)))::uuid;
 BEGIN
   PERFORM t.post_draft(t.draft_of(i));
@@ -69,7 +69,7 @@ AS $$
 DECLARE
   p uuid := (SELECT party_id FROM inv.invoice WHERE id = i);
 BEGIN
-  RETURN t.post_draft(t.must('salma', format('SELECT inv.payment_draft(%L, %L, %L, %L, NULL, NULL, %L, %L)', p,
+  RETURN t.post_draft(t.must('aya', format('SELECT inv.payment_draft(%L, %L, %L, %L, NULL, NULL, %L, %L)', p,
     jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('invoice_id', i, 'amount', amount))), method,
     CASE WHEN method = 'cash' THEN NULL ELSE 'VIR-' || on_date || '-' || left(i::text, 4) END, on_date,
     CASE WHEN method = 'cash' THEN 'CAI' END))::uuid);
@@ -81,10 +81,10 @@ CREATE FUNCTION t.hand_draft(journal text, on_date date, lines jsonb) RETURNS uu
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  d uuid := t.must('salma', format(
+  d uuid := t.must('aya', format(
     'INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES (%L, %L, ''By hand'', ''H-1'') RETURNING id', journal, on_date));
 BEGIN
-  PERFORM t.must('salma', format(
+  PERFORM t.must('aya', format(
     'INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code, party_id) SELECT %L, n, l ->> 0, (l ->> 1)::numeric, (l ->> 2)::numeric, l ->> 3, (l ->> 4)::uuid FROM jsonb_array_elements(%L) WITH ORDINALITY x(l, n)',
     d, (SELECT jsonb_agg(CASE WHEN l ->> 4 IS NULL THEN l ELSE jsonb_set(l, '{4}', to_jsonb(t.party(l ->> 4))) END ORDER BY n)
           FROM jsonb_array_elements(lines) WITH ORDINALITY x(l, n))));
@@ -105,7 +105,7 @@ CREATE FUNCTION t.party_line(i uuid) RETURNS bigint
   LANGUAGE sql STABLE
   RETURN (SELECT party_line_id FROM inv.v_invoice WHERE id = i);
 
--- A setting, added by Kenza while today is 10 days before it starts (F6.1 wants a future month).
+-- A setting, added by Ilyas while today is 10 days before it starts (F6.1 wants a future month).
 CREATE FUNCTION t.setting(valid_from date, regime text, periodicity text DEFAULT 'monthly') RETURNS void
   LANGUAGE plpgsql
 AS $$
@@ -113,18 +113,18 @@ DECLARE
   v date := (SELECT demo_today FROM core.company);
 BEGIN
   PERFORM t.today(valid_from - 10);
-  PERFORM t.must('kenza', format('SELECT tva.setting_add(%L, %L, %L, %L)', valid_from, regime, periodicity, valid_from - 10));
+  PERFORM t.must('ilyas', format('SELECT tva.setting_add(%L, %L, %L, %L)', valid_from, regime, periodicity, valid_from - 10));
   PERFORM t.today(v);
 END
 $$;
 
 CREATE FUNCTION t.prep_run(period_from date, period_to date) RETURNS t.result
   LANGUAGE sql
-  RETURN t.run('salma', format('SELECT tva.prepare(%L, %L)', period_from, period_to));
+  RETURN t.run('aya', format('SELECT tva.prepare(%L, %L)', period_from, period_to));
 
 CREATE FUNCTION t.prep(period_from date, period_to date) RETURNS uuid
   LANGUAGE sql
-  RETURN (t.must('salma', format('SELECT tva.prepare(%L, %L)', period_from, period_to))::json ->> 'return_id')::uuid;
+  RETURN (t.must('aya', format('SELECT tva.prepare(%L, %L)', period_from, period_to))::json ->> 'return_id')::uuid;
 
 CREATE FUNCTION t.settle(r uuid) RETURNS uuid
   LANGUAGE sql STABLE
@@ -147,15 +147,15 @@ CREATE FUNCTION t.vmonth(d date) RETURNS uuid
   LANGUAGE sql
   RETURN t.validate(t.prep(date_trunc('month', d)::date, (date_trunc('month', d) + interval '1 month - 1 day')::date));
 
--- One column of tva.v_return, read as Salma.
+-- One column of tva.v_return, read as Aya.
 CREATE FUNCTION t.r(r uuid, col text) RETURNS text
   LANGUAGE sql
-  RETURN t.must('salma', format('SELECT %s FROM tva.v_return WHERE id = %L', col, r));
+  RETURN t.must('aya', format('SELECT %s FROM tva.v_return WHERE id = %L', col, r));
 
 -- The items of a return as text: `deductible_goods T20 1000.00/200.00 refused 200.00 late no_evidence`.
 CREATE FUNCTION t.its(r uuid, sections text DEFAULT '%') RETURNS text
   LANGUAGE sql
-  RETURN t.must('salma', format($q$SELECT string_agg(concat_ws(' ', section, tax_code, base || '/' || tax,
+  RETURN t.must('aya', format($q$SELECT string_agg(concat_ws(' ', section, tax_code, base || '/' || tax,
                                      CASE WHEN refused_tax <> 0 THEN 'refused ' || refused_tax END,
                                      CASE WHEN late THEN 'late' END, CASE WHEN status <> 'counted' THEN status END),
                                      ' | ' ORDER BY item_date, section, tax_code, tax, base)
@@ -164,7 +164,7 @@ CREATE FUNCTION t.its(r uuid, sections text DEFAULT '%') RETURNS text
 -- Per (section, code) of a return: `collected T20 1000.00/200.00 | …`.
 CREATE FUNCTION t.sections(r uuid) RETURNS text
   LANGUAGE sql
-  RETURN t.must('salma', format($q$SELECT string_agg(section || ' ' || tax_code || ' ' || base || '/' || tax, ' | ' ORDER BY section, tax_code)
+  RETURN t.must('aya', format($q$SELECT string_agg(section || ' ' || tax_code || ' ' || base || '/' || tax, ' | ' ORDER BY section, tax_code)
                                     FROM tva.v_return_section WHERE return_id = %L$q$, r));
 
 -- The lines of a draft, as text: `4455 D 200.00 | 4456 C 200.00`.
@@ -238,7 +238,7 @@ BEGIN
   PERFORM t.pay(h, '2025-06-15');
   -- by hand with a 34552 line: refused
   d := t.hand_draft('ACH', '2025-06-06', '[["6111", 500, 0, "T20"], ["34552", 100, 0, "T20"], ["4411", 0, 600, null, "Hassan"]]');
-  r := t.run('salma', format('SELECT core.draft_submit(%L)', d));
+  r := t.run('aya', format('SELECT core.draft_submit(%L)', d));
   RETURN NEXT is(r.code || ' ' || (r.message LIKE '%(SYNC-TVA-14)%'), 'SYNC-ECR-15 true', 'a hand deduction for him is refused');
   -- Atlas loses its ICE after its invoice: its lines decided
   UPDATE core.party SET ice = NULL, is_professional = false WHERE name = 'Atlas';
@@ -260,13 +260,13 @@ BEGIN
   r := t.prep('2025-06-01', '2025-06-30');
   RETURN NEXT is(t.its(r, 'deductible%'), 'deductible_goods T20 5833.33/1166.67 refused 1166.67', 'listed, refused whole');
   RETURN NEXT is(t.r(r, 'deductible_goods'), '0.00', 'not deducted');
-  RETURN NEXT is((t.run('salma', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))).code, 'SYNC-TVA-09', 'proposed once validated');
+  RETURN NEXT is((t.run('aya', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))).code, 'SYNC-TVA-09', 'proposed once validated');
   PERFORM t.validate(r);
-  d := t.must('salma', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))::uuid;
+  d := t.must('aya', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))::uuid;
   RETURN NEXT is(t.lines(d), '6111 D 1166.67 | 34552 C 1166.67', 'the refused tax goes to the expense');
   RETURN NEXT is((SELECT entry_date FROM core.draft_entry WHERE id = d), '2025-07-10'::date, 'dated today');
   RETURN NEXT is(t.post_draft(d) IS NOT NULL, true, 'and it validates');
-  RETURN NEXT is((t.run('salma', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))).code, 'SYNC-TVA-12', 'once');
+  RETURN NEXT is((t.run('aya', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))).code, 'SYNC-TVA-12', 'once');
 END $$;
 
 CREATE FUNCTION test."F6-6 a carried credit reduces the TVA due; a negative net is a new credit"() RETURNS SETOF text
@@ -327,7 +327,7 @@ DECLARE
 BEGIN
   PERFORM t.vmonth('2025-06-01');
   PERFORM t.today('2025-08-05');
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 1200)', t.party_line(i), t.line_of(p, '3421')));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 1200)', t.party_line(i), t.line_of(p, '3421')));
   jul := t.prep('2025-07-01', '2025-07-31');
   RETURN NEXT is(t.its(jul), 'collected T20 1000.00/200.00 late', 'late in July');
 END $$;
@@ -341,9 +341,9 @@ DECLARE
 BEGIN
   PERFORM t.pay(a, '2025-06-20');
   r := t.prep('2025-06-01', '2025-06-30');
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', t.settle(r)));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', t.settle(r)));
   PERFORM t.pay(b, '2025-06-25');
-  RETURN NEXT is((t.run('kenza', t.approve(t.settle(r)))).code, 'SYNC-TVA-03', 'refused');
+  RETURN NEXT is((t.run('ilyas', t.approve(t.settle(r)))).code, 'SYNC-TVA-03', 'refused');
   RETURN NEXT is((SELECT count(*) FROM tva.lock), 0::bigint, 'nothing locked');
 END $$;
 
@@ -357,11 +357,11 @@ DECLARE
   jul uuid;
 BEGIN
   PERFORM t.today('2025-05-20');
-  adv := t.post_draft(t.must('salma', format('SELECT inv.advance_draft(%L, 12000, ''T20'', ''transfer'', ''VIR-ADV'', NULL, NULL, ''2025-05-10'')',
+  adv := t.post_draft(t.must('aya', format('SELECT inv.advance_draft(%L, 12000, ''T20'', ''transfer'', ''VIR-ADV'', NULL, NULL, ''2025-05-10'')',
            t.party('Souk')))::uuid);
   PERFORM t.today('2025-08-10');
   i := t.sale(jsonb_build_array(t.sitem(25000)));
-  PERFORM t.post_draft(t.must('salma', format('SELECT inv.advance_apply(%L, %s, 12000, ''2025-06-12'')', i, t.line_of(adv, '4421')))::uuid);
+  PERFORM t.post_draft(t.must('aya', format('SELECT inv.advance_apply(%L, %s, 12000, ''2025-06-12'')', i, t.line_of(adv, '4421')))::uuid);
   PERFORM t.pay(i, '2025-07-05');
   may := t.vmonth('2025-05-01');
   jun := t.vmonth('2025-06-01');
@@ -379,7 +379,7 @@ BEGIN
   RETURN NEXT is(t.r(r, 'deadline || '' '' || late'), '2025-07-31 false', 'on time on 10/07');
   PERFORM t.today('2025-08-01');
   RETURN NEXT is(t.r(r, 'late'), 'true', 'late on 01/08');
-  PERFORM t.must('salma', format('SELECT tva.record_filing(%L, %L, %L)', r, '2025-07-31', 'SIMPL-1'));
+  PERFORM t.must('aya', format('SELECT tva.record_filing(%L, %L, %L)', r, '2025-07-31', 'SIMPL-1'));
   RETURN NEXT is(t.r(r, 'status || '' '' || late'), 'filed false', 'filed on 31/07: not late');
 END $$;
 
@@ -392,9 +392,9 @@ BEGIN
   PERFORM t.vmonth('2025-05-01');
   PERFORM t.close_upto('2025-05-31');
   r := t.prep('2025-06-01', '2025-06-30');
-  RETURN NEXT is(t.must('kenza', format('SELECT b FROM core.period_blockers(%s) b', t.month('2025-06-30'))), '{"TVA return for 06/2025 is not validated"}', 'blocked');
+  RETURN NEXT is(t.must('ilyas', format('SELECT b FROM core.period_blockers(%s) b', t.month('2025-06-30'))), '{"TVA return for 06/2025 is not validated"}', 'blocked');
   PERFORM t.validate(r);
-  RETURN NEXT is((t.run('kenza', t.close('2025-06-30'))).code, NULL, 'closes once validated, not filed');
+  RETURN NEXT is((t.run('ilyas', t.close('2025-06-30'))).code, NULL, 'closes once validated, not filed');
 END $$;
 
 CREATE FUNCTION test."F6-14 the settlement balances and its 4456 line is the TVA due"() RETURNS SETOF text
@@ -426,7 +426,7 @@ BEGIN
   i := t.buy('Atlas', 'E-1', jsonb_build_array(t.pitem(1000)), '2025-05-02');
   -- paid on 15/05/2025 by an entry with no payment record: not counted until its evidence
   p := t.hand('BQ', '2025-05-15', '[["4411", 1200, 0, null, "Atlas"], ["5141", 0, 1200]]');
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
   -- F6.61: the returns of 2025 are validated before it closes
   PERFORM t.today('2026-01-01');
   FOR m IN SELECT generate_series('2025-05-01'::date, '2025-12-01', '1 month') LOOP
@@ -437,7 +437,7 @@ BEGIN
   FOR m IN SELECT generate_series('2026-01-01'::date, '2026-04-01', '1 month') LOOP
     PERFORM t.vmonth(m);
   END LOOP;
-  PERFORM t.must('salma', format('SELECT inv.payment_evidence_add(%s, ''transfer'', ''VIR-E'')', p));
+  PERFORM t.must('aya', format('SELECT inv.payment_evidence_add(%s, ''transfer'', ''VIR-E'')', p));
   r := t.prep('2026-05-01', '2026-05-31');
   RETURN NEXT is(t.its(r), 'deductible_goods T20 1000.00/200.00 late', 'counted in the May 2026 return');
   RETURN NEXT is((SELECT string_agg(status, ',') FROM tva.return_candidates('2026-06-01', '2026-06-30') WHERE tax_code = 'T20'), 'expired',
@@ -474,10 +474,10 @@ DECLARE
   i  uuid := t.sale(jsonb_build_array(t.sitem(1000000)));
   cn uuid;
 BEGIN
-  RETURN NEXT is((t.run('kenza', $q$SELECT tva.setting_add('2026-01-01', 'encaissements', 'quarterly')$q$)).code, 'SYNC-TVA-06', 'refused at 1 000 000,00 HT');
-  cn := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"items": [{"line_no": 1, "unit_price": 1000}]}'))::uuid;
+  RETURN NEXT is((t.run('ilyas', $q$SELECT tva.setting_add('2026-01-01', 'encaissements', 'quarterly')$q$)).code, 'SYNC-TVA-06', 'refused at 1 000 000,00 HT');
+  cn := t.must('aya', format('SELECT inv.credit_note_create(%L, %L)', i, '{"items": [{"line_no": 1, "unit_price": 1000}]}'))::uuid;
   PERFORM t.post_draft(t.draft_of(cn));
-  RETURN NEXT is((t.run('kenza', $q$SELECT tva.setting_add('2026-01-01', 'encaissements', 'quarterly')$q$)).code, NULL, 'net of a credit note: 999 000,00');
+  RETURN NEXT is((t.run('ilyas', $q$SELECT tva.setting_add('2026-01-01', 'encaissements', 'quarterly')$q$)).code, NULL, 'net of a credit note: 999 000,00');
 END $$;
 
 CREATE FUNCTION test."F6-18 an item on an account excluded by 106-I gives no deduction"() RETURNS SETOF text
@@ -506,7 +506,7 @@ DECLARE
   p bigint := t.hand('BQ', '2025-06-20', '[["5141", 300, 0], ["3421", 0, 300, null, "Souk"]]');
   w json;
 BEGIN
-  w := t.must('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)::json -> 'warnings' -> 'unmatched_payments';
+  w := t.must('aya', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)::json -> 'warnings' -> 'unmatched_payments';
   RETURN NEXT is(json_array_length(w), 1, 'one');
   RETURN NEXT is((w -> 0 ->> 'line_id')::bigint, t.line_of(p, '3421'), 'the payment line');
 END $$;
@@ -521,7 +521,7 @@ BEGIN
   PERFORM t.pay(a, '2025-06-15');
   PERFORM t.pay(b, '2025-06-16');
   r := t.vmonth('2025-06-01');
-  RETURN NEXT is(t.must('salma', format($q$SELECT string_agg(concat_ws(' ', supplier, if_number, ice, invoice_ref, invoice_date, description, ht, tva, rate,
+  RETURN NEXT is(t.must('aya', format($q$SELECT string_agg(concat_ws(' ', supplier, if_number, ice, invoice_ref, invoice_date, description, ht, tva, rate,
                                               payment_method, payment_date), ' | ' ORDER BY invoice_ref) FROM tva.v_releve_deductions WHERE return_id = %L$q$, r)),
     'Atlas 7654321 000000000000097 F-21 2025-06-05 Supplies 1000.00 200.00 0.2000 transfer 2025-06-15 | Atlas 7654321 000000000000097 F-22 2025-06-05 Supplies 200.00 20.00 0.1000 transfer 2025-06-16',
     'two rows');
@@ -547,14 +547,14 @@ DECLARE
   jun json;
   jul uuid;
 BEGIN
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
   RETURN NEXT is((SELECT string_agg(concat_ws(' ', section, base || '/' || tax, status), ' | ') FROM tva.return_candidates('2025-06-01', '2025-06-30')),
                  'deductible_goods 1000.00/200.00 no_evidence', 'listed');
-  jun := t.must('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)::json;
+  jun := t.must('aya', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)::json;
   RETURN NEXT is((jun -> 'warnings' ->> 'no_evidence') || ' ' || (jun -> 'figures' ->> 'deductible_goods'), '1 0', 'a warning, not counted');
   RETURN NEXT is((SELECT count(*) FROM tva.return_item), 0::bigint, 'not stored');
   PERFORM t.today('2025-08-10');
-  PERFORM t.must('salma', format('SELECT inv.payment_evidence_add(%s, ''transfer'', ''VIR-N'')', p));
+  PERFORM t.must('aya', format('SELECT inv.payment_evidence_add(%s, ''transfer'', ''VIR-N'')', p));
   jul := t.prep('2025-07-01', '2025-07-31');
   RETURN NEXT is(t.its(jul), 'deductible_goods T20 1000.00/200.00 late', 'counts in July');
 END $$;
@@ -568,7 +568,7 @@ DECLARE
 BEGIN
   PERFORM t.vmonth('2025-06-01');
   PERFORM t.today('2025-07-20');
-  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(e, '3421')), 'Wrong customer'));
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(e, '3421')), 'Wrong customer'));
   PERFORM t.today('2025-08-10');
   jul := t.prep('2025-07-01', '2025-07-31');
   RETURN NEXT is(t.its(jul), 'collected T20 -1000.00/-200.00', 'minus the match');
@@ -599,7 +599,7 @@ DECLARE
   i uuid := t.buy('Atlas', 'C-2', jsonb_build_array(t.pitem(5833.33)), '2025-06-02');
   r uuid;
 BEGIN
-  PERFORM t.must('kenza', $q$SELECT tva.cash_limit_add('2025-06-01', 5000, 50000, 'excess')$q$);
+  PERFORM t.must('ilyas', $q$SELECT tva.cash_limit_add('2025-06-01', 5000, 50000, 'excess')$q$);
   PERFORM t.pay(i, '2025-06-10', NULL, 'cash');
   r := t.prep('2025-06-01', '2025-06-30');
   RETURN NEXT is(t.its(r), 'deductible_goods T20 5833.33/1166.67 refused 333.33', '1 166,67 × 2 000 / 7 000');
@@ -609,18 +609,18 @@ END $$;
 CREATE FUNCTION test."F6-27 settings: a past or mid-month start, a periodicity change off a year start, débits undeclared"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  RETURN NEXT is((t.run('kenza', $q$SELECT tva.setting_add('2025-07-01', 'encaissements', 'monthly')$q$)).code, 'SYNC-TVA-05', 'past');
-  RETURN NEXT is((t.run('kenza', $q$SELECT tva.setting_add('2025-08-15', 'encaissements', 'monthly')$q$)).code, 'SYNC-TVA-05', 'mid-month');
-  RETURN NEXT is((t.run('kenza', $q$SELECT tva.setting_add('2025-09-01', 'encaissements', 'quarterly')$q$)).code, 'SYNC-TVA-05', 'quarterly off a year start');
-  RETURN NEXT is((t.run('kenza', $q$SELECT tva.setting_add('2025-09-01', 'debits', 'monthly')$q$)).code, 'SYNC-TVA-11', 'débits without its declaration date');
-  RETURN NEXT is((t.run('kenza', $q$SELECT tva.setting_add('2025-09-01', 'debits', 'monthly', '2025-07-11')$q$)).code, 'SYNC-TVA-11', 'declared in the future');
-  RETURN NEXT is((t.run('kenza', $q$SELECT tva.setting_add('2025-09-01', 'debits', 'monthly', '2025-07-01')$q$)).code, NULL, 'débits from a month start');
-  RETURN NEXT is((t.run('salma', $q$SELECT tva.setting_add('2025-10-01', 'encaissements', 'monthly')$q$)).code, '42501', 'finance manager only');
+  RETURN NEXT is((t.run('ilyas', $q$SELECT tva.setting_add('2025-07-01', 'encaissements', 'monthly')$q$)).code, 'SYNC-TVA-05', 'past');
+  RETURN NEXT is((t.run('ilyas', $q$SELECT tva.setting_add('2025-08-15', 'encaissements', 'monthly')$q$)).code, 'SYNC-TVA-05', 'mid-month');
+  RETURN NEXT is((t.run('ilyas', $q$SELECT tva.setting_add('2025-09-01', 'encaissements', 'quarterly')$q$)).code, 'SYNC-TVA-05', 'quarterly off a year start');
+  RETURN NEXT is((t.run('ilyas', $q$SELECT tva.setting_add('2025-09-01', 'debits', 'monthly')$q$)).code, 'SYNC-TVA-11', 'débits without its declaration date');
+  RETURN NEXT is((t.run('ilyas', $q$SELECT tva.setting_add('2025-09-01', 'debits', 'monthly', '2025-07-11')$q$)).code, 'SYNC-TVA-11', 'declared in the future');
+  RETURN NEXT is((t.run('ilyas', $q$SELECT tva.setting_add('2025-09-01', 'debits', 'monthly', '2025-07-01')$q$)).code, NULL, 'débits from a month start');
+  RETURN NEXT is((t.run('aya', $q$SELECT tva.setting_add('2025-10-01', 'encaissements', 'monthly')$q$)).code, '42501', 'finance manager only');
   -- A fiscal year from 15/03: the periodicity changes from 01/04, the first month start after it.
   PERFORM t.no_year();
-  PERFORM t.must('kenza', $q$SELECT core.fiscal_year_open('2025', '2025-03-15', '2026-03-14')$q$);
-  RETURN NEXT is((t.run('kenza', $q$SELECT tva.setting_add('2026-03-01', 'encaissements', 'quarterly')$q$)).code, 'SYNC-TVA-05', 'not 01/03');
-  RETURN NEXT is((t.run('kenza', $q$SELECT tva.setting_add('2026-04-01', 'encaissements', 'quarterly')$q$)).code, NULL, 'but 01/04');
+  PERFORM t.must('ilyas', $q$SELECT core.fiscal_year_open('2025', '2025-03-15', '2026-03-14')$q$);
+  RETURN NEXT is((t.run('ilyas', $q$SELECT tva.setting_add('2026-03-01', 'encaissements', 'quarterly')$q$)).code, 'SYNC-TVA-05', 'not 01/03');
+  RETURN NEXT is((t.run('ilyas', $q$SELECT tva.setting_add('2026-04-01', 'encaissements', 'quarterly')$q$)).code, NULL, 'but 01/04');
 END $$;
 
 CREATE FUNCTION test."F6-28 one return per period, in period order; a discarded settlement frees its period"() RETURNS SETOF text
@@ -641,8 +641,8 @@ BEGIN
   RETURN NEXT is((t.prep_run('2025-07-01', '2025-07-31')).code, 'SYNC-TVA-13', 'July before June is validated');
   RETURN NEXT is((t.prep_run('2025-06-10', '2025-06-20')).code, 'SYNC-TVA-08', 'not a month');
   d1 := t.settle(r);
-  PERFORM t.must('salma', format('SELECT core.draft_discard(%L, %L)', d1, 'Start again'));
-  RETURN NEXT is(((t.must('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$))::json ->> 'return_id')::uuid, r, 'the same return');
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L, %L)', d1, 'Start again'));
+  RETURN NEXT is(((t.must('aya', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$))::json ->> 'return_id')::uuid, r, 'the same return');
   d2 := t.settle(r);
   RETURN NEXT ok(d2 IS NOT NULL AND d2 <> d1, 'with a new draft');
   RETURN NEXT is((SELECT count(*) FROM tva.return), 3::bigint, 'April, May, June');
@@ -656,13 +656,13 @@ DECLARE
 BEGIN
   PERFORM t.pay(i, '2025-06-20');
   r := t.prep('2025-06-01', '2025-06-30');
-  RETURN NEXT is((t.run('salma', format('SELECT tva.record_filing(%L, ''2025-07-09'', ''S-1'')', r))).code, 'SYNC-TVA-09', 'not validated');
+  RETURN NEXT is((t.run('aya', format('SELECT tva.record_filing(%L, ''2025-07-09'', ''S-1'')', r))).code, 'SYNC-TVA-09', 'not validated');
   PERFORM t.validate(r);
-  RETURN NEXT is((t.run('salma', format('SELECT tva.payment_draft(%L, ''BQ'')', r))).code, 'SYNC-TVA-07', 'payment before filing');
-  RETURN NEXT is((t.run('salma', format('SELECT tva.record_filing(%L, ''2025-07-11'', ''S-1'')', r))).code, 'SYNC-TVA-10', 'tomorrow');
-  RETURN NEXT is((t.run('salma', format('SELECT tva.record_filing(%L, ''2025-07-09'', ''S-1'')', r))).code, NULL, 'yesterday');
-  RETURN NEXT is((t.run('salma', format('SELECT tva.record_filing(%L, ''2025-07-09'', ''S-2'')', r))).code, 'SYNC-TVA-12', 'twice');
-  RETURN NEXT is((t.run('kenza', format('SELECT tva.record_filing(%L, ''2025-07-09'', ''S-3'')', r))).code, '42501', 'accountant only');
+  RETURN NEXT is((t.run('aya', format('SELECT tva.payment_draft(%L, ''BQ'')', r))).code, 'SYNC-TVA-07', 'payment before filing');
+  RETURN NEXT is((t.run('aya', format('SELECT tva.record_filing(%L, ''2025-07-11'', ''S-1'')', r))).code, 'SYNC-TVA-10', 'tomorrow');
+  RETURN NEXT is((t.run('aya', format('SELECT tva.record_filing(%L, ''2025-07-09'', ''S-1'')', r))).code, NULL, 'yesterday');
+  RETURN NEXT is((t.run('aya', format('SELECT tva.record_filing(%L, ''2025-07-09'', ''S-2'')', r))).code, 'SYNC-TVA-12', 'twice');
+  RETURN NEXT is((t.run('ilyas', format('SELECT tva.record_filing(%L, ''2025-07-09'', ''S-3'')', r))).code, '42501', 'accountant only');
 END $$;
 
 CREATE FUNCTION test."F6-31 a cash sale with no customer line is an item on its date, in both regimes"() RETURNS SETOF text
@@ -710,7 +710,7 @@ BEGIN
   PERFORM t.today('2025-08-10');
   PERFORM t.validate(r);
   -- In July, under a 60 000,00 day: 46 000,00 then 5 000,00 cross the 50 000,00 month
-  PERFORM t.must('kenza', $q$SELECT tva.cash_limit_add('2025-07-01', 60000, 50000, 'whole')$q$);
+  PERFORM t.must('ilyas', $q$SELECT tva.cash_limit_add('2025-07-01', 60000, 50000, 'whole')$q$);
   PERFORM t.pay(c, '2025-07-03', NULL, 'cash');
   PERFORM t.pay(d, '2025-07-20', NULL, 'cash');
   r := t.prep('2025-07-01', '2025-07-31');
@@ -724,26 +724,26 @@ DECLARE
   d uuid;
 BEGIN
   d := t.hand_draft('CAI', '2025-06-20', '[["5161", 1200, 0], ["7111", 0, 1000, "T20"], ["4455", 0, 200]]');
-  r := t.run('salma', format('SELECT core.draft_submit(%L)', d));
+  r := t.run('aya', format('SELECT core.draft_submit(%L)', d));
   RETURN NEXT is(r.code || ' ' || (r.message LIKE '%(SYNC-TVA-02)'), 'SYNC-ECR-15 true', 'no TVA code: listed at submit');
   -- submitted before May is locked, validated after
   d := t.hand_draft('CAI', '2025-05-20', '[["5161", 600, 0], ["7111", 0, 500, "T20"], ["4455", 0, 100, "T20"]]');
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
   INSERT INTO tva.lock (return_id, period_from, period_to) SELECT gen_random_uuid(), '2025-05-01', '2025-05-31';
-  RETURN NEXT is((t.run('kenza', t.approve(d))).code, 'SYNC-TVA-01', 'validation: its own code');
-  PERFORM t.must('salma', format('SELECT core.draft_withdraw(%L)', d));
-  r := t.run('salma', format('SELECT core.draft_submit(%L)', d));
+  RETURN NEXT is((t.run('ilyas', t.approve(d))).code, 'SYNC-TVA-01', 'validation: its own code');
+  PERFORM t.must('aya', format('SELECT core.draft_withdraw(%L)', d));
+  r := t.run('aya', format('SELECT core.draft_submit(%L)', d));
   RETURN NEXT is(r.code || ' ' || (r.message LIKE '%05/2025 is filed%(SYNC-TVA-01)'), 'SYNC-ECR-15 true', 'submit: listed');
 END $$;
 
 CREATE FUNCTION test."F6-35 first_unlocked_day is the day after the last locked period"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  RETURN NEXT is(t.must('salma', 'SELECT tva.first_unlocked_day()', 'sync_inv'), NULL, 'nothing locked');
+  RETURN NEXT is(t.must('aya', 'SELECT tva.first_unlocked_day()', 'sync_inv'), NULL, 'nothing locked');
   PERFORM t.vmonth('2025-05-01');
   PERFORM t.vmonth('2025-06-01');
-  RETURN NEXT is(t.must('salma', 'SELECT tva.first_unlocked_day()', 'sync_inv'), '2025-07-01', 'after June');
-  RETURN NEXT is((t.run('salma', 'SELECT tva.first_unlocked_day()')).code, '42501', 'inv only');
+  RETURN NEXT is(t.must('aya', 'SELECT tva.first_unlocked_day()', 'sync_inv'), '2025-07-01', 'after June');
+  RETURN NEXT is((t.run('aya', 'SELECT tva.first_unlocked_day()')).code, '42501', 'inv only');
 END $$;
 
 CREATE FUNCTION test."F6-36 a credit note matched to its invoice makes no item; a refund counts negative"() RETURNS SETOF text
@@ -756,15 +756,15 @@ DECLARE
   r  uuid;
 BEGIN
   -- the T10 line credited in full: the invoice's 1 100,00 T10 matched off; the 1 200,00 paid is all T20
-  cn := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"invoice_date": "2025-06-12", "items": [{"line_no": 2}]}'))::uuid;
+  cn := t.must('aya', format('SELECT inv.credit_note_create(%L, %L)', i, '{"invoice_date": "2025-06-12", "items": [{"line_no": 2}]}'))::uuid;
   PERFORM t.post_draft(t.draft_of(cn));
   PERFORM t.pay(i, '2025-06-20');
   -- a paid sale, then a credit note on it refunded by bank
   PERFORM t.pay(j, '2025-06-11');
-  cn := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', j, '{"invoice_date": "2025-06-24", "items": [{"line_no": 1, "unit_price": 50}]}'))::uuid;
+  cn := t.must('aya', format('SELECT inv.credit_note_create(%L, %L)', j, '{"invoice_date": "2025-06-24", "items": [{"line_no": 1, "unit_price": 50}]}'))::uuid;
   PERFORM t.post_draft(t.draft_of(cn));
   rf := t.hand('BQ', '2025-06-25', '[["3421", 60, 0, null, "Souk"], ["5141", 0, 60]]');
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 60)', t.line_of(rf, '3421'), t.party_line(cn)));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 60)', t.line_of(rf, '3421'), t.party_line(cn)));
   r := t.prep('2025-06-01', '2025-06-30');
   RETURN NEXT is(t.its(r), 'collected T20 200.00/40.00 | collected T20 1000.00/200.00 | collected T20 -50.00/-10.00', 'the payments and the refund');
 END $$;
@@ -779,18 +779,18 @@ DECLARE
 BEGIN
   PERFORM t.pay(s, '2025-06-20');
   jun := t.vmonth('2025-06-01');
-  PERFORM t.must('salma', format('SELECT tva.record_filing(%L, ''2025-07-10'', ''S-6'')', jun));
+  PERFORM t.must('aya', format('SELECT tva.record_filing(%L, ''2025-07-10'', ''S-6'')', jun));
   PERFORM t.today('2025-08-01');
   RETURN NEXT is(t.r(jun, 'status || '' '' || late'), 'filed true', 'filed, unpaid on 01/08: late');
   PERFORM t.today('2025-07-30');
   RETURN NEXT is(t.r(jun, 'late'), 'false', 'not yet on 30/07');
-  PERFORM t.post_draft(t.must('salma', format('SELECT tva.payment_draft(%L, ''BQ'')', jun))::uuid);
+  PERFORM t.post_draft(t.must('aya', format('SELECT tva.payment_draft(%L, ''BQ'')', jun))::uuid);
   PERFORM t.today('2025-08-20');
   RETURN NEXT is(t.r(jun, 'status || '' '' || late || '' '' || paid_on'), 'paid false 2025-07-30', 'paid on 30/07: never late');
   p := t.buy('Atlas', 'L-1', jsonb_build_array(t.pitem(1000)), '2025-07-02');
   PERFORM t.pay(p, '2025-07-05');
   jul := t.vmonth('2025-07-01');
-  PERFORM t.must('salma', format('SELECT tva.record_filing(%L, ''2025-08-20'', ''S-7'')', jul));
+  PERFORM t.must('aya', format('SELECT tva.record_filing(%L, ''2025-08-20'', ''S-7'')', jul));
   PERFORM t.today('2025-09-30');
   RETURN NEXT is(t.r(jul, 'new_credit || '' '' || status || '' '' || late'), '200.00 filed false', 'a credit filed on time');
 END $$;
@@ -806,11 +806,11 @@ DECLARE
 BEGIN
   PERFORM t.setting('2025-05-01', 'debits');
   PERFORM t.today('2025-05-20');
-  adv := t.post_draft(t.must('salma', format('SELECT inv.advance_draft(%L, 12000, ''T20'', ''transfer'', ''VIR-ADV'', NULL, NULL, ''2025-05-10'')',
+  adv := t.post_draft(t.must('aya', format('SELECT inv.advance_draft(%L, 12000, ''T20'', ''transfer'', ''VIR-ADV'', NULL, NULL, ''2025-05-10'')',
            t.party('Souk')))::uuid);
   PERFORM t.today('2025-08-10');
   i := t.sale(jsonb_build_array(t.sitem(25000)));
-  PERFORM t.post_draft(t.must('salma', format('SELECT inv.advance_apply(%L, %s, 12000, ''2025-07-02'')', i, t.line_of(adv, '4421')))::uuid);
+  PERFORM t.post_draft(t.must('aya', format('SELECT inv.advance_apply(%L, %s, 12000, ''2025-07-02'')', i, t.line_of(adv, '4421')))::uuid);
   PERFORM t.pay(i, '2025-07-05');
   may := t.vmonth('2025-05-01');
   jun := t.vmonth('2025-06-01');
@@ -832,19 +832,19 @@ BEGIN
   PERFORM t.pay(a, '2025-06-20');
   r := t.prep('2025-06-01', '2025-06-30');
   d := t.settle(r);
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
   PERFORM t.pay(b, '2025-06-25');
   n := (SELECT max(id) FROM core.audit_log);
-  RETURN NEXT is((t.run('salma', format('SELECT tva.refresh(%L)', r))).code, 'SYNC-ECR-10', 'submitted: withdraw it first');
+  RETURN NEXT is((t.run('aya', format('SELECT tva.refresh(%L)', r))).code, 'SYNC-ECR-10', 'submitted: withdraw it first');
   RETURN NEXT results_eq(format('SELECT category, action, object_type, object_id, user_email, reason FROM core.audit_log WHERE id > %s', n),
-    format($q$VALUES ('refusal', 'tva_refresh', 'tva_return', %L, 'salma@sync.test', 'SYNC-ECR-10 Wrong state for this action (e.g. already validated)')$q$, r),
+    format($q$VALUES ('refusal', 'tva_refresh', 'tva_return', %L, 'aya@sync.test', 'SYNC-ECR-10 Wrong state for this action (e.g. already validated)')$q$, r),
     'one refusal row');
-  PERFORM t.must('salma', format('SELECT core.draft_withdraw(%L)', d));
+  PERFORM t.must('aya', format('SELECT core.draft_withdraw(%L)', d));
   n := (SELECT max(id) FROM core.audit_log);
   RETURN NEXT is((t.run('youssef', format('SELECT tva.refresh(%L)', r))).code, 'SYNC-PERM-01', 'by its maker');
   RETURN NEXT results_eq(format('SELECT action, object_id, user_email, reason FROM core.audit_log WHERE id > %s', n),
     format($q$VALUES ('tva_refresh', %L, 'youssef@sync.test', 'SYNC-PERM-01 Not allowed for your role')$q$, r), 'one refusal row');
-  PERFORM t.must('salma', format('SELECT tva.refresh(%L)', r));
+  PERFORM t.must('aya', format('SELECT tva.refresh(%L)', r));
   RETURN NEXT is((SELECT status FROM core.draft_entry WHERE id = d), 'discarded'::core.draft_status, 'the old draft discarded');
   RETURN NEXT is(t.lines(t.settle(r)), '4455 D 300.00 | 4456 C 300.00', 'the new one');
   PERFORM t.validate(r);
@@ -862,13 +862,13 @@ BEGIN
   PERFORM t.pay(s, '2025-06-20');
   PERFORM t.pay(p, '2025-06-21', NULL, 'cash');
   r := t.vmonth('2025-06-01');
-  PERFORM t.must('salma', format('SELECT tva.record_filing(%L, ''2025-07-09'', ''S-9'')', r));
-  d := t.must('salma', format('SELECT tva.payment_draft(%L, ''BQ'')', r))::uuid;
+  PERFORM t.must('aya', format('SELECT tva.record_filing(%L, ''2025-07-09'', ''S-9'')', r));
+  d := t.must('aya', format('SELECT tva.payment_draft(%L, ''BQ'')', r))::uuid;
   RETURN NEXT is(t.lines(d), '4456 D 1000.00 | 5141 C 1000.00', 'the TVA due');
   RETURN NEXT is((SELECT meta -> 'tva' FROM core.draft_entry WHERE id = d), jsonb_build_object('return_id', r, 'kind', 'payment'), 'meta.tva');
   RETURN NEXT is(t.post_draft(d) IS NOT NULL, true, 'validates');
-  RETURN NEXT is((t.run('salma', format('SELECT tva.payment_draft(%L, ''BQ'')', r))).code, 'SYNC-TVA-12', 'once');
-  RETURN NEXT is(t.post_draft(t.must('salma', format('SELECT tva.nonded_draft(%L, ''6111'')', r))::uuid) IS NOT NULL, true, 'non-deductible validates');
+  RETURN NEXT is((t.run('aya', format('SELECT tva.payment_draft(%L, ''BQ'')', r))).code, 'SYNC-TVA-12', 'once');
+  RETURN NEXT is(t.post_draft(t.must('aya', format('SELECT tva.nonded_draft(%L, ''6111'')', r))::uuid) IS NOT NULL, true, 'non-deductible validates');
   RETURN NEXT is((SELECT count(*) FROM tva.lock), 1::bigint, 'one lock');
 END $$;
 
@@ -880,10 +880,10 @@ DECLARE
   r   uuid;
 BEGIN
   -- 100,00 TTC at T20: tax 16,67. Advance 33,33 → 5,55; the balance 66,67 → 11,12, not 11,11.
-  adv := t.post_draft(t.must('salma', format('SELECT inv.advance_draft(%L, 33.33, ''T20'', ''transfer'', ''VIR-A'', NULL, NULL, ''2025-06-02'')',
+  adv := t.post_draft(t.must('aya', format('SELECT inv.advance_draft(%L, 33.33, ''T20'', ''transfer'', ''VIR-A'', NULL, NULL, ''2025-06-02'')',
            t.party('Souk')))::uuid);
   i := t.sale(jsonb_build_array(t.sitem(83.33)));
-  PERFORM t.post_draft(t.must('salma', format('SELECT inv.advance_apply(%L, %s, 33.33, ''2025-06-12'')', i, t.line_of(adv, '4421')))::uuid);
+  PERFORM t.post_draft(t.must('aya', format('SELECT inv.advance_apply(%L, %s, 33.33, ''2025-06-12'')', i, t.line_of(adv, '4421')))::uuid);
   PERFORM t.pay(i, '2025-06-20');
   r := t.prep('2025-06-01', '2025-06-30');
   RETURN NEXT is(t.its(r), 'collected T20 27.78/5.55 | collected T20 55.55/11.12', 'advance, then balance');
@@ -895,11 +895,11 @@ CREATE FUNCTION test."F6-43 the deadline follows the deadline rule in force at t
 DECLARE
   r uuid := t.vmonth('2025-06-01');
 BEGIN
-  PERFORM t.must('kenza', $q$SELECT tva.deadline_rule_add('2025-06-01', 1::smallint, 20::smallint)$q$);
+  PERFORM t.must('ilyas', $q$SELECT tva.deadline_rule_add('2025-06-01', 1::smallint, 20::smallint)$q$);
   RETURN NEXT is(t.r(r, 'deadline'), '2025-07-20', '20/07');
   PERFORM t.today('2025-07-21');
   RETURN NEXT is(t.r(r, 'late'), 'true', 'late on 21/07');
-  RETURN NEXT is((t.run('salma', $q$SELECT tva.deadline_rule_add('2025-08-01', 1::smallint, NULL)$q$)).code, '42501', 'finance manager only');
+  RETURN NEXT is((t.run('aya', $q$SELECT tva.deadline_rule_add('2025-08-01', 1::smallint, NULL)$q$)).code, '42501', 'finance manager only');
 END $$;
 
 CREATE FUNCTION test."F6-44 quarterly: the quarter of the settings, cut at the switch; the close waits at its end"() RETURNS SETOF text
@@ -910,18 +910,18 @@ BEGIN
   -- A fiscal year from 01/05: quarterly from 01/05, first quarter 01/05–30/06.
   PERFORM t.no_year();
   PERFORM t.today('2025-04-20');
-  PERFORM t.must('kenza', $q$SELECT core.fiscal_year_open('2025', '2025-05-01', '2026-04-30')$q$);
-  PERFORM t.must('kenza', $q$SELECT tva.setting_add('2025-05-01', 'encaissements', 'quarterly')$q$);
+  PERFORM t.must('ilyas', $q$SELECT core.fiscal_year_open('2025', '2025-05-01', '2026-04-30')$q$);
+  PERFORM t.must('ilyas', $q$SELECT tva.setting_add('2025-05-01', 'encaissements', 'quarterly')$q$);
   PERFORM t.today('2025-07-10');
   PERFORM t.pay(t.sale(jsonb_build_array(t.sitem(1000)), '2025-05-10'), '2025-05-20');
   RETURN NEXT is((t.prep_run('2025-05-01', '2025-05-31')).code, 'SYNC-TVA-08', 'May alone is not a period');
   RETURN NEXT is((t.prep_run('2025-04-01', '2025-06-30')).code, 'SYNC-TVA-08', 'nor the calendar quarter');
-  RETURN NEXT is(t.must('kenza', format('SELECT array_length(b, 1) FROM core.period_blockers(%s) b', t.month('2025-05-31'))), NULL,
+  RETURN NEXT is(t.must('ilyas', format('SELECT array_length(b, 1) FROM core.period_blockers(%s) b', t.month('2025-05-31'))), NULL,
                  'no return yet: nothing to wait for');
   r := t.prep('2025-05-01', '2025-06-30');
-  RETURN NEXT is(t.must('kenza', format('SELECT array_length(b, 1) FROM core.period_blockers(%s) b', t.month('2025-05-31'))), NULL,
+  RETURN NEXT is(t.must('ilyas', format('SELECT array_length(b, 1) FROM core.period_blockers(%s) b', t.month('2025-05-31'))), NULL,
                  'May, mid-quarter: nothing to wait for');
-  RETURN NEXT is(t.must('kenza', format('SELECT b[1] FROM core.period_blockers(%s) b', t.month('2025-06-30'))),
+  RETURN NEXT is(t.must('ilyas', format('SELECT b[1] FROM core.period_blockers(%s) b', t.month('2025-06-30'))),
                  'TVA return for 01/05/2025–30/06/2025 is not validated', 'June ends the quarter');
   PERFORM t.today('2025-10-10');
   PERFORM t.validate(r);
@@ -935,12 +935,12 @@ DECLARE
   j json;
 BEGIN
   PERFORM t.hand('CAI', '2025-06-03', '[["5161", 1000, 0], ["7111", 0, 1000, "EXO"]]');
-  j := t.must('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)::json;
+  j := t.must('aya', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)::json;
   r := (j ->> 'return_id')::uuid;
   RETURN NEXT is(j ->> 'draft_id', NULL, 'no draft');
   RETURN NEXT is(t.r(r, 'status || '' '' || due || '' '' || new_credit'), 'validated 0.00 0.00', 'validated');
   RETURN NEXT is(t.its(r), 'exempt_without_deduction EXO 1000.00/0.00', 'its items stored');
-  RETURN NEXT is(t.must('salma', 'SELECT tva.first_unlocked_day()', 'sync_inv'), '2025-07-01', 'and locked');
+  RETURN NEXT is(t.must('aya', 'SELECT tva.first_unlocked_day()', 'sync_inv'), '2025-07-01', 'and locked');
 END $$;
 
 CREATE FUNCTION test."F6-46 the regime follows the invoice date when posting moves past a regime change"() RETURNS SETOF text
@@ -972,19 +972,19 @@ DECLARE
   r uuid;
   res t.result;
 BEGIN
-  PERFORM t.must('kenza', $q$SELECT core.template_retire('SALE')$q$);
-  PERFORM t.must('kenza', $q$SELECT core.template_retire('SALE_CREDIT')$q$);
+  PERFORM t.must('ilyas', $q$SELECT core.template_retire('SALE')$q$);
+  PERFORM t.must('ilyas', $q$SELECT core.template_retire('SALE_CREDIT')$q$);
   INSERT INTO core.account (number, label, parent, needs_party) VALUES ('44551', 'TVA facturée 20 %', '4455', false),
                                                                       ('44552', 'TVA facturée 10 %', '4455', false);
-  res := t.run('salma', format('SELECT core.draft_submit(%L)', t.hand_draft('OD', '2025-06-15', '[["44551", 100, 0], ["7111", 0, 100]]')));
+  res := t.run('aya', format('SELECT core.draft_submit(%L)', t.hand_draft('OD', '2025-06-15', '[["44551", 100, 0], ["7111", 0, 100]]')));
   RETURN NEXT is(res.code || ' ' || (res.message LIKE '%(SYNC-TVA-02)%'), 'SYNC-ECR-15 true', 'a code is needed on 44551');
   PERFORM t.today('2025-05-31');
   -- a cash sale on 44551, a hand sale on 44552 paid, an advance (no TVA account of its own)
   e := t.hand('CAI', '2025-05-10', '[["5161", 1200, 0], ["7111", 0, 1000, "T20"], ["44551", 0, 200, "T20"]]');
   s := t.hand('VTE', '2025-05-12', '[["3421", 600, 0, null, "Souk"], ["7111", 0, 500, "T20"], ["44552", 0, 100, "T20"]]');
   p := t.hand('BQ', '2025-05-15', '[["5141", 600, 0], ["3421", 0, 600, null, "Souk"]]');
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 600)', t.line_of(s, '3421'), t.line_of(p, '3421')));
-  PERFORM t.post_draft(t.must('salma', format('SELECT inv.advance_draft(%L, 1200, ''T20'', ''transfer'', ''VIR-47'', NULL, NULL, ''2025-05-18'')',
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 600)', t.line_of(s, '3421'), t.line_of(p, '3421')));
+  PERFORM t.post_draft(t.must('aya', format('SELECT inv.advance_draft(%L, 1200, ''T20'', ''transfer'', ''VIR-47'', NULL, NULL, ''2025-05-18'')',
             t.party('Souk')))::uuid);
   PERFORM t.today('2025-07-10');
   r := t.prep('2025-05-01', '2025-05-31');
@@ -1002,11 +1002,11 @@ DECLARE
   p bigint;
   r uuid;
 BEGIN
-  a := t.post_draft(t.must('salma', format('SELECT core.draft_from_template(''PUR_ASSET'', %L)', jsonb_build_object('date', '2025-06-10', 'piece_ref', 'IMMO-1',
+  a := t.post_draft(t.must('aya', format('SELECT core.draft_from_template(''PUR_ASSET'', %L)', jsonb_build_object('date', '2025-06-10', 'piece_ref', 'IMMO-1',
          'party_id', t.party('Atlas'), 'items', jsonb_build_array(jsonb_build_object('ht', 10000, 'tva_code', 'T20', 'accounts', '{"asset": "2332"}'::jsonb)))))::uuid);
   p := t.hand('BQ', '2025-06-20', '[["4481", 12000, 0, null, "Atlas"], ["5141", 0, 12000]]');
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 12000)', t.line_of(p, '4481'), t.line_of(a, '4481')));
-  PERFORM t.must('salma', format('SELECT inv.payment_evidence_add(%s, ''transfer'', ''VIR-AS'')', p));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 12000)', t.line_of(p, '4481'), t.line_of(a, '4481')));
+  PERFORM t.must('aya', format('SELECT inv.payment_evidence_add(%s, ''transfer'', ''VIR-AS'')', p));
   r := t.prep('2025-06-01', '2025-06-30');
   RETURN NEXT is(t.its(r), 'deductible_assets T20 10000.00/2000.00', 'on assets');
   RETURN NEXT is(t.lines(t.settle(r)), '34551 C 2000.00 | 3456 D 2000.00', 'settled on 34551');
@@ -1019,7 +1019,7 @@ DECLARE
   o bigint := t.hand('OD', '2025-06-25', '[["4411", 1200, 0, null, "Souk"], ["3421", 0, 1200, null, "Souk"]]');
   r uuid;
 BEGIN
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 1200)', t.party_line(i), t.line_of(o, '3421')));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 1200)', t.party_line(i), t.line_of(o, '3421')));
   r := t.prep('2025-06-01', '2025-06-30');
   RETURN NEXT is(t.its(r), 'collected T20 1000.00/200.00', 'collected at its date');
 END $$;
@@ -1034,12 +1034,12 @@ BEGIN
   PERFORM t.hand('CAI', '2025-06-10', '[["4411", 4000, 0, null, "Atlas"], ["5161", 0, 4000]]');
   PERFORM t.pay(i, '2025-06-10', NULL, 'cash');
   -- a cash purchase of 6 000,00 TTC from Atlas on 20/06: above the day limit by itself
-  PERFORM t.post_draft(t.must('salma', format('SELECT core.draft_from_template(''PUR_CASH'', %L)', jsonb_build_object('date', '2025-06-20', 'piece_ref', 'TK-1',
+  PERFORM t.post_draft(t.must('aya', format('SELECT core.draft_from_template(''PUR_CASH'', %L)', jsonb_build_object('date', '2025-06-20', 'piece_ref', 'TK-1',
             'party_id', t.party('Atlas'), 'items', jsonb_build_array(jsonb_build_object('ht', 5000, 'tva_code', 'T20', 'accounts', '{"expense": "6111"}'::jsonb)))))::uuid);
   r := t.prep('2025-06-01', '2025-06-30');
   RETURN NEXT is(t.its(r), 'deductible_goods T20 3333.33/666.67 refused 666.67 | deductible_goods T20 5000.00/0.00 | deductible_goods T20 0.00/1000.00 refused 1000.00',
                  'both lose their TVA');
-  RETURN NEXT is(t.must('salma', format($q$SELECT supplier || ' ' || ht || ' ' || tva || ' ' || payment_method FROM tva.v_releve_deductions
+  RETURN NEXT is(t.must('aya', format($q$SELECT supplier || ' ' || ht || ' ' || tva || ' ' || payment_method FROM tva.v_releve_deductions
                                           WHERE return_id = %L AND invoice_ref = 'TK-1'$q$, r)), 'Atlas 5000.00 0.00 cash', 'the cash purchase names its supplier');
 END $$;
 
@@ -1055,8 +1055,8 @@ BEGIN
   jun := t.vmonth('2025-06-01');
   RETURN NEXT is(t.r(jun, 'collected'), '200.00', 'June: the payment');
   PERFORM t.today('2025-07-20');
-  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(e, '3421')), 'To refund'));
-  c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"invoice_date": "2025-07-20"}'))::uuid;
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(e, '3421')), 'To refund'));
+  c := t.must('aya', format('SELECT inv.credit_note_create(%L, %L)', i, '{"invoice_date": "2025-07-20"}'))::uuid;
   PERFORM t.post_draft(t.draft_of(c));
   PERFORM t.today('2025-08-10');
   jul := t.prep('2025-07-01', '2025-07-31');
@@ -1071,7 +1071,7 @@ DECLARE
   c uuid;
   jun uuid;
 BEGIN
-  c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', p, '{"supplier_number": "AV-52", "invoice_date": "2025-06-15", "items": [{"line_no": 2}]}'))::uuid;
+  c := t.must('aya', format('SELECT inv.credit_note_create(%L, %L)', p, '{"supplier_number": "AV-52", "invoice_date": "2025-06-15", "items": [{"line_no": 2}]}'))::uuid;
   PERFORM t.post_draft(t.draft_of(c));
   jun := t.prep('2025-06-01', '2025-06-30');
   RETURN NEXT is(t.its(jun), NULL, 'nothing paid: nothing deducted');
@@ -1093,12 +1093,12 @@ BEGIN
   PERFORM t.today('2025-06-25');
   ea := t.pay(a, '2025-06-20', NULL, 'cash');
   eb := t.pay(b, '2025-06-21', NULL, 'cash');
-  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(ea, '4411')), 'Wrong invoice'));
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(ea, '4411')), 'Wrong invoice'));
   PERFORM t.today('2025-07-10');
   jun := t.vmonth('2025-06-01');
   RETURN NEXT is(t.its(jun), 'deductible_goods T20 5000.00/1000.00 refused 1000.00', 'June: undone in June, A is not there; B above the day limit');
   PERFORM t.today('2025-07-20');
-  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(eb, '4411')), 'Wrong invoice'));
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(eb, '4411')), 'Wrong invoice'));
   PERFORM t.today('2025-08-10');
   RETURN NEXT is(t.its(t.prep('2025-07-01', '2025-07-31')), 'deductible_goods T20 -5000.00/-1000.00 refused -1000.00',
                  'July: B undone gives back the refused tax too, so 0 deducted');
@@ -1114,14 +1114,14 @@ DECLARE
   jun uuid;
 BEGIN
   PERFORM t.setting('2025-06-01', 'debits');
-  a20 := t.post_draft(t.must('salma', format('SELECT inv.advance_draft(%L, 120, ''T20'', ''transfer'', ''VIR-A20'', NULL, NULL, ''2025-06-05'')', t.party('Souk')))::uuid);
-  a10 := t.post_draft(t.must('salma', format('SELECT inv.advance_draft(%L, 120, ''T10'', ''transfer'', ''VIR-A10'', NULL, NULL, ''2025-06-05'')', t.party('Souk')))::uuid);
+  a20 := t.post_draft(t.must('aya', format('SELECT inv.advance_draft(%L, 120, ''T20'', ''transfer'', ''VIR-A20'', NULL, NULL, ''2025-06-05'')', t.party('Souk')))::uuid);
+  a10 := t.post_draft(t.must('aya', format('SELECT inv.advance_draft(%L, 120, ''T10'', ''transfer'', ''VIR-A10'', NULL, NULL, ''2025-06-05'')', t.party('Souk')))::uuid);
   i := t.sale(jsonb_build_array(t.sitem(1000)));
-  ap := t.post_draft(t.must('salma', format('SELECT inv.advance_apply(%L, %s, 120, ''2025-06-12'')', i, t.line_of(a20, '4421')))::uuid);
-  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(a20, '4421')), 'Wrong advance'));
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 120)', t.line_of(ap, '4421'), t.line_of(a10, '4421')));
+  ap := t.post_draft(t.must('aya', format('SELECT inv.advance_apply(%L, %s, 120, ''2025-06-12'')', i, t.line_of(a20, '4421')))::uuid);
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(a20, '4421')), 'Wrong advance'));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 120)', t.line_of(ap, '4421'), t.line_of(a10, '4421')));
   jun := t.prep('2025-06-01', '2025-06-30');
-  RETURN NEXT is(t.must('salma', format($q$SELECT string_agg(tax_code || ' ' || base || '/' || tax, ', ') FROM tva.v_item WHERE return_id = %L AND tax < 0$q$, jun)),
+  RETURN NEXT is(t.must('aya', format($q$SELECT string_agg(tax_code || ' ' || base || '/' || tax, ', ') FROM tva.v_item WHERE return_id = %L AND tax < 0$q$, jun)),
                  'T10 -109.09/-10.91', 'the T10 advance applied');
 END $$;
 
@@ -1134,8 +1134,8 @@ DECLARE
   jun uuid;
 BEGIN
   PERFORM t.today('2025-07-05');
-  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(e, '3421')), 'Wrong invoice'));
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 120)', t.party_line(b), t.line_of(e, '3421')));
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(e, '3421')), 'Wrong invoice'));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 120)', t.party_line(b), t.line_of(e, '3421')));
   PERFORM t.today('2025-07-10');
   jun := t.prep('2025-06-01', '2025-06-30');
   RETURN NEXT is(t.its(jun), 'collected T20 100.00/20.00', 'June: one payment, one tax');
@@ -1147,16 +1147,16 @@ END $$;
 CREATE FUNCTION test."F6-57 a setting never makes a later row a change off a year start; any deadline offset"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  PERFORM t.must('kenza', $q$SELECT tva.setting_add('2026-02-01', 'encaissements', 'monthly')$q$);
-  RETURN NEXT is((t.run('kenza', $q$SELECT tva.setting_add('2026-01-01', 'encaissements', 'quarterly')$q$)).code, 'SYNC-TVA-05',
+  PERFORM t.must('ilyas', $q$SELECT tva.setting_add('2026-02-01', 'encaissements', 'monthly')$q$);
+  RETURN NEXT is((t.run('ilyas', $q$SELECT tva.setting_add('2026-01-01', 'encaissements', 'quarterly')$q$)).code, 'SYNC-TVA-05',
                  'a quarterly January would make February a change off a year start');
-  RETURN NEXT is((t.run('kenza', $q$SELECT tva.deadline_rule_add('2025-08-01', 13::smallint, NULL)$q$)).code, NULL, 'a deadline 13 months after');
+  RETURN NEXT is((t.run('ilyas', $q$SELECT tva.deadline_rule_add('2025-08-01', 13::smallint, NULL)$q$)).code, NULL, 'a deadline 13 months after');
 END $$;
 
 CREATE FUNCTION test."F6-58 quarterly lapses for a year whose year before reached 1 000 000 MAD"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  PERFORM t.must('kenza', $q$SELECT tva.setting_add('2026-01-01', 'encaissements', 'quarterly')$q$);
+  PERFORM t.must('ilyas', $q$SELECT tva.setting_add('2026-01-01', 'encaissements', 'quarterly')$q$);
   PERFORM t.sale(jsonb_build_array(t.sitem(1000000)));
   PERFORM t.opening_draft();
   PERFORM t.today('2026-04-10');
@@ -1180,12 +1180,12 @@ DECLARE
 BEGIN
   d := t.hand_draft('OD', '2025-06-10', '[["3421", 1200, 0, null, "Souk"], ["7111", 0, 1000, "T20"], ["4455", 0, 200, "T20"],
                                          ["6111", 500, 0, "T20"], ["34552", 100, 0, "T20"], ["4411", 0, 600, null, "Atlas"]]');
-  RETURN NEXT ok((t.run('salma', format('SELECT core.draft_submit(%L)', d))).message LIKE '%(SYNC-TVA-15)%', 'a sale and a purchase in one entry');
+  RETURN NEXT ok((t.run('aya', format('SELECT core.draft_submit(%L)', d))).message LIKE '%(SYNC-TVA-15)%', 'a sale and a purchase in one entry');
   INSERT INTO core.tva_code (code, label, treatment) VALUES ('TX', 'New taxable code', 'taxable');
   d := t.hand_draft('BQ', '2025-06-05', '[["5141", 1200, 0], ["4421", 0, 1200, "TX", "Souk"]]');
-  RETURN NEXT ok((t.run('salma', format('SELECT core.draft_submit(%L)', d))).message LIKE '%No TVA rate TX on date 05/06/2025 (SYNC-RULE-01)%', 'a code with no rate');
+  RETURN NEXT ok((t.run('aya', format('SELECT core.draft_submit(%L)', d))).message LIKE '%No TVA rate TX on date 05/06/2025 (SYNC-RULE-01)%', 'a code with no rate');
   d := t.hand_draft('ACH', '2025-06-06', '[["4411", 600, 0, null, "Hassan"], ["6111", 0, 500, "T20"], ["34552", 0, 100, "T20"]]');
-  RETURN NEXT ok((t.run('salma', format('SELECT core.draft_submit(%L)', d))).message LIKE '%(SYNC-TVA-14)%', 'a deduction given back by a supplier without ICE');
+  RETURN NEXT ok((t.run('aya', format('SELECT core.draft_submit(%L)', d))).message LIKE '%(SYNC-TVA-14)%', 'a deduction given back by a supplier without ICE');
 END $$;
 
 CREATE FUNCTION test."F6-61 a credit note matched in parts takes its tax off once"() RETURNS SETOF text
@@ -1194,12 +1194,12 @@ DECLARE
   i uuid := t.sale(jsonb_build_array(t.sitem(1000)));
   c uuid;
 BEGIN
-  c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"invoice_date": "2025-06-12", "items": [{"line_no": 1, "unit_price": 83.33}]}'))::uuid;
+  c := t.must('aya', format('SELECT inv.credit_note_create(%L, %L)', i, '{"invoice_date": "2025-06-12", "items": [{"line_no": 1, "unit_price": 83.33}]}'))::uuid;
   PERFORM t.post_draft(t.draft_of(c));
   PERFORM t.today('2025-06-17');
-  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.party_line(c)), 'Split credit'));
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 50)', t.party_line(i), t.party_line(c)));
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 50)', t.party_line(i), t.party_line(c)));
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.party_line(c)), 'Split credit'));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 50)', t.party_line(i), t.party_line(c)));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 50)', t.party_line(i), t.party_line(c)));
   PERFORM t.today('2025-07-10');
   PERFORM t.pay(i, '2025-06-20');
   RETURN NEXT is(t.its(t.prep('2025-06-01', '2025-06-30')), 'collected T20 916.67/183.33', 'as one match of 100,00');
@@ -1216,7 +1216,7 @@ BEGIN
   PERFORM t.pay(i, '2025-06-20', 1200);
   jun := t.vmonth('2025-06-01');
   RETURN NEXT is(t.r(jun, 'collected'), '156.52', 'June: 1 200,00 of 2 300,00 paid');
-  c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"invoice_date": "2025-07-05", "items": [{"line_no": 2}]}'))::uuid;
+  c := t.must('aya', format('SELECT inv.credit_note_create(%L, %L)', i, '{"invoice_date": "2025-07-05", "items": [{"line_no": 2}]}'))::uuid;
   PERFORM t.post_draft(t.draft_of(c));
   PERFORM t.today('2025-08-10');
   jul := t.prep('2025-07-01', '2025-07-31');
@@ -1227,25 +1227,25 @@ END $$;
 CREATE FUNCTION test."F6-63 an advance applied last completes the invoice's tax to the cent"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE
-  adv bigint := t.post_draft(t.must('salma', format($q$SELECT inv.advance_draft(%L, 33.33, 'T20', 'transfer', 'A33', NULL, NULL, '2025-06-02')$q$,
+  adv bigint := t.post_draft(t.must('aya', format($q$SELECT inv.advance_draft(%L, 33.33, 'T20', 'transfer', 'A33', NULL, NULL, '2025-06-02')$q$,
                                                     t.party('Souk')))::uuid);
   i   uuid := t.sale(jsonb_build_array(t.sitem(83.33)));
 BEGIN
   PERFORM t.pay(i, '2025-06-11', 66.67);
-  PERFORM t.post_draft(t.must('salma', format($q$SELECT inv.advance_apply(%L, %s, 33.33, '2025-06-12')$q$, i, t.line_of(adv, '4421')))::uuid);
+  PERFORM t.post_draft(t.must('aya', format($q$SELECT inv.advance_apply(%L, %s, 33.33, '2025-06-12')$q$, i, t.line_of(adv, '4421')))::uuid);
   RETURN NEXT is(t.r(t.prep('2025-06-01', '2025-06-30'), 'collected'), '16.67', 'the invoice''s 16,67');
 END $$;
 
 CREATE FUNCTION test."F6-64 an application no longer matched to an advance settles nothing"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE
-  adv bigint := t.post_draft(t.must('salma', format($q$SELECT inv.advance_draft(%L, 120, 'T20', 'transfer', 'A20', NULL, NULL, '2025-06-05')$q$,
+  adv bigint := t.post_draft(t.must('aya', format($q$SELECT inv.advance_draft(%L, 120, 'T20', 'transfer', 'A20', NULL, NULL, '2025-06-05')$q$,
                                                     t.party('Souk')))::uuid);
   i   uuid := t.sale(jsonb_build_array(t.sitem(1000)));
   ap  bigint;
 BEGIN
-  ap := t.post_draft(t.must('salma', format($q$SELECT inv.advance_apply(%L, %s, 120, '2025-06-12')$q$, i, t.line_of(adv, '4421')))::uuid);
-  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(ap, '4421')), 'Undo advance'));
+  ap := t.post_draft(t.must('aya', format($q$SELECT inv.advance_apply(%L, %s, 120, '2025-06-12')$q$, i, t.line_of(adv, '4421')))::uuid);
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(ap, '4421')), 'Undo advance'));
   RETURN NEXT is(t.r(t.prep('2025-06-01', '2025-06-30'), 'collected'), '20.00', 'the advance only, no second receipt');
 END $$;
 
@@ -1259,20 +1259,20 @@ DECLARE
   jun uuid;
 BEGIN
   PERFORM t.setting('2025-06-01', 'debits');
-  a20 := t.post_draft(t.must('salma', format($q$SELECT inv.advance_draft(%L, 120, 'T20', 'transfer', 'A20', NULL, NULL, '2025-06-05')$q$, t.party('Souk')))::uuid);
-  a10 := t.post_draft(t.must('salma', format($q$SELECT inv.advance_draft(%L, 120, 'T10', 'transfer', 'A10', NULL, NULL, '2025-06-06')$q$, t.party('Souk')))::uuid);
+  a20 := t.post_draft(t.must('aya', format($q$SELECT inv.advance_draft(%L, 120, 'T20', 'transfer', 'A20', NULL, NULL, '2025-06-05')$q$, t.party('Souk')))::uuid);
+  a10 := t.post_draft(t.must('aya', format($q$SELECT inv.advance_draft(%L, 120, 'T10', 'transfer', 'A10', NULL, NULL, '2025-06-06')$q$, t.party('Souk')))::uuid);
   i := t.sale(jsonb_build_array(t.sitem(1000)));
-  ap := t.post_draft(t.must('salma', format($q$SELECT inv.advance_apply(%L, %s, 120, '2025-06-12')$q$, i, t.line_of(a20, '4421')))::uuid);
-  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(a20, '4421')), 'Split'));
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 60)', t.line_of(ap, '4421'), t.line_of(a20, '4421')));
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 60)', t.line_of(ap, '4421'), t.line_of(a10, '4421')));
+  ap := t.post_draft(t.must('aya', format($q$SELECT inv.advance_apply(%L, %s, 120, '2025-06-12')$q$, i, t.line_of(a20, '4421')))::uuid);
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(a20, '4421')), 'Split'));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 60)', t.line_of(ap, '4421'), t.line_of(a20, '4421')));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 60)', t.line_of(ap, '4421'), t.line_of(a10, '4421')));
   jun := t.vmonth('2025-06-01');
-  RETURN NEXT is(t.must('salma', format($q$SELECT string_agg(tax_code || ' ' || base || '/' || tax, ', ' ORDER BY tax_code) FROM tva.v_item
+  RETURN NEXT is(t.must('aya', format($q$SELECT string_agg(tax_code || ' ' || base || '/' || tax, ', ' ORDER BY tax_code) FROM tva.v_item
                                            WHERE return_id = %L AND tax < 0$q$, jun)),
                  'T10 -54.54/-5.46, T20 -50.00/-10.00', 'each advance for its 60,00');
-  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', a.id, 'Undo'))
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', a.id, 'Undo'))
      FROM inv.v_allocation_active a WHERE a.debit_line_id = t.line_of(ap, '4421');
-  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(ap, '3421')), 'Undo'));
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE credit_line_id = t.line_of(ap, '3421')), 'Undo'));
   PERFORM t.today('2025-08-10');
   RETURN NEXT is(t.its(t.prep('2025-07-01', '2025-07-31')), 'collected T10 54.54/5.46 | collected T20 50.00/10.00', 'undone: given back');
 END $$;
@@ -1283,15 +1283,15 @@ DECLARE
   i uuid := t.buy('Atlas', 'BANK-13', jsonb_build_array(t.pitem(1000)));
   p bigint := t.hand('BQ', '2025-06-15', '[["4411", 1200, 0, null, "Atlas"], ["6147", 100, 0, "T20"], ["34552", 20, 0, "T20"], ["5141", 0, 1320]]');
 BEGIN
-  PERFORM t.must('salma', format($q$SELECT inv.payment_evidence_add(%s, 'transfer', 'V-13')$q$, p));
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
+  PERFORM t.must('aya', format($q$SELECT inv.payment_evidence_add(%s, 'transfer', 'V-13')$q$, p));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
   RETURN NEXT is(t.r(t.prep('2025-06-01', '2025-06-30'), 'deductible_goods'), '220.00', 'the invoice''s 200,00 and the fee''s 20,00');
 END $$;
 
 CREATE FUNCTION test."F6-67 cash paid from a sub-account of the cash account counts toward the limits"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  PERFORM t.must('salma', $q$INSERT INTO core.account (number, label) VALUES ('51611', 'Till 1')$q$);
+  PERFORM t.must('aya', $q$INSERT INTO core.account (number, label) VALUES ('51611', 'Till 1')$q$);
   PERFORM t.hand('CAI', '2025-06-20', '[["6111", 5000, 0, "T20"], ["34552", 1000, 0, "T20"], ["51611", 0, 6000, null, "Atlas"]]');
   RETURN NEXT is(t.r(t.prep('2025-06-01', '2025-06-30'), 'deductible_goods'), '0.00', '6 000,00 above the day limit: refused');
 END $$;
@@ -1302,8 +1302,8 @@ DECLARE
   i uuid := t.buy('Atlas', 'C17', jsonb_build_array(t.pitem(2500)));
   p bigint := t.hand('CAI', '2025-06-10', '[["4411", 3000, 0, null, "Atlas"], ["4411", 3000, 0, null, "Hassan"], ["5161", 0, 6000]]');
 BEGIN
-  PERFORM t.must('salma', format($q$SELECT inv.payment_evidence_add(%s, 'cash')$q$, p));
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 3000)', t.line_of(p, '4411'), t.party_line(i)));
+  PERFORM t.must('aya', format($q$SELECT inv.payment_evidence_add(%s, 'cash')$q$, p));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 3000)', t.line_of(p, '4411'), t.party_line(i)));
   RETURN NEXT is(t.its(t.prep('2025-06-01', '2025-06-30')), 'deductible_goods T20 2500.00/500.00', '3 000,00 to Atlas: under the limit');
 END $$;
 
@@ -1314,8 +1314,8 @@ DECLARE
   e bigint := t.pay(i, '2025-06-18', NULL, 'cash');
 BEGIN
   RETURN NEXT is(t.its(t.vmonth('2025-06-01')), 'deductible_goods T20 5000.00/1000.00 refused 1000.00', 'June: refused');
-  PERFORM t.must('kenza', $q$SELECT tva.cash_limit_add('2025-06-01', 10000, 50000, 'whole')$q$);
-  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(e, '4411')), 'Wrong invoice'));
+  PERFORM t.must('ilyas', $q$SELECT tva.cash_limit_add('2025-06-01', 10000, 50000, 'whole')$q$);
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(e, '4411')), 'Wrong invoice'));
   PERFORM t.today('2025-08-10');
   RETURN NEXT is(t.its(t.prep('2025-07-01', '2025-07-31')), 'deductible_goods T20 -5000.00/-1000.00 refused -1000.00', 'July: the same, back, whatever the limits now');
 END $$;
@@ -1327,8 +1327,8 @@ DECLARE
   p bigint := t.hand('BQ', '2025-06-10', '[["4411", 1200, 0, null, "Atlas"], ["5141", 0, 1200]]');
   w json;
 BEGIN
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
-  w := t.must('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)::json -> 'warnings' -> 'not_counted';
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
+  w := t.must('aya', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)::json -> 'warnings' -> 'not_counted';
   RETURN NEXT is((w -> 0 ->> 'status') || ' ' || (w -> 0 ->> 'tax'), 'no_evidence 200.00', 'the payment without its record, listed though the return is nil');
 END $$;
 
@@ -1339,8 +1339,8 @@ DECLARE
   i uuid := t.buy('Atlas', 'E20', jsonb_build_array(t.pitem(1000)), '2025-05-05');
   e bigint := t.hand('CAI', '2025-05-15', '[["6111", 1000, 0, "T20"], ["34552", 200, 0, "T20"], ["5161", 0, 1200, null, "Atlas"]]');
 BEGIN
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
-  PERFORM t.must('salma', format($q$SELECT inv.payment_evidence_add(%s, 'transfer', 'V-20')$q$, p));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
+  PERFORM t.must('aya', format($q$SELECT inv.payment_evidence_add(%s, 'transfer', 'V-20')$q$, p));
   RETURN NEXT is((SELECT status FROM tva.return_candidates('2026-02-01', '2026-02-28') WHERE allocation_id IS NOT NULL), 'expired',
                  'paid in January 2025, matched in May: expired after January 2026');
   RETURN NEXT is((SELECT string_agg(status, ',') FROM tva.return_candidates('2026-06-01', '2026-06-30') WHERE entry_id = e), 'expired,expired',
@@ -1354,9 +1354,9 @@ DECLARE
 BEGIN
   PERFORM t.hand('CAI', '2025-06-12', '[["5161", 1200, 0], ["7111", 0, 1000, "T20"], ["4455", 0, 200, "T20"]]');
   r := t.prep('2025-06-01', '2025-06-30');
-  PERFORM t.must('salma', format('SELECT core.draft_discard(%L, %L)', t.settle(r), 'Rebuild'));
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L, %L)', t.settle(r), 'Rebuild'));
   RETURN NEXT is((t.run('youssef', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)).code, 'SYNC-PERM-01', 'another accountant');
-  RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)).code, NULL, 'its maker');
+  RETURN NEXT is((t.run('aya', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)).code, NULL, 'its maker');
 END $$;
 
 CREATE FUNCTION test."F6-73 an unmatched payment is a warning under the regime of its date"() RETURNS SETOF text
@@ -1364,12 +1364,12 @@ CREATE FUNCTION test."F6-73 an unmatched payment is a warning under the regime o
 BEGIN
   PERFORM t.no_year();
   PERFORM t.today('2025-04-20');
-  PERFORM t.must('kenza', $q$SELECT core.fiscal_year_open('2025', '2025-05-01', '2026-04-30')$q$);
+  PERFORM t.must('ilyas', $q$SELECT core.fiscal_year_open('2025', '2025-05-01', '2026-04-30')$q$);
   PERFORM t.setting('2025-05-01', 'encaissements', 'quarterly');
   PERFORM t.setting('2025-06-01', 'debits', 'quarterly');
   PERFORM t.today('2025-07-10');
   PERFORM t.hand('BQ', '2025-05-20', '[["5141", 300, 0], ["3421", 0, 300, null, "Souk"]]');
-  RETURN NEXT is(json_array_length(t.must('salma', $q$SELECT tva.prepare('2025-05-01', '2025-06-30')$q$)::json -> 'warnings' -> 'unmatched_payments'), 1,
+  RETURN NEXT is(json_array_length(t.must('aya', $q$SELECT tva.prepare('2025-05-01', '2025-06-30')$q$)::json -> 'warnings' -> 'unmatched_payments'), 1,
                  'received in May under encaissements');
 END $$;
 
@@ -1380,9 +1380,9 @@ DECLARE
 BEGIN
   PERFORM t.hand('CAI', '2025-06-12', '[["5161", 1200, 0], ["7111", 0, 1000, "T20"], ["4455", 0, 200, "T20"]]');
   r := t.prep('2025-06-01', '2025-06-30');
-  PERFORM t.must('salma', format($q$UPDATE core.draft_entry SET entry_date = '2025-07-01' WHERE id = %L$q$, t.settle(r)));
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', t.settle(r)));
-  RETURN NEXT is((t.run('kenza', t.approve(t.settle(r)))).code, 'SYNC-TVA-03', 'dated 01/07');
+  PERFORM t.must('aya', format($q$UPDATE core.draft_entry SET entry_date = '2025-07-01' WHERE id = %L$q$, t.settle(r)));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', t.settle(r)));
+  RETURN NEXT is((t.run('ilyas', t.approve(t.settle(r)))).code, 'SYNC-TVA-03', 'dated 01/07');
 END $$;
 
 CREATE FUNCTION test."F6-75 the TVA lock readers need a signed-in caller"() RETURNS SETOF text
@@ -1401,15 +1401,15 @@ DECLARE
   r uuid;
 BEGIN
   PERFORM t.pay(i, '2025-05-20');
-  PERFORM t.must('kenza', $q$SELECT core.tva_rate_add('T20', 0.15, '2025-06-01', 'Rate change')$q$);
-  c := t.must('salma', format('SELECT inv.credit_note_create(%L, %L)', i, '{"supplier_number": "AV44", "invoice_date": "2025-06-05", "items": [{"line_no": 1, "unit_price": 100}]}'))::uuid;
+  PERFORM t.must('ilyas', $q$SELECT core.tva_rate_add('T20', 0.15, '2025-06-01', 'Rate change')$q$);
+  c := t.must('aya', format('SELECT inv.credit_note_create(%L, %L)', i, '{"supplier_number": "AV44", "invoice_date": "2025-06-05", "items": [{"line_no": 1, "unit_price": 100}]}'))::uuid;
   PERFORM t.post_draft(t.draft_of(c));
   e := t.hand('BQ', '2025-06-12', '[["5141", 120, 0], ["4411", 0, 120, null, "Atlas"]]');
-  PERFORM t.must('salma', format($q$SELECT inv.payment_evidence_add(%s, 'transfer', 'RF-44')$q$, e));
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 120)', t.party_line(c), t.line_of(e, '4411')));
+  PERFORM t.must('aya', format($q$SELECT inv.payment_evidence_add(%s, 'transfer', 'RF-44')$q$, e));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 120)', t.party_line(c), t.line_of(e, '4411')));
   r := t.vmonth('2025-05-01');
   r := t.vmonth('2025-06-01');
-  RETURN NEXT is(t.must('salma', format($q$SELECT ht || ' ' || tva || ' ' || (rate = 0.2) FROM tva.v_releve_deductions WHERE return_id = %L AND invoice_ref = 'AV44'$q$, r)),
+  RETURN NEXT is(t.must('aya', format($q$SELECT ht || ' ' || tva || ' ' || (rate = 0.2) FROM tva.v_releve_deductions WHERE return_id = %L AND invoice_ref = 'AV44'$q$, r)),
                  '-100.00 -20.00 true', 'at the 20 % of 10/05');
 END $$;
 
@@ -1418,7 +1418,7 @@ CREATE FUNCTION test."F6-77 the next deadline names a return not yet filed"() RE
 BEGIN
   PERFORM t.vmonth('2025-06-01');
   PERFORM t.today('2025-07-24');
-  RETURN NEXT is((t.run('salma', $q$SELECT period_from || ' ' || days_left || ' ' || alert FROM tva.v_next_deadline$q$)).value, '2025-06-01 7 true',
+  RETURN NEXT is((t.run('aya', $q$SELECT period_from || ' ' || days_left || ' ' || alert FROM tva.v_next_deadline$q$)).value, '2025-06-01 7 true',
                  'June, 7 days left');
 END $$;
 
@@ -1431,10 +1431,10 @@ DECLARE
   r t.result;
 BEGIN
   jun := t.vmonth('2025-06-01');
-  PERFORM t.post_draft(t.must('salma', format('SELECT tva.nonded_draft(%L, %L)', jun, '6111'))::uuid);
-  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(e, '4411')), 'Wrong invoice'));
+  PERFORM t.post_draft(t.must('aya', format('SELECT tva.nonded_draft(%L, %L)', jun, '6111'))::uuid);
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(e, '4411')), 'Wrong invoice'));
   PERFORM t.today('2025-08-10');
-  r := t.run('salma', format('SELECT tva.nonded_draft(%L, %L)', t.vmonth('2025-07-01'), '6111'));
+  r := t.run('aya', format('SELECT tva.nonded_draft(%L, %L)', t.vmonth('2025-07-01'), '6111'));
   RETURN NEXT is(r.code, NULL, 'made');
   RETURN NEXT is(t.lines(btrim(r.value, '"')::uuid), '6111 C 1000.00 | 34552 D 1000.00', 'the June expense undone');
 END $$;
@@ -1449,16 +1449,16 @@ DECLARE
   r t.result;
 BEGIN
   PERFORM t.vmonth('2025-06-01');
-  PERFORM t.must('salma', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(e, '4411')), 'Wrong invoice'));
-  a := t.post_draft(t.must('salma', format('SELECT core.draft_from_template(%L, %L)', 'PUR_ASSET', jsonb_build_object('date', '2025-07-01', 'piece_ref', 'A56',
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', (SELECT id FROM inv.allocation WHERE debit_line_id = t.line_of(e, '4411')), 'Wrong invoice'));
+  a := t.post_draft(t.must('aya', format('SELECT core.draft_from_template(%L, %L)', 'PUR_ASSET', jsonb_build_object('date', '2025-07-01', 'piece_ref', 'A56',
          'party_id', t.party('Atlas'), 'items', jsonb_build_array(jsonb_build_object('ht', 10000, 'tva_code', 'T20', 'accounts', jsonb_build_object('asset', '2340'))))))::uuid);
   p := t.hand('CAI', '2025-07-05', '[["4481", 12000, 0, null, "Atlas"], ["5161", 0, 12000]]');
-  PERFORM t.must('salma', format($q$SELECT inv.payment_evidence_add(%s, 'cash')$q$, p));
-  PERFORM t.must('salma', format('SELECT inv.allocate(%s, %s, 12000)', t.line_of(p, '4481'), t.line_of(a, '4481')));
+  PERFORM t.must('aya', format($q$SELECT inv.payment_evidence_add(%s, 'cash')$q$, p));
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 12000)', t.line_of(p, '4481'), t.line_of(a, '4481')));
   PERFORM t.today('2025-08-10');
-  r := t.run('salma', format('SELECT tva.nonded_draft(%L, %L)', t.vmonth('2025-07-01'), '6111'));
+  r := t.run('aya', format('SELECT tva.nonded_draft(%L, %L)', t.vmonth('2025-07-01'), '6111'));
   RETURN NEXT is(t.lines(btrim(r.value, '"')::uuid), '6111 D 1000.00 | 34552 D 1000.00 | 34551 C 2000.00', 'each account its side');
-  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', btrim(r.value, '"')))).code, NULL, 'balanced: it submits');
+  RETURN NEXT is((t.run('aya', format('SELECT core.draft_submit(%L)', btrim(r.value, '"')))).code, NULL, 'balanced: it submits');
 END $$;
 
 CREATE FUNCTION test."F6-84 opening entries pass the lock; a month of a closed year is not prepared"() RETURNS SETOF text
@@ -1476,16 +1476,16 @@ BEGIN
   RETURN NEXT ok(EXISTS (SELECT 1 FROM core.draft_line l WHERE l.draft_id = an AND tva.is_tva_account(l.account_no)), 'the AN carries a TVA balance');
   PERFORM t.today('2026-02-05');
   n := (SELECT max(id) FROM core.audit_log);
-  RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-12-01', '2025-12-31')$q$)).code, 'SYNC-ECR-07', 'December 2025: its year is closed');
+  RETURN NEXT is((t.run('aya', $q$SELECT tva.prepare('2025-12-01', '2025-12-31')$q$)).code, 'SYNC-ECR-07', 'December 2025: its year is closed');
   RETURN NEXT results_eq(format('SELECT category, action, object_id FROM core.audit_log WHERE id > %s', n),
     $q$VALUES ('refusal', 'tva_prepare', '2025-12-01/2025-12-31')$q$, 'one refusal row');
   RETURN NEXT is((SELECT count(*) FROM tva.return), 0::bigint, 'no return');
-  RETURN NEXT is((t.must('salma', $q$SELECT tva.prepare('2026-01-01', '2026-01-31')$q$))::json ->> 'draft_id', NULL, 'January 2026: a nil return');
+  RETURN NEXT is((t.must('aya', $q$SELECT tva.prepare('2026-01-01', '2026-01-31')$q$))::json ->> 'draft_id', NULL, 'January 2026: a nil return');
   RETURN NEXT ok(EXISTS (SELECT 1 FROM tva.lock k WHERE '2026-01-01'::date BETWEEN k.period_from AND k.period_to), 'its lock covers the AN date');
   RETURN NEXT ok(NOT EXISTS (SELECT 1 FROM core.draft_line WHERE draft_id = an AND tax_code IS NOT NULL), 'the AN has no tax code');
-  RETURN NEXT is(t.must('kenza', format($q$SELECT count(*) FROM core.draft_problems(%L) WHERE severity = 'block'$q$, an)), '0',
+  RETURN NEXT is(t.must('ilyas', format($q$SELECT count(*) FROM core.draft_problems(%L) WHERE severity = 'block'$q$, an)), '0',
                  'no blocker on it');
-  RETURN NEXT is((t.run('kenza', t.approve(an))).code, NULL, 'the opening entries still validate');
+  RETURN NEXT is((t.run('ilyas', t.approve(an))).code, NULL, 'the opening entries still validate');
   e := (SELECT id FROM core.entry WHERE draft_id = an);
   RETURN NEXT is((t.run('postgres', format(
     'INSERT INTO core.entry_line (entry_id, line_no, account_no, debit, credit, tax_code) VALUES (%s, 99, ''4455'', 0, 1, ''T20'')', e))).code,
@@ -1498,12 +1498,12 @@ BEGIN
   VALUES ('AN', '2026-01-01', 'Coded AN', 'AN-X', (SELECT id FROM core.app_user WHERE role = 'system')) RETURNING id INTO d;
   INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code)
   VALUES (d, 1, '5161', 1, 0, NULL), (d, 2, '4455', 0, 1, 'T20');
-  RETURN NEXT is(t.must('kenza', format($q$SELECT count(*) FROM core.draft_problems(%L) WHERE message LIKE '%%SYNC-TVA-01%%'$q$, d)), '1',
+  RETURN NEXT is(t.must('ilyas', format($q$SELECT count(*) FROM core.draft_problems(%L) WHERE message LIKE '%%SYNC-TVA-01%%'$q$, d)), '1',
                  'a coded AN draft gets the tva_locked blocker');
-  d := t.must('salma', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES ('CAI', '2026-01-20', 'Sale', 'T-2') RETURNING id$q$);
-  PERFORM t.must('salma', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code)
+  d := t.must('aya', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES ('CAI', '2026-01-20', 'Sale', 'T-2') RETURNING id$q$);
+  PERFORM t.must('aya', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code)
     VALUES (%1$L, 1, '5161', 120, 0, NULL), (%1$L, 2, '7111', 0, 100, 'T20'), (%1$L, 3, '4455', 0, 20, 'T20')$q$, d));
-  RETURN NEXT is((SELECT r.code || ' ' || (r.message LIKE '%SYNC-TVA-01%') FROM t.run('salma', format('SELECT core.draft_submit(%L)', d)) r),
+  RETURN NEXT is((SELECT r.code || ' ' || (r.message LIKE '%SYNC-TVA-01%') FROM t.run('aya', format('SELECT core.draft_submit(%L)', d)) r),
                  'SYNC-ECR-15 true', 'while a coded line in that month is walled (SYNC-TVA-01)');
 END $$;
 
@@ -1522,12 +1522,12 @@ BEGIN
   EXECUTE counts INTO before;
   -- a period in no fiscal year, before any return (so the period order doesn't answer first)
   n := (SELECT max(id) FROM core.audit_log);
-  RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2024-12-01', '2024-12-31')$q$)).code, 'SYNC-ECR-07', 'December 2024: in no fiscal year');
+  RETURN NEXT is((t.run('aya', $q$SELECT tva.prepare('2024-12-01', '2024-12-31')$q$)).code, 'SYNC-ECR-07', 'December 2024: in no fiscal year');
   RETURN NEXT results_eq(format('SELECT category, action, object_type, object_id, user_email, reason FROM core.audit_log WHERE id > %s', n),
-    $q$VALUES ('refusal', 'tva_prepare', 'tva_return', '2024-12-01/2024-12-31', 'salma@sync.test', 'SYNC-ECR-07 No open fiscal year for this date')$q$,
+    $q$VALUES ('refusal', 'tva_prepare', 'tva_return', '2024-12-01/2024-12-31', 'aya@sync.test', 'SYNC-ECR-07 No open fiscal year for this date')$q$,
     'one refusal row');
   n := (SELECT max(id) FROM core.audit_log);
-  RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-07-01', '2025-07-31')$q$)).code, 'SYNC-TVA-08', 'July has not ended');
+  RETURN NEXT is((t.run('aya', $q$SELECT tva.prepare('2025-07-01', '2025-07-31')$q$)).code, 'SYNC-TVA-08', 'July has not ended');
   RETURN NEXT results_eq(format('SELECT action, object_id FROM core.audit_log WHERE id > %s', n),
     $q$VALUES ('tva_prepare', '2025-07-01/2025-07-31')$q$, 'one refusal row');
   RETURN NEXT is(t.must('postgres', counts), before, 'no return, lock or draft');
@@ -1537,19 +1537,19 @@ BEGIN
   EXECUTE counts INTO before;
   PERFORM set_config('t.fail', 'business', true);
   n := (SELECT max(id) FROM core.audit_log);
-  RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)).code, 'SYNC-ECR-14', 'June refused while it is built');
+  RETURN NEXT is((t.run('aya', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)).code, 'SYNC-ECR-14', 'June refused while it is built');
   RETURN NEXT is(t.must('postgres', counts), before, 'its return and draft undone');
   RETURN NEXT results_eq(format('SELECT action FROM core.audit_log WHERE id > %s', n), $q$VALUES ('tva_prepare')$q$, 'one refusal row only');
   PERFORM set_config('t.fail', 'technical', true);
   n := (SELECT max(id) FROM core.audit_log);
-  RETURN NEXT is((t.run('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)).code, '22012', 'a technical error is raised');
+  RETURN NEXT is((t.run('aya', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$)).code, '22012', 'a technical error is raised');
   RETURN NEXT is((SELECT count(*) FROM core.audit_log WHERE id > n), 0::bigint, 'with no refusal row');
   PERFORM set_config('t.fail', '', true);
-  r := (t.must('salma', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$))::json ->> 'return_id';
+  r := (t.must('aya', $q$SELECT tva.prepare('2025-06-01', '2025-06-30')$q$))::json ->> 'return_id';
   d := t.settle(r);
   PERFORM set_config('t.fail', 'business', true);
   n := (SELECT max(id) FROM core.audit_log);
-  RETURN NEXT is((t.run('salma', format('SELECT tva.refresh(%L)', r))).code, 'SYNC-ECR-14', 'a refresh refused while it rebuilds');
+  RETURN NEXT is((t.run('aya', format('SELECT tva.refresh(%L)', r))).code, 'SYNC-ECR-14', 'a refresh refused while it rebuilds');
   RETURN NEXT is((SELECT format('%s %s', t.settle(r) = d, status) FROM core.draft_entry WHERE id = d), 't draft', 'its old draft kept as it was');
   RETURN NEXT results_eq(format('SELECT action FROM core.audit_log WHERE id > %s', n), $q$VALUES ('tva_refresh')$q$, 'no discard row, one refusal row');
   PERFORM set_config('t.fail', '', true);
@@ -1597,9 +1597,9 @@ DECLARE
   may uuid;
 BEGIN
   may := t.vmonth('2025-05-01');
-  d := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
-  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', d))).code, NULL, 'submitted');
-  r := t.run('kenza', t.approve(d));
+  d := t.must('aya', format('SELECT core.entry_reverse(%s)', e))::uuid;
+  RETURN NEXT is((t.run('aya', format('SELECT core.draft_submit(%L)', d))).code, NULL, 'submitted');
+  r := t.run('ilyas', t.approve(d));
   RETURN NEXT is(r.code, NULL, 'validated though May is locked');
   rev := r.value::bigint;
   RETURN NEXT is((SELECT entry_date FROM core.entry WHERE id = rev), '2025-07-10'::date, 'dated today');
@@ -1622,7 +1622,7 @@ BEGIN
   PERFORM t.pay(i, '2025-06-20');
   r := t.vmonth('2025-06-10');
   e := (SELECT x.id FROM core.entry x WHERE x.draft_id = t.settle(r));
-  RETURN NEXT is((t.run('salma', format('SELECT core.entry_reverse(%s)', e))).code, 'SYNC-TVA-16', 'its reversal is refused');
+  RETURN NEXT is((t.run('aya', format('SELECT core.entry_reverse(%s)', e))).code, 'SYNC-TVA-16', 'its reversal is refused');
   RETURN NEXT is(current_setting('response.status', true), '409', 'with HTTP 409');
   RETURN NEXT is((SELECT count(*) FROM core.audit_log a WHERE a.category = 'refusal' AND a.reason LIKE 'SYNC-TVA-16 %'), 1::bigint,
                  'one refusal row');
@@ -1630,10 +1630,10 @@ BEGIN
   RETURN NEXT is(t.r(r, 'status'), 'validated', 'the return stays validated');
   -- A reversal draft made before the check existed (an upgrade) is refused at validation.
   DELETE FROM core.draft_check WHERE code = 'tva_reverse';
-  d := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
+  d := t.must('aya', format('SELECT core.entry_reverse(%s)', e))::uuid;
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
   INSERT INTO core.draft_check (code, plugin, fn) VALUES ('tva_reverse', 'tva', 'tva.check_reverse(uuid, text)');
-  RETURN NEXT is((t.run('kenza', t.approve(d))).code, 'SYNC-TVA-16', 'its validation is refused');
+  RETURN NEXT is((t.run('ilyas', t.approve(d))).code, 'SYNC-TVA-16', 'its validation is refused');
   RETURN NEXT is((SELECT count(*) FROM core.entry x WHERE x.reverses_entry_id = e), 0::bigint, 'no reversing entry');
   RETURN NEXT is((SELECT count(*) FROM tva.lock k WHERE k.return_id = r), 1::bigint, 'the lock stays');
 END $$;
@@ -1648,12 +1648,12 @@ DECLARE
 BEGIN
   PERFORM t.pay(i, '2025-06-20');
   r := t.vmonth('2025-06-10');
-  PERFORM t.must('salma', format('SELECT tva.record_filing(%L, ''2025-07-05'', ''R-06'')', r));
-  p := t.post_draft(t.must('salma', format('SELECT tva.payment_draft(%L, ''BQ'')', r))::uuid);
+  PERFORM t.must('aya', format('SELECT tva.record_filing(%L, ''2025-07-05'', ''R-06'')', r));
+  p := t.post_draft(t.must('aya', format('SELECT tva.payment_draft(%L, ''BQ'')', r))::uuid);
   RETURN NEXT is(t.r(r, 'status'), 'paid', 'paid');
   PERFORM t.reversed(p);
   RETURN NEXT is(t.r(r, 'status') || ' ' || t.r(r, 'paid')::numeric, 'filed 0', 'the bounced payment reversed: filed, unpaid');
-  d := t.run('salma', format('SELECT tva.payment_draft(%L, ''BQ'')', r));
+  d := t.run('aya', format('SELECT tva.payment_draft(%L, ''BQ'')', r));
   RETURN NEXT is(d.code, NULL, 'a new payment draft is accepted');
   IF d.code IS NOT NULL THEN
     RETURN;
@@ -1661,7 +1661,7 @@ BEGIN
   RETURN NEXT is(t.lines(btrim(d.value, '"')::uuid), '4456 D 200.00 | 5141 C 200.00', 'of the TVA due');
   PERFORM t.post_draft(btrim(d.value, '"')::uuid);
   RETURN NEXT is(t.r(r, 'status'), 'paid', 'paid again');
-  RETURN NEXT is((t.run('salma', format('SELECT tva.payment_draft(%L, ''BQ'')', r))).code, 'SYNC-TVA-12', 'and no third one');
+  RETURN NEXT is((t.run('aya', format('SELECT tva.payment_draft(%L, ''BQ'')', r))).code, 'SYNC-TVA-12', 'and no third one');
 END $$;
 
 CREATE FUNCTION test."F6-88 a reversed non-deductible entry can be drafted again, once"() RETURNS SETOF text
@@ -1675,19 +1675,19 @@ DECLARE
 BEGIN
   PERFORM t.pay(i, '2025-06-10', NULL, 'cash');
   r := t.validate(t.prep('2025-06-01', '2025-06-30'));
-  e := t.post_draft(t.must('salma', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))::uuid);
-  rv := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
-  RETURN NEXT is((t.run('salma', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))).code, 'SYNC-TVA-12',
+  e := t.post_draft(t.must('aya', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))::uuid);
+  rv := t.must('aya', format('SELECT core.entry_reverse(%s)', e))::uuid;
+  RETURN NEXT is((t.run('aya', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))).code, 'SYNC-TVA-12',
                  'while its reversal waits, no second one');
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', rv));
-  PERFORM t.must('kenza', t.approve(rv));
-  d := t.run('salma', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', rv));
+  PERFORM t.must('ilyas', t.approve(rv));
+  d := t.run('aya', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'));
   RETURN NEXT is(d.code, NULL, 'once reversed, a new one is accepted');
   IF d.code IS NOT NULL THEN
     RETURN;
   END IF;
   RETURN NEXT is(t.lines(btrim(d.value, '"')::uuid), '6111 D 1166.67 | 34552 C 1166.67', 'of the refused tax');
-  RETURN NEXT is((t.run('salma', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))).code, 'SYNC-TVA-12', 'and no third one');
+  RETURN NEXT is((t.run('aya', format('SELECT tva.nonded_draft(%L, %L)', r, '6111'))).code, 'SYNC-TVA-12', 'and no third one');
 END $$;
 
 CREATE FUNCTION test."F6-89 a cash entry with deductible TVA pays one supplier"() RETURNS SETOF text
@@ -1700,9 +1700,9 @@ DECLARE
 BEGIN
   INSERT INTO core.party (kind, name, is_professional, ice) VALUES ('supplier', 'Medina', true, '000000000000194');
   PERFORM t.hand('CAI', '2025-06-10', '[["4411", 4000, 0, null, "Atlas"], ["5161", 0, 4000]]');
-  res := t.run('salma', format('SELECT core.draft_submit(%L)', t.hand_draft('CAI', '2025-06-10', format(two, 'Atlas', 'Medina')::jsonb)));
+  res := t.run('aya', format('SELECT core.draft_submit(%L)', t.hand_draft('CAI', '2025-06-10', format(two, 'Atlas', 'Medina')::jsonb)));
   RETURN NEXT is(res.code || ' ' || (res.message LIKE '%(SYNC-TVA-17)%'), 'SYNC-ECR-15 true', 'two suppliers, Atlas first: refused');
-  res := t.run('salma', format('SELECT core.draft_submit(%L)', t.hand_draft('CAI', '2025-06-10', format(two, 'Medina', 'Atlas')::jsonb)));
+  res := t.run('aya', format('SELECT core.draft_submit(%L)', t.hand_draft('CAI', '2025-06-10', format(two, 'Medina', 'Atlas')::jsonb)));
   RETURN NEXT is(res.code || ' ' || (res.message LIKE '%(SYNC-TVA-17)%'), 'SYNC-ECR-15 true', 'Medina first: refused too');
   -- one entry per supplier: the same refusal whatever their order
   PERFORM t.hand('CAI', '2025-06-10', format(buy, 'Atlas')::jsonb);
@@ -1710,7 +1710,7 @@ BEGIN
   PERFORM t.hand('CAI', '2025-06-12', '[["4411", 4000, 0, null, "Atlas"], ["5161", 0, 4000]]');
   PERFORM t.hand('CAI', '2025-06-12', format(buy, 'Medina')::jsonb);
   PERFORM t.hand('CAI', '2025-06-12', format(buy, 'Atlas')::jsonb);
-  RETURN NEXT is(t.must('salma', format($q$SELECT string_agg(item_date || ' ' || refused, ', ' ORDER BY item_date)
+  RETURN NEXT is(t.must('aya', format($q$SELECT string_agg(item_date || ' ' || refused, ', ' ORDER BY item_date)
                                           FROM (SELECT item_date, sum(refused_tax) AS refused FROM tva.v_item WHERE return_id = %L
                                                  GROUP BY item_date) x$q$, t.prep('2025-06-01', '2025-06-30'))),
                  '2025-06-10 500.00, 2025-06-12 500.00', 'Atlas loses its 500,00 on each day, Medina keeps its own');

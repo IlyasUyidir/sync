@@ -23,11 +23,11 @@ CREATE FUNCTION t.profile(acc text DEFAULT '5141') RETURNS int
   LANGUAGE sql STABLE
   RETURN (SELECT min(id) FROM bank.import_profile WHERE account_no = acc);
 
--- Imports a statement as Salma (the profile of the account unless `profile`).
+-- Imports a statement as Aya (the profile of the account unless `profile`).
 CREATE FUNCTION t.imp(date_from date, date_to date, opening numeric, closing numeric, lines jsonb, acc text DEFAULT '5141',
                       profile int DEFAULT NULL) RETURNS t.result
   LANGUAGE sql
-  RETURN t.run('salma', format('SELECT bank.statement_import(%L, %s, %L, sha256(convert_to(%L, ''UTF8'')), %L, %L, %s, %s, %L)',
+  RETURN t.run('aya', format('SELECT bank.statement_import(%L, %s, %L, sha256(convert_to(%L, ''UTF8'')), %L, %L, %s, %s, %L)',
            acc, coalesce(profile, t.profile(acc)), 'releve-' || date_from || '.csv', lines::text || date_from, date_from, date_to,
            opening, coalesce(closing::text, 'NULL'), lines));
 
@@ -55,14 +55,14 @@ CREATE FUNCTION t.bq(on_date date, amount numeric, journal text DEFAULT 'BQ', ba
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  d uuid := t.must('salma', format(
+  d uuid := t.must('aya', format(
     'INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES (%L, %L, ''By hand'', ''H-1'') RETURNING id', journal, on_date));
 BEGIN
-  PERFORM t.must('salma', format(
+  PERFORM t.must('aya', format(
     'INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit) VALUES (%1$L, 1, %2$L, %3$s, 0), (%1$L, 2, %4$L, 0, %3$s)',
     d, CASE WHEN amount > 0 THEN bank_acc ELSE '6131' END, abs(amount), CASE WHEN amount > 0 THEN '7111' ELSE bank_acc END));
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
-  RETURN t.must('kenza', t.approve(d))::bigint;
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  RETURN t.must('ilyas', t.approve(d))::bigint;
 END
 $$;
 
@@ -73,7 +73,7 @@ CREATE FUNCTION t.bl(e bigint, acc text DEFAULT '5141') RETURNS bigint
 
 CREATE FUNCTION t.m(statement_lines bigint[], entry_lines bigint[]) RETURNS t.result
   LANGUAGE sql
-  RETURN t.run('salma', format('SELECT bank.match(%L::bigint[], %L::bigint[], NULL)', statement_lines, entry_lines));
+  RETURN t.run('aya', format('SELECT bank.match(%L::bigint[], %L::bigint[], NULL)', statement_lines, entry_lines));
 
 -- The reconciliation as JSON, read as Omar (auditor); null when it has no row.
 CREATE FUNCTION t.rec(as_of date, upto bigint DEFAULT NULL) RETURNS json
@@ -82,27 +82,27 @@ CREATE FUNCTION t.rec(as_of date, upto bigint DEFAULT NULL) RETURNS json
 
 CREATE FUNCTION t.blockers(day date) RETURNS text
   LANGUAGE sql
-  RETURN t.must('salma', format('SELECT array_to_string(core.period_blockers(%s), '' | '')', t.month(day)));
+  RETURN t.must('aya', format('SELECT array_to_string(core.period_blockers(%s), '' | '')', t.month(day)));
 
--- Submits a draft as Salma and validates it as Kenza; the result of the validation.
+-- Submits a draft as Aya and validates it as Ilyas; the result of the validation.
 CREATE FUNCTION t.validate(d uuid) RETURNS t.result
   LANGUAGE plpgsql
 AS $$
 BEGIN
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
-  RETURN t.run('kenza', t.approve(d));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  RETURN t.run('ilyas', t.approve(d));
 END
 $$;
 
 CREATE FUNCTION t.fee_draft(line bigint, ht numeric DEFAULT 20) RETURNS uuid
   LANGUAGE sql
-  RETURN t.must('salma', format('SELECT bank.draft_from_line(%s, ''BANK_FEE'', %L)', line,
+  RETURN t.must('aya', format('SELECT bank.draft_from_line(%s, ''BANK_FEE'', %L)', line,
                                 jsonb_build_object('items', jsonb_build_array(jsonb_build_object('ht', ht, 'tva_code', 'T10')))))::uuid;
 
 -- ---------------------------------------------------------------- data of this file
 
-SELECT t.must('kenza', t.account_set('5141', 'BQ', t.rib('0117800000123456789012')));
-SELECT t.must('kenza', format('SELECT bank.profile_set(NULL, %L)', jsonb_build_object(
+SELECT t.must('ilyas', t.account_set('5141', 'BQ', t.rib('0117800000123456789012')));
+SELECT t.must('ilyas', format('SELECT bank.profile_set(NULL, %L)', jsonb_build_object(
   'account_no', '5141', 'name', 'BMCE CSV', 'delimiter', ';', 'encoding', 'windows-1252', 'date_format', 'dd/mm/yyyy',
   'decimal_sep', ',', 'header_rows', 1, 'col_date', 1, 'col_label', 2, 'col_ref', 3, 'col_debit', 4, 'col_credit', 5)));
 
@@ -115,11 +115,11 @@ DECLARE
   bad  text := left(good, 22) || lpad(((right(good, 2)::int % 97) + 1)::text, 2, '0');
 BEGIN
   RETURN NEXT ok(bank.rib_key_ok(good), 'the key of the RIB checks');
-  RETURN NEXT is((t.run('kenza', t.account_set('5141', 'BQ', bad))).code, 'SYNC-BNK-01', 'wrong key: refused');
-  RETURN NEXT is((t.run('kenza', t.account_set('5141', 'BQ', left(good, 23)))).code, 'SYNC-BNK-01', '23 digits: refused');
-  RETURN NEXT is((t.run('kenza', t.account_set('5141', 'BQ', good))).code, NULL, 'right key: accepted');
-  RETURN NEXT is((t.run('salma', t.account_set('5141', 'BQ', good))).code, '42501', 'finance manager only');
-  RETURN NEXT is((t.run('kenza', t.account_set('5141', 'CAI', good))).code, '22023', 'its journal is a bank journal on this account');
+  RETURN NEXT is((t.run('ilyas', t.account_set('5141', 'BQ', bad))).code, 'SYNC-BNK-01', 'wrong key: refused');
+  RETURN NEXT is((t.run('ilyas', t.account_set('5141', 'BQ', left(good, 23)))).code, 'SYNC-BNK-01', '23 digits: refused');
+  RETURN NEXT is((t.run('ilyas', t.account_set('5141', 'BQ', good))).code, NULL, 'right key: accepted');
+  RETURN NEXT is((t.run('aya', t.account_set('5141', 'BQ', good))).code, '42501', 'finance manager only');
+  RETURN NEXT is((t.run('ilyas', t.account_set('5141', 'CAI', good))).code, '22023', 'its journal is a bank journal on this account');
 END $$;
 
 CREATE FUNCTION test."F5-2 an import whose lines don't lead from opening to closing is refused"() RETURNS SETOF text
@@ -136,7 +136,7 @@ BEGIN
   RETURN NEXT is((r.value::json ->> 'closing')::numeric, 11099.50, 'returns its closing');
   RETURN NEXT is((SELECT count(*) FROM bank.statement_line l JOIN bank.statement s ON s.id = l.statement_id WHERE s.account_no = '5141'),
                  2::bigint, 'its lines stored');
-  RETURN NEXT is((t.run('kenza', format('SELECT bank.statement_import(''5141'', %s, ''a.csv'', sha256(''a''), ''2025-07-01'', ''2025-07-31'', 11099.50, 11099.50, ''[]'')', t.profile()))).code,
+  RETURN NEXT is((t.run('ilyas', format('SELECT bank.statement_import(''5141'', %s, ''a.csv'', sha256(''a''), ''2025-07-01'', ''2025-07-31'', 11099.50, 11099.50, ''[]'')', t.profile()))).code,
                  '42501', 'accountant only');
 END $$;
 
@@ -177,15 +177,15 @@ DECLARE
   g  bigint;
   r  t.result;
 BEGIN
-  g := t.must('salma', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], ''cheque 1'')', t.sl(s), t.bl(e1)))::bigint;
+  g := t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], ''cheque 1'')', t.sl(s), t.bl(e1)))::bigint;
   r := t.m(ARRAY[t.sl(s)], ARRAY[t.bl(e2)]);
   RETURN NEXT is(r.code, 'SYNC-BNK-06', 'the statement line: refused');
   RETURN NEXT is(r.message, format('Line already matched in group %s', g), 'names the group');
-  RETURN NEXT is((t.run('salma', format('SELECT bank.match(NULL, ARRAY[%s, %s], NULL)', t.bl(e1), t.bl(e2)))).code, 'SYNC-BNK-06',
+  RETURN NEXT is((t.run('aya', format('SELECT bank.match(NULL, ARRAY[%s, %s], NULL)', t.bl(e1), t.bl(e2)))).code, 'SYNC-BNK-06',
                  'the entry line too');
-  RETURN NEXT is((t.run('salma', format('SELECT bank.unmatch(%s, '' '')', g))).code, '22023', 'unmatching needs a reason');
-  PERFORM t.must('salma', format('SELECT bank.unmatch(%s, ''wrong cheque'')', g));
-  RETURN NEXT is((t.run('salma', format('SELECT bank.unmatch(%s, ''again'')', g))).code, 'SYNC-ECR-10', 'once');
+  RETURN NEXT is((t.run('aya', format('SELECT bank.unmatch(%s, '' '')', g))).code, '22023', 'unmatching needs a reason');
+  PERFORM t.must('aya', format('SELECT bank.unmatch(%s, ''wrong cheque'')', g));
+  RETURN NEXT is((t.run('aya', format('SELECT bank.unmatch(%s, ''again'')', g))).code, 'SYNC-ECR-10', 'once');
   RETURN NEXT is((t.m(ARRAY[t.sl(s)], ARRAY[t.bl(e2)])).code, NULL, 'once unmatched it joins another group');
   RETURN NEXT is((SELECT count(*) FROM bank.match_member WHERE statement_line_id = t.sl(s)), 2::bigint, 'the old group is kept');
 END $$;
@@ -197,13 +197,13 @@ DECLARE
   d uuid;
   e bigint;
 BEGIN
-  PERFORM t.must('kenza', 'SELECT bank.rule_set(NULL, ''frais tenue'', ''BANK_FEE'')');
-  d := t.must('salma', format('SELECT bank.draft_from_line(%s, NULL, %L)', t.sl(s),
+  PERFORM t.must('ilyas', 'SELECT bank.rule_set(NULL, ''frais tenue'', ''BANK_FEE'')');
+  d := t.must('aya', format('SELECT bank.draft_from_line(%s, NULL, %L)', t.sl(s),
                               '{"items": [{"ht": 20, "tva_code": "T10"}]}'))::uuid;
   RETURN NEXT is((SELECT concat_ws(' ', template_code, journal_code, entry_date, label, piece_ref, meta) FROM core.draft_entry WHERE id = d),
                  format('BANK_FEE BQ 2025-06-30 FRAIS TENUE DE COMPTE F-06 {"bank": {"statement_line_id": %s}}', t.sl(s)),
                  'prefilled from the rule and the line, the line in meta');
-  RETURN NEXT is((t.run('salma', format('SELECT bank.draft_from_line(%s, ''BANK_FEE'', ''{}'')', t.sl(s)))).code, 'SYNC-BNK-06',
+  RETURN NEXT is((t.run('aya', format('SELECT bank.draft_from_line(%s, ''BANK_FEE'', ''{}'')', t.sl(s)))).code, 'SYNC-BNK-06',
                  'one live draft per line');
   e := (t.validate(d)).value::bigint;
   RETURN NEXT ok(e IS NOT NULL, 'validated');
@@ -222,8 +222,8 @@ DECLARE
                       jsonb_build_array(t.ln('2025-06-03', 5000), t.ln('2025-06-12', -1200, 'CHQ 7'), t.ln('2025-06-30', -45, 'FRAIS')));
   r  json;
 BEGIN
-  PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s, 1), t.bl(e1)));
-  PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s, 2), t.bl(e2)));
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s, 1), t.bl(e1)));
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s, 2), t.bl(e2)));
   r := t.rec('2025-06-30');
   RETURN NEXT is(r ->> 'statement_balance', '3755.00', 'statement balance');
   RETURN NEXT is(r ->> 'ledger_balance', '3500.00', 'ledger balance');
@@ -233,7 +233,7 @@ BEGIN
                  '-45.00 -300.00 1 1', 'the fee and the uncashed payment are unmatched');
   RETURN NEXT is(r ->> 'holds', 'true', '3 500,00 − 0 − 45,00 + 300,00 = 3 755,00');
   RETURN NEXT is(t.rec('2025-05-31')::text, NULL, 'before the first statement: empty');
-  RETURN NEXT is((t.run('ilyas', 'SELECT bank.reconciliation(''5141'', ''2025-06-30'')')).code, '42501', 'books readers only');
+  RETURN NEXT is((t.run('admin', 'SELECT bank.reconciliation(''5141'', ''2025-06-30'')')).code, '42501', 'books readers only');
 END $$;
 
 CREATE FUNCTION test."F5-8 an unmatched statement line in the month blocks its close"() RETURNS SETOF text
@@ -245,12 +245,12 @@ BEGIN
   PERFORM t.bq('2025-06-02', 100);
   PERFORM t.close_upto('2025-05-01');
   RETURN NEXT is(t.blockers('2025-06-15'), '1 bank line(s) of BMCE (5141) up to 30/06/2025 not matched', 'listed');
-  r := t.run('kenza', t.close('2025-06-15'));
+  r := t.run('ilyas', t.close('2025-06-15'));
   RETURN NEXT is(r.message, 'Blocked by: 1 bank line(s) of BMCE (5141) up to 30/06/2025 not matched', 'the close is refused');
   PERFORM t.fee_draft(t.sl(s), 40.91);
   RETURN NEXT is((t.validate((SELECT id FROM core.draft_entry WHERE meta -> 'bank' ->> 'statement_line_id' = t.sl(s)::text))).code, NULL,
                  'the fee booked from its line');
-  RETURN NEXT is((t.run('kenza', t.close('2025-06-15'))).code, NULL, 'then June closes');
+  RETURN NEXT is((t.run('ilyas', t.close('2025-06-15'))).code, NULL, 'then June closes');
 END $$;
 
 CREATE FUNCTION test."F5-9 voiding a statement with a matched line is refused"() RETURNS SETOF text
@@ -261,14 +261,14 @@ DECLARE
   g bigint;
 BEGIN
   g := (t.m(ARRAY[t.sl(s)], ARRAY[t.bl(e)])).value::bigint;
-  RETURN NEXT is((t.run('salma', format('SELECT bank.statement_void(%s, ''wrong file'')', s))).code, 'SYNC-BNK-07', 'refused');
+  RETURN NEXT is((t.run('aya', format('SELECT bank.statement_void(%s, ''wrong file'')', s))).code, 'SYNC-BNK-07', 'refused');
   RETURN NEXT throws_ok(format($q$UPDATE bank.statement SET closing_balance = 0, voided_at = now(), voided_by = %L, void_reason = 'x' WHERE id = %s$q$,
-                                t.uid('salma'), s), 'PT403', NULL, 'voiding changes nothing else');
-  PERFORM t.must('salma', format('SELECT bank.unmatch(%s, ''redo'')', g));
-  RETURN NEXT is((t.run('salma', format('SELECT bank.statement_void(%s, '''')', s))).code, '22023', 'a reason is needed');
-  RETURN NEXT is((t.run('salma', format('SELECT bank.statement_void(%s, ''wrong file'')', s))).code, NULL, 'once unmatched: voided');
-  RETURN NEXT is((SELECT concat_ws(' ', voided_by = t.uid('salma'), void_reason) FROM bank.statement WHERE id = s), 't wrong file', 'who and why');
-  RETURN NEXT is((t.run('salma', format('SELECT bank.statement_void(%s, ''again'')', s))).code, 'SYNC-ECR-10', 'once');
+                                t.uid('aya'), s), 'PT403', NULL, 'voiding changes nothing else');
+  PERFORM t.must('aya', format('SELECT bank.unmatch(%s, ''redo'')', g));
+  RETURN NEXT is((t.run('aya', format('SELECT bank.statement_void(%s, '''')', s))).code, '22023', 'a reason is needed');
+  RETURN NEXT is((t.run('aya', format('SELECT bank.statement_void(%s, ''wrong file'')', s))).code, NULL, 'once unmatched: voided');
+  RETURN NEXT is((SELECT concat_ws(' ', voided_by = t.uid('aya'), void_reason) FROM bank.statement WHERE id = s), 't wrong file', 'who and why');
+  RETURN NEXT is((t.run('aya', format('SELECT bank.statement_void(%s, ''again'')', s))).code, 'SYNC-ECR-10', 'once');
   RETURN NEXT throws_ok(format('UPDATE bank.statement SET closing_balance = 0 WHERE id = %s', s), 'PT403', NULL, 'its figures never change');
   RETURN NEXT is((SELECT count(*) FROM bank.statement_line WHERE statement_id = s), 1::bigint, 'its lines are kept');
 END $$;
@@ -280,16 +280,16 @@ DECLARE
                                 'decimal_sep', '.', 'col_date', 0, 'col_label', 1);
   pid int;
 BEGIN
-  RETURN NEXT is((t.run('kenza', format('SELECT bank.profile_set(NULL, %L)', p || '{"col_debit": 2}'))).code, '22023', 'debit alone: refused');
-  RETURN NEXT is((t.run('kenza', format('SELECT bank.profile_set(NULL, %L)', p || '{"col_debit": 2, "col_credit": 3, "col_amount": 4}'))).code,
+  RETURN NEXT is((t.run('ilyas', format('SELECT bank.profile_set(NULL, %L)', p || '{"col_debit": 2}'))).code, '22023', 'debit alone: refused');
+  RETURN NEXT is((t.run('ilyas', format('SELECT bank.profile_set(NULL, %L)', p || '{"col_debit": 2, "col_credit": 3, "col_amount": 4}'))).code,
                  '22023', 'debit and credit with an amount column: refused');
-  RETURN NEXT is((t.run('kenza', format('SELECT bank.profile_set(NULL, %L)', p))).code, '22023', 'no amount column: refused');
-  pid := t.must('kenza', format('SELECT bank.profile_set(NULL, %L)', p || '{"col_amount": 2}'))::int;
+  RETURN NEXT is((t.run('ilyas', format('SELECT bank.profile_set(NULL, %L)', p))).code, '22023', 'no amount column: refused');
+  pid := t.must('ilyas', format('SELECT bank.profile_set(NULL, %L)', p || '{"col_amount": 2}'))::int;
   RETURN NEXT ok(pid IS NOT NULL, 'one signed amount column: accepted');
-  PERFORM t.must('kenza', format('SELECT bank.profile_set(%s, %L)', pid, '{"col_amount": null, "col_debit": 2, "col_credit": 3}'));
+  PERFORM t.must('ilyas', format('SELECT bank.profile_set(%s, %L)', pid, '{"col_amount": null, "col_debit": 2, "col_credit": 3}'));
   RETURN NEXT is((SELECT concat_ws(' ', col_amount, col_debit, col_credit, delimiter) FROM bank.import_profile WHERE id = pid),
                  '2 3 ,', 'changed in place to two columns');
-  RETURN NEXT is((t.run('salma', format('SELECT bank.profile_set(NULL, %L)', p || '{"col_amount": 2}'))).code, '42501', 'finance manager only');
+  RETURN NEXT is((t.run('aya', format('SELECT bank.profile_set(NULL, %L)', p || '{"col_amount": 2}'))).code, '42501', 'finance manager only');
   RETURN NEXT is((SELECT count(*) FROM core.audit_log WHERE action = 'bank_profile_set' AND object_id = pid::text), 2::bigint, 'audited');
 END $$;
 
@@ -302,10 +302,10 @@ DECLARE
   jul bigint := t.stmt('2025-07-01', '2025-07-31', 5000, 4200, jsonb_build_array(t.ln('2025-07-03', -800, 'CHQ 1234567')));
   r json;
 BEGIN
-  PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(jun), t.bl(e1)));
-  PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(jul), t.bl(ch)));
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(jun), t.bl(e1)));
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(jul), t.bl(ch)));
   PERFORM t.close_upto('2025-05-01');
-  RETURN NEXT is((t.run('kenza', t.close('2025-06-15'))).code, NULL, 'June closes');
+  RETURN NEXT is((t.run('ilyas', t.close('2025-06-15'))).code, NULL, 'June closes');
   r := t.rec('2025-06-30');
   RETURN NEXT is(r -> 'unmatched_ledger' -> 0 ->> 'entry_line_id', t.bl(ch)::text, 'the cheque is an unmatched ledger line in June');
   RETURN NEXT is(json_array_length(r -> 'unmatched_statement'), 0, 'nothing unmatched on the bank side');
@@ -338,7 +338,7 @@ BEGIN
   RETURN NEXT is(r.message, 'Opening differs from the latest statement''s closing by −10,00', 'by how much');
   RETURN NEXT is((t.imp('2025-05-31', '2025-06-30', 100, 100, '[]')).code, 'SYNC-BNK-03', 'starting before the latest ends: refused');
   s2 := t.stmt('2025-06-01', '2025-06-30', 100, 150, jsonb_build_array(t.ln('2025-06-10', 50)));
-  PERFORM t.must('salma', format('SELECT bank.statement_void(%s, ''duplicate'')', s2));
+  PERFORM t.must('aya', format('SELECT bank.statement_void(%s, ''duplicate'')', s2));
   RETURN NEXT is((t.imp('2025-06-01', '2025-06-30', 150, 150, '[]')).code, 'SYNC-BNK-04', 'a voided statement leaves the chain');
   RETURN NEXT is((t.imp('2025-06-01', '2025-06-30', 100, 150, jsonb_build_array(t.ln('2025-06-10', 50)))).code, NULL,
                  'its period is imported again');
@@ -377,14 +377,14 @@ BEGIN
   RETURN NEXT is((t.imp('2025-06-01', '2025-06-30', 0, 10, jsonb_build_array(t.ln('2025-06-01', 10.001)))).code, '22023',
                  'three decimals: refused');
   -- a second bank account, under 5141
-  PERFORM t.must('salma', $q$INSERT INTO core.account (number, label) VALUES ('51412', 'Banque 2')$q$);
-  PERFORM t.must('kenza', $q$SELECT core.journal_create('BQB', 'Second bank', 'bank', '51412')$q$);
-  PERFORM t.must('kenza', t.account_set('51412', 'BQB', t.rib('0117800000999999999999')));
-  other := t.must('kenza', format('SELECT bank.profile_set(NULL, %L)', jsonb_build_object('account_no', '51412', 'name', 'CIH', 'delimiter', ',',
+  PERFORM t.must('aya', $q$INSERT INTO core.account (number, label) VALUES ('51412', 'Banque 2')$q$);
+  PERFORM t.must('ilyas', $q$SELECT core.journal_create('BQB', 'Second bank', 'bank', '51412')$q$);
+  PERFORM t.must('ilyas', t.account_set('51412', 'BQB', t.rib('0117800000999999999999')));
+  other := t.must('ilyas', format('SELECT bank.profile_set(NULL, %L)', jsonb_build_object('account_no', '51412', 'name', 'CIH', 'delimiter', ',',
              'encoding', 'utf-8', 'date_format', 'yyyy-mm-dd', 'decimal_sep', '.', 'col_date', 0, 'col_label', 1, 'col_amount', 2)))::int;
   RETURN NEXT is((t.imp('2025-06-01', '2025-06-30', 0, 10, jsonb_build_array(t.ln('2025-06-01', 10)), '5141', other)).code, 'SYNC-BNK-10',
                  'the profile of another account: refused');
-  RETURN NEXT is((t.run('kenza', t.account_set('51412', 'BQ', t.rib('0117800000999999999999')))).code, 'SYNC-REF-02', 'one bank account per journal');
+  RETURN NEXT is((t.run('ilyas', t.account_set('51412', 'BQ', t.rib('0117800000999999999999')))).code, 'SYNC-REF-02', 'one bank account per journal');
 END $$;
 
 CREATE FUNCTION test."F5-17 matching lines that cannot be matched is refused"() RETURNS SETOF text
@@ -398,7 +398,7 @@ DECLARE
   v  bigint := t.stmt('2025-07-01', '2025-07-31', 0, -100, jsonb_build_array(t.ln('2025-07-01', -100)));
   e4 bigint := t.bq('2025-06-07', -200);
 BEGIN
-  PERFORM t.must('salma', format('SELECT bank.statement_void(%s, ''wrong account'')', v));
+  PERFORM t.must('aya', format('SELECT bank.statement_void(%s, ''wrong account'')', v));
   RETURN NEXT is((t.m(ARRAY[t.sl(v)], ARRAY[t.bl(e1)])).code, 'SYNC-BNK-12', 'a voided statement''s line');
   RETURN NEXT is((t.m(ARRAY[t.sl(s)], ARRAY[(SELECT id FROM core.entry_line WHERE entry_id = e1 AND account_no = '6131')])).code, 'SYNC-BNK-13',
                  'an entry line on another account');
@@ -439,16 +439,16 @@ BEGIN
   r := t.validate(d1);
   RETURN NEXT is(r.code, 'SYNC-BNK-05', 'bank lines of 33,00 for a line of 22,00: refused');
   RETURN NEXT is(r.message, 'Group doesn''t balance (difference 11,00)', 'with the difference');
-  PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s, 2), t.bl(e)));
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s, 2), t.bl(e)));
   r := t.validate(d2);
   RETURN NEXT is(r.code, 'SYNC-BNK-06', 'a line matched meanwhile: refused');
   RETURN NEXT is((SELECT status::text FROM core.draft_entry WHERE id = d2), 'submitted', 'the draft is not posted');
-  PERFORM t.must('salma', format('SELECT core.draft_withdraw(%L)', d1));
-  PERFORM t.must('salma', format('SELECT core.draft_discard(%L)', d1));
-  PERFORM t.must('salma', $q$INSERT INTO core.account (number, label) VALUES ('51412', 'Banque 2')$q$);
-  PERFORM t.must('kenza', $q$SELECT core.journal_create('BQB', 'Second bank', 'bank', '51412')$q$);
-  PERFORM t.must('kenza', t.account_set('51412', 'BQB', t.rib('0117800000999999999999')));
-  r := t.validate(t.must('salma', format('SELECT bank.draft_from_line(%s, ''BANK_FEE'', %L)', t.sl(s, 1),
+  PERFORM t.must('aya', format('SELECT core.draft_withdraw(%L)', d1));
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L)', d1));
+  PERFORM t.must('aya', $q$INSERT INTO core.account (number, label) VALUES ('51412', 'Banque 2')$q$);
+  PERFORM t.must('ilyas', $q$SELECT core.journal_create('BQB', 'Second bank', 'bank', '51412')$q$);
+  PERFORM t.must('ilyas', t.account_set('51412', 'BQB', t.rib('0117800000999999999999')));
+  r := t.validate(t.must('aya', format('SELECT bank.draft_from_line(%s, ''BANK_FEE'', %L)', t.sl(s, 1),
                                          '{"journal": "BQB", "items": [{"ht": 20, "tva_code": "T10"}]}'))::uuid);
   RETURN NEXT is(r.code, 'SYNC-BNK-05', 'its lines on a bank account of their own: refused');
 END $$;
@@ -461,11 +461,11 @@ DECLARE
   g bigint := (t.m(ARRAY[t.sl(s)], ARRAY[t.bl(e)])).value::bigint;
   r t.result;
 BEGIN
-  r := t.run('salma', format('SELECT core.entry_reverse(%s)', e));
+  r := t.run('aya', format('SELECT core.entry_reverse(%s)', e));
   RETURN NEXT is(r.code, 'SYNC-INV-10', 'refused');
   RETURN NEXT is(r.message, format('Line is matched (bank group %s); unmatch it first', g), 'naming the group');
-  PERFORM t.must('salma', format('SELECT bank.unmatch(%s, ''reverse it'')', g));
-  RETURN NEXT is((t.run('salma', format('SELECT core.entry_reverse(%s)', e))).code, NULL, 'once unmatched it reverses');
+  PERFORM t.must('aya', format('SELECT bank.unmatch(%s, ''reverse it'')', g));
+  RETURN NEXT is((t.run('aya', format('SELECT core.entry_reverse(%s)', e))).code, NULL, 'once unmatched it reverses');
 END $$;
 
 CREATE FUNCTION test."F5-21 an unmatched line of an earlier month blocks the close; an account with no ledger line yet is exempt"() RETURNS SETOF text
@@ -487,16 +487,16 @@ CREATE FUNCTION test."F5-22 rule priority 10 wins over priority 100"() RETURNS S
   LANGUAGE plpgsql AS $$
 DECLARE
   s  bigint := t.stmt('2025-06-01', '2025-06-30', 0, -30, jsonb_build_array(t.ln('2025-06-30', -30, 'Prlv Frais SMS')));
-  r1 int := t.must('kenza', 'SELECT bank.rule_set(NULL, ''FRAIS'', ''BANK_FEE'', NULL, 100)')::int;
-  r2 int := t.must('kenza', 'SELECT bank.rule_set(NULL, ''frais sms'', ''SUPP_PAY'', NULL, 10)')::int;
-  r3 int := t.must('kenza', 'SELECT bank.rule_set(NULL, ''sms'', ''BANK_FEE'', NULL, 10)')::int;
+  r1 int := t.must('ilyas', 'SELECT bank.rule_set(NULL, ''FRAIS'', ''BANK_FEE'', NULL, 100)')::int;
+  r2 int := t.must('ilyas', 'SELECT bank.rule_set(NULL, ''frais sms'', ''SUPP_PAY'', NULL, 10)')::int;
+  r3 int := t.must('ilyas', 'SELECT bank.rule_set(NULL, ''sms'', ''BANK_FEE'', NULL, 10)')::int;
   sug text := format('SELECT bank.suggest(%s) ->> ''rule''', t.sl(s));
 BEGIN
-  RETURN NEXT is((t.must('salma', sug)::json ->> 'id')::int, r2, 'lowest priority first, then lowest id; case ignored');
-  PERFORM t.must('kenza', format('SELECT bank.rule_set(%s, ''frais sms'', ''SUPP_PAY'', NULL, 10, false)', r2));
-  RETURN NEXT is((t.must('salma', sug)::json ->> 'id')::int, r3, 'an inactive rule is skipped');
-  RETURN NEXT is((t.run('salma', 'SELECT bank.rule_set(NULL, ''x'', ''BANK_FEE'')')).code, '42501', 'finance manager only');
-  RETURN NEXT is((t.run('kenza', 'SELECT bank.rule_set(NULL, ''x'', ''NOPE'')')).code, '22023', 'an existing template');
+  RETURN NEXT is((t.must('aya', sug)::json ->> 'id')::int, r2, 'lowest priority first, then lowest id; case ignored');
+  PERFORM t.must('ilyas', format('SELECT bank.rule_set(%s, ''frais sms'', ''SUPP_PAY'', NULL, 10, false)', r2));
+  RETURN NEXT is((t.must('aya', sug)::json ->> 'id')::int, r3, 'an inactive rule is skipped');
+  RETURN NEXT is((t.run('aya', 'SELECT bank.rule_set(NULL, ''x'', ''BANK_FEE'')')).code, '42501', 'finance manager only');
+  RETURN NEXT is((t.run('ilyas', 'SELECT bank.rule_set(NULL, ''x'', ''NOPE'')')).code, '22023', 'an existing template');
 END $$;
 
 CREATE FUNCTION test."F5-23 voiding a statement that is not the latest, or deactivating with an unmatched line, is refused"() RETURNS SETOF text
@@ -506,11 +506,11 @@ DECLARE
   s2 bigint := t.stmt('2025-06-01', '2025-06-30', 0, 10, jsonb_build_array(t.ln('2025-06-10', 10)));
   e  bigint := t.bq('2025-06-10', 10);
 BEGIN
-  RETURN NEXT is((t.run('salma', format('SELECT bank.statement_void(%s, ''wrong'')', s1))).code, 'SYNC-BNK-15', 'not the latest: refused');
-  RETURN NEXT is((t.run('kenza', t.account_set('5141', 'BQ', t.rib('0117800000123456789012'), false))).code, 'SYNC-BNK-16',
+  RETURN NEXT is((t.run('aya', format('SELECT bank.statement_void(%s, ''wrong'')', s1))).code, 'SYNC-BNK-15', 'not the latest: refused');
+  RETURN NEXT is((t.run('ilyas', t.account_set('5141', 'BQ', t.rib('0117800000123456789012'), false))).code, 'SYNC-BNK-16',
                  'deactivating with an unmatched line: refused');
-  PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s2), t.bl(e)));
-  RETURN NEXT is((t.run('kenza', t.account_set('5141', 'BQ', t.rib('0117800000123456789012'), false))).code, NULL, 'all matched: deactivated');
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s2), t.bl(e)));
+  RETURN NEXT is((t.run('ilyas', t.account_set('5141', 'BQ', t.rib('0117800000123456789012'), false))).code, NULL, 'all matched: deactivated');
   RETURN NEXT is((SELECT active FROM bank.account WHERE account_no = '5141'), false, 'inactive');
 END $$;
 
@@ -527,7 +527,7 @@ BEGIN
   RETURN NEXT is(r ->> 'start_difference', '1000.00', 'start difference');
   RETURN NEXT is(concat_ws(' ', r ->> 'ledger_balance', r ->> 'statement_balance', json_array_length(r -> 'unmatched_ledger')),
                  '5750.00 4750.00 1', 'the line before S0 is outside the reconciliation');
-  PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s), t.bl(e1)));
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s), t.bl(e1)));
   r := t.rec('2025-06-30');
   RETURN NEXT is(concat_ws(' ', json_array_length(r -> 'unmatched_ledger'), json_array_length(r -> 'unmatched_statement'), r ->> 'holds'),
                  '0 0 true', '5 750,00 − 1 000,00 = 4 750,00');
@@ -542,8 +542,8 @@ DECLARE
   s   bigint := t.stmt('2025-06-01', '2025-06-30', 0, 4200, jsonb_build_array(t.ln('2025-06-04', 5000), t.ln('2025-06-05', -800, 'CHQ 1')));
   r   json;
 BEGIN
-  PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s, 1), t.bl(e1)));
-  PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s, 2), t.bl(ch)));
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s, 1), t.bl(e1)));
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s, 2), t.bl(ch)));
   r := t.rec('2025-06-30', pin);
   RETURN NEXT is(concat_ws(' ', r ->> 'ledger_balance', r ->> 'statement_balance'), '5000.00 4200.00', 'the cheque is after the pin');
   RETURN NEXT is(concat_ws(' ', r -> 'unmatched_statement' -> 0 ->> 'statement_line_id', json_array_length(r -> 'unmatched_statement'),
@@ -561,13 +561,13 @@ DECLARE
   e  bigint := t.bq('2025-06-02', 5000);
   e2 bigint := t.bq('2025-06-03', 700);
   s  bigint := t.stmt('2025-06-01', '2025-06-30', 0, 5700, jsonb_build_array(t.ln('2025-06-03', 5000), t.ln('2025-06-04', 700)));
-  d  uuid := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
+  d  uuid := t.must('aya', format('SELECT core.entry_reverse(%s)', e))::uuid;
 BEGIN
   RETURN NEXT is((t.m(ARRAY[t.sl(s, 1)], ARRAY[t.bl(e)])).code, 'SYNC-BNK-18', 'reversal requested');
-  RETURN NEXT is((SELECT count(*) FROM json_array_elements((t.must('salma', format('SELECT bank.suggest(%s)', t.sl(s, 1)))::json) -> 'ledger_lines')),
+  RETURN NEXT is((SELECT count(*) FROM json_array_elements((t.must('aya', format('SELECT bank.suggest(%s)', t.sl(s, 1)))::json) -> 'ledger_lines')),
                  0::bigint, 'not suggested');
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
-  PERFORM t.must('kenza', t.approve(d));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  PERFORM t.must('ilyas', t.approve(d));
   RETURN NEXT is((t.m(ARRAY[t.sl(s, 1)], ARRAY[t.bl(e)])).code, 'SYNC-BNK-18', 'reversed');
   RETURN NEXT is((t.m(ARRAY[t.sl(s, 2)], ARRAY[t.bl(e2)])).code, NULL, 'another entry matches');
 END $$;
@@ -577,15 +577,15 @@ CREATE FUNCTION test."F5-28 a group that appears after a reversal request blocks
 DECLARE
   e  bigint := t.bq('2025-06-02', 5000);
   s  bigint := t.stmt('2025-06-01', '2025-06-30', 0, 5000, jsonb_build_array(t.ln('2025-06-03', 5000)));
-  d  uuid := t.must('salma', format('SELECT core.entry_reverse(%s)', e))::uuid;
+  d  uuid := t.must('aya', format('SELECT core.entry_reverse(%s)', e))::uuid;
   g  bigint;
 BEGIN
   -- what a match slipping past F5.17 would leave
-  INSERT INTO bank.match_group (account_no, created_by) VALUES ('5141', t.uid('salma')) RETURNING id INTO g;
+  INSERT INTO bank.match_group (account_no, created_by) VALUES ('5141', t.uid('aya')) RETURNING id INTO g;
   INSERT INTO bank.match_member (group_id, statement_line_id) VALUES (g, t.sl(s));
   INSERT INTO bank.match_member (group_id, entry_line_id) VALUES (g, t.bl(e));
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
-  RETURN NEXT is((t.run('kenza', t.approve(d))).code, 'SYNC-INV-10', 'validation blocked');
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  RETURN NEXT is((t.run('ilyas', t.approve(d))).code, 'SYNC-INV-10', 'validation blocked');
   RETURN NEXT is((SELECT count(*) FROM core.entry WHERE reverses_entry_id = e), 0::bigint, 'nothing reversed');
 END $$;
 
@@ -597,28 +597,28 @@ DECLARE
   s  bigint;
   r  json;
 BEGIN
-  PERFORM t.must('salma', $q$INSERT INTO core.account (number, label) VALUES ('51411', 'BMCE courant')$q$);
+  PERFORM t.must('aya', $q$INSERT INTO core.account (number, label) VALUES ('51411', 'BMCE courant')$q$);
   e1 := t.bq('2025-06-02', 300, 'BQ', '51411');
   s := t.stmt('2025-06-01', '2025-06-30', 0, 300, jsonb_build_array(t.ln('2025-06-03', 300)));
   RETURN NEXT is((t.m(ARRAY[t.sl(s)], ARRAY[t.bl(e1, '51411')])).code, NULL, 'an entry on a sub-account matches the bank account');
   r := t.rec('2025-06-30');
   RETURN NEXT is(concat_ws(' ', r ->> 'ledger_balance', r ->> 'statement_balance', r ->> 'holds'), '300.00 300.00 true', 'and reconciles');
   -- a second bank account registered under 5141 keeps its own lines
-  PERFORM t.must('salma', $q$INSERT INTO core.account (number, label) VALUES ('51412', 'Banque 2')$q$);
-  PERFORM t.must('kenza', $q$SELECT core.journal_create('BQB', 'Second bank', 'bank', '51412')$q$);
-  PERFORM t.must('kenza', t.account_set('51412', 'BQB', t.rib('0117800000999999999999')));
+  PERFORM t.must('aya', $q$INSERT INTO core.account (number, label) VALUES ('51412', 'Banque 2')$q$);
+  PERFORM t.must('ilyas', $q$SELECT core.journal_create('BQB', 'Second bank', 'bank', '51412')$q$);
+  PERFORM t.must('ilyas', t.account_set('51412', 'BQB', t.rib('0117800000999999999999')));
   e2 := t.bq('2025-06-05', 100, 'BQB', '51412');
   r := t.rec('2025-06-30');
   RETURN NEXT is(concat_ws(' ', r ->> 'ledger_balance', json_array_length(r -> 'unmatched_ledger'), r ->> 'holds'), '300.00 0 true',
                  'the second bank''s entry is not in the first one''s reconciliation');
   RETURN NEXT is((t.m(ARRAY[t.sl(s)], ARRAY[t.bl(e2, '51412')])).code, 'SYNC-BNK-13', 'nor in its groups');
   -- a sub-account that already has entries of 51412 is not registered on its own
-  PERFORM t.must('salma', $q$INSERT INTO core.account (number, label) VALUES ('514121', 'Agence')$q$);
-  PERFORM t.must('kenza', $q$SELECT core.journal_create('BQC', 'Branch', 'bank', '514121')$q$);
+  PERFORM t.must('aya', $q$INSERT INTO core.account (number, label) VALUES ('514121', 'Agence')$q$);
+  PERFORM t.must('ilyas', $q$SELECT core.journal_create('BQC', 'Branch', 'bank', '514121')$q$);
   PERFORM t.bq('2025-06-06', 50, 'BQB', '514121');
-  RETURN NEXT is((t.run('kenza', t.account_set('514121', 'BQC', t.rib('0117800000888888888888')))).code, 'SYNC-BNK-19',
+  RETURN NEXT is((t.run('ilyas', t.account_set('514121', 'BQC', t.rib('0117800000888888888888')))).code, 'SYNC-BNK-19',
                  'its entries belong to 51412: refused');
-  RETURN NEXT is((t.run('kenza', t.account_set('51412', 'BQB', t.rib('0117800000999999999999'), false))).code, NULL,
+  RETURN NEXT is((t.run('ilyas', t.account_set('51412', 'BQB', t.rib('0117800000999999999999'), false))).code, NULL,
                  'a bank account with a sub-account still deactivates');
 END $$;
 
@@ -629,7 +629,7 @@ BEGIN
                  'an amount written 2.700: refused (G2.4)');
   RETURN NEXT is((t.imp('2025-06-01', '2025-06-30', 0, 2.700, jsonb_build_array(t.ln('2025-06-10', 2.70)))).code, '22023',
                  'a closing written 2.700: refused');
-  RETURN NEXT is((t.run('salma', format($q$SELECT bank.statement_import('5141', %s, 'june.csv', sha256('june'::bytea), '2025-06-01', '2025-06-30',
+  RETURN NEXT is((t.run('aya', format($q$SELECT bank.statement_import('5141', %s, 'june.csv', sha256('june'::bytea), '2025-06-01', '2025-06-30',
                                          'NaN'::numeric, 'NaN'::numeric, '[{"op_date": "2025-06-03", "label": "VIR", "amount": 50}]')$q$, t.profile()))).code,
                  '22023', 'NaN balances: refused');
   RETURN NEXT is((t.imp('2025-06-01', '2025-06-30', 1e12, 1e12, '[]')).code, '22023', 'a balance of 10^12: refused');
@@ -643,10 +643,10 @@ DECLARE
   s bigint := t.stmt('2025-06-01', '2025-06-30', 0, -22, jsonb_build_array(t.ln('2025-06-04', -22, 'FRAIS')));
 BEGIN
   PERFORM t.bq('2025-06-04', -22);
-  PERFORM t.must('kenza', 'SELECT bank.rule_set(NULL, ''frais'', ''BANK_FEE'')');
-  RETURN NEXT is(json_array_length((t.must('salma', format('SELECT bank.suggest(%s)', t.sl(s)))::json) -> 'ledger_lines'), 1, 'suggested while live');
-  PERFORM t.must('salma', format('SELECT bank.statement_void(%s, ''duplicate'')', s));
-  RETURN NEXT is((t.run('salma', format('SELECT bank.suggest(%s)', t.sl(s)))).code, 'SYNC-BNK-12', 'voided: refused');
+  PERFORM t.must('ilyas', 'SELECT bank.rule_set(NULL, ''frais'', ''BANK_FEE'')');
+  RETURN NEXT is(json_array_length((t.must('aya', format('SELECT bank.suggest(%s)', t.sl(s)))::json) -> 'ledger_lines'), 1, 'suggested while live');
+  PERFORM t.must('aya', format('SELECT bank.statement_void(%s, ''duplicate'')', s));
+  RETURN NEXT is((t.run('aya', format('SELECT bank.suggest(%s)', t.sl(s)))).code, 'SYNC-BNK-12', 'voided: refused');
 END $$;
 
 CREATE FUNCTION test."F5-32 replacing the first statement keeps an entry and its reversal adding up"() RETURNS SETOF text
@@ -657,8 +657,8 @@ DECLARE
   rv  bigint := t.reversed(e);
   r   json;
 BEGIN
-  PERFORM t.must('salma', format('SELECT bank.match(NULL, ARRAY[%s, %s], NULL)', t.bl(e), t.bl(rv)));
-  PERFORM t.must('salma', format('SELECT bank.statement_void(%s, ''wrong start'')', s));
+  PERFORM t.must('aya', format('SELECT bank.match(NULL, ARRAY[%s, %s], NULL)', t.bl(e), t.bl(rv)));
+  PERFORM t.must('aya', format('SELECT bank.statement_void(%s, ''wrong start'')', s));
   PERFORM t.stmt('2025-07-01', '2025-07-31', -700, -700, '[]');
   r := t.rec('2025-08-10');
   RETURN NEXT is(concat_ws(' ', r ->> 'start_difference', r ->> 'unmatched_ledger_total', r -> 'unmatched_ledger' -> 0 ->> 'entry_line_id'),
@@ -672,7 +672,7 @@ DECLARE
   s bigint := t.stmt('2025-06-01', '2025-06-30', 0, 100, jsonb_build_array(t.ln('2025-06-03', 100)));
   e bigint := t.bq('2025-06-02', 100);
 BEGIN
-  PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s), t.bl(e)));
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s), t.bl(e)));
   RETURN NEXT is(t.rec('2025-12-31') ->> 'holds', 'true', 'the last day of 2025 adds up');
   RETURN NEXT is((t.run('omar', 'SELECT bank.reconciliation(''5141'', ''2026-01-01'')')).code, 'SYNC-REP-01', 'a day of no fiscal year: refused');
 END $$;
@@ -699,27 +699,27 @@ DECLARE
   seal_t bigint;
   y26 int;
 BEGIN
-  PERFORM t.must('salma', format('SELECT bank.match(ARRAY[%s]::bigint[], ARRAY[%s]::bigint[], NULL)', t.sl(s), t.bl(e)));
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s]::bigint[], ARRAY[%s]::bigint[], NULL)', t.sl(s), t.bl(e)));
   an := t.opening_draft();
   RETURN NEXT is(t.rec('2026-01-03') ->> 'ledger_balance', '900.00', 'the 900,00 the opening entries will carry is counted');
   RETURN NEXT is(t.rec('2026-01-03') ->> 'holds', 'true', 'so the equation holds');
   -- A 100,00 receipt of 2026 posts before them: its seal is T.
   rcpt := t.bq('2026-01-02', 100);
   seal_t := (SELECT z.id FROM core.entry_seal z WHERE z.entry_id = rcpt);
-  PERFORM t.must('kenza', t.approve(an));
+  PERFORM t.must('ilyas', t.approve(an));
   RETURN NEXT is(t.rec('2026-01-03') ->> 'ledger_balance', '1000.00', 'once they are posted, the 900,00 is counted once');
   RETURN NEXT is(t.rec('2026-01-03') ->> 'holds', 'true', 'and the equation still holds');
   -- 2026 closed with its 100,00 left unmatched (F5.27); the opening entries of 2027 wait.
   PERFORM t.stmt('2026-01-01', '2026-12-31', 900, 900, '[]');
   y26 := (SELECT y.id FROM core.fiscal_year y WHERE y.label = '2026');
-  UPDATE core.period SET status = 'closed', closed_at = now(), closed_by = t.uid('kenza') WHERE fiscal_year_id = y26;
-  UPDATE core.fiscal_year SET status = 'closed', closed_at = now(), closed_by = t.uid('kenza') WHERE id = y26;
+  UPDATE core.period SET status = 'closed', closed_at = now(), closed_by = t.uid('ilyas') WHERE fiscal_year_id = y26;
+  UPDATE core.fiscal_year SET status = 'closed', closed_at = now(), closed_by = t.uid('ilyas') WHERE id = y26;
   INSERT INTO core.fiscal_year (label, starts_on, ends_on) VALUES ('2027', '2027-01-01', '2027-12-31');
   INSERT INTO core.period (fiscal_year_id, starts_on, ends_on)
   SELECT (SELECT y.id FROM core.fiscal_year y WHERE y.label = '2027'), m::date, (m + interval '1 month - 1 day')::date
     FROM generate_series('2027-01-01'::timestamp, '2027-12-01', '1 month') m;
   UPDATE core.company SET demo_today = '2027-01-05';
-  PERFORM t.must('kenza', format('SELECT core.draft_create_system(%s)', y26), 'sync_close');
+  PERFORM t.must('ilyas', format('SELECT core.draft_create_system(%s)', y26), 'sync_close');
   RETURN NEXT is(t.rec('2027-01-03') ->> 'ledger_balance', '1000.00', 'with 2027''s waiting, both years are carried');
   RETURN NEXT is(t.rec('2027-01-03') ->> 'holds', 'true', 'and the equation holds');
   -- At T neither opening entry was posted: 2026 carries 2025, and 2027 carries 2026.

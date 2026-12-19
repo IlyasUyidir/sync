@@ -1,5 +1,5 @@
 #!/bin/sh
-# P4.13: compares the test ids of docs/build/ with the names of the tests.
+# P4.13: compares the test ids of docs/build/ with the names of the tests (database, scripts and web).
 # Fails on an id that is unknown or used twice. Ids without a test are counted; with --all they fail too.
 # Usage: sh scripts/trace.sh [--all | --missing]
 set -eu
@@ -9,7 +9,12 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 grep -rhoE '^- \[[CGPF][0-9]+-[0-9]+\]' docs/build | sed 's/^- \[//; s/\]$//' | sort > "$tmp/docs"
-grep -hoE '^CREATE FUNCTION test\."[^ "]+' db/tests/*.sql | sed 's/.*"//' | sort > "$tmp/tests"
+{
+  grep -hoE '^CREATE FUNCTION test\."[^ "]+' db/tests/*.sql | sed 's/.*"//'
+  # scripts: def test_P7_1; web: test('P7-3 ...
+  grep -hoE '^    def test_[CGPF][0-9]+_[0-9]+\b' scripts/tests/*.py 2>/dev/null | sed -E 's/.*test_([CGPF][0-9]+)_([0-9]+)/\1-\2/'
+  grep -rhoE "\btest\('[CGPF][0-9]+-[0-9]+ " web/src web/e2e 2>/dev/null | sed -E "s/.*'//; s/ $//"
+} | sort > "$tmp/tests"
 
 twice=$(uniq -d "$tmp/tests")
 unknown=$(sort -u "$tmp/tests" | comm -13 "$tmp/docs" -)

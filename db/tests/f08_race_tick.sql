@@ -11,32 +11,32 @@ DECLARE
 BEGIN
   PERFORM t.connect('s');
   PERFORM dblink_exec('s', $q$UPDATE close.checklist_item SET active = true WHERE code = 'cash_counted'$q$);
-  PERFORM t.on('s', 'salma', t.tick('2025-01-01', true));
-  PERFORM t.on('s', 'kenza', t.close('2025-01-01'));
-  RETURN NEXT is((t.on('s', 'salma', t.tick('2025-01-01', false))).code, 'SYNC-CLO-04', 'a closed month takes no tick');
-  RETURN NEXT is((t.on('s', 'salma', t.tick('2025-02-01', true, 'payroll_booked'))).code, 'SYNC-CLO-04', 'nor an inactive item');
-  RETURN NEXT is((t.on('s', 'kenza', $q$SELECT close.item_set('cash_counted', 'Cash counted', 'year', true)$q$)).code, 'SYNC-CLO-03',
+  PERFORM t.on('s', 'aya', t.tick('2025-01-01', true));
+  PERFORM t.on('s', 'ilyas', t.close('2025-01-01'));
+  RETURN NEXT is((t.on('s', 'aya', t.tick('2025-01-01', false))).code, 'SYNC-CLO-04', 'a closed month takes no tick');
+  RETURN NEXT is((t.on('s', 'aya', t.tick('2025-02-01', true, 'payroll_booked'))).code, 'SYNC-CLO-04', 'nor an inactive item');
+  RETURN NEXT is((t.on('s', 'ilyas', $q$SELECT close.item_set('cash_counted', 'Cash counted', 'year', true)$q$)).code, 'SYNC-CLO-03',
                  'a ticked item keeps its scope');
 
   -- The close first: the untick waits, then finds the month closed.
-  PERFORM t.on('s', 'salma', t.tick('2025-02-01', true));
-  r := t.race('kenza', t.close('2025-02-01'), 'salma', t.tick('2025-02-01', false));
+  PERFORM t.on('s', 'aya', t.tick('2025-02-01', true));
+  r := t.race('ilyas', t.close('2025-02-01'), 'aya', t.tick('2025-02-01', false));
   RETURN NEXT ok(r.blocked, 'the untick waits for the close');
   RETURN NEXT is((r.first).code, NULL, 'the close succeeds');
   RETURN NEXT is((r.second).code, 'SYNC-CLO-04', 'then the untick is refused');
 
   -- The untick first: the close waits, then sees it.
-  PERFORM t.on('s', 'salma', t.tick('2025-03-01', true));
-  r := t.race('salma', t.tick('2025-03-01', false), 'kenza', t.close('2025-03-01'));
+  PERFORM t.on('s', 'aya', t.tick('2025-03-01', true));
+  r := t.race('aya', t.tick('2025-03-01', false), 'ilyas', t.close('2025-03-01'));
   RETURN NEXT ok(r.blocked, 'the close waits for the untick');
   RETURN NEXT is((r.first).code, NULL, 'the untick is recorded');
   RETURN NEXT is((r.second).code || ' ' || (r.second).message, 'SYNC-PER-05 Blocked by: Checklist: Cash counted is not ticked',
                  'then the close is refused');
 
   -- A scope change and a first tick at the same moment: the tick waits, then follows the item's new scope (F8.26).
-  PERFORM t.on('s', 'kenza', $q$SELECT close.item_set('review', 'Review', 'month', true)$q$);
-  r := t.race('kenza', $q$SELECT close.item_set('review', 'Review', 'year', true)$q$,
-              'salma', format('SELECT close.tick_set(%L, %s, true)', 'review', (SELECT id FROM core.fiscal_year WHERE label = '2025')));
+  PERFORM t.on('s', 'ilyas', $q$SELECT close.item_set('review', 'Review', 'month', true)$q$);
+  r := t.race('ilyas', $q$SELECT close.item_set('review', 'Review', 'year', true)$q$,
+              'aya', format('SELECT close.tick_set(%L, %s, true)', 'review', (SELECT id FROM core.fiscal_year WHERE label = '2025')));
   RETURN NEXT ok(r.blocked, 'the tick waits for the edit');
   RETURN NEXT is(coalesce((r.first).code, 'ok') || '/' || coalesce((r.second).code, 'ok'), 'ok/ok', 'both succeed');
   RETURN NEXT is((SELECT count(*) FROM close.tick t JOIN close.checklist_item i ON i.code = t.item_code

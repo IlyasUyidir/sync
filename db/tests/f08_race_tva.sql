@@ -10,8 +10,8 @@ BEGIN
   PERFORM t.on('s', 'postgres', $q$SELECT t.close_upto('2025-12-31')$q$);
 
   -- The annual close first: the prepare waits, then finds the year closed.
-  r := t.race('kenza', format('SELECT close.year_close(%s)', (SELECT id FROM core.fiscal_year WHERE label = '2025')),
-              'salma', $q$SELECT tva.prepare('2025-12-01', '2025-12-31')$q$);
+  r := t.race('ilyas', format('SELECT close.year_close(%s)', (SELECT id FROM core.fiscal_year WHERE label = '2025')),
+              'aya', $q$SELECT tva.prepare('2025-12-01', '2025-12-31')$q$);
   RETURN NEXT ok(r.blocked, 'the prepare waits for the annual close');
   RETURN NEXT is((r.first).code, NULL, 'the annual close succeeds');
   RETURN NEXT is((r.second).code, 'SYNC-ECR-07', 'then the prepare is refused');
@@ -27,8 +27,8 @@ BEGIN
   PERFORM t.on('s', 'postgres', $q$SELECT t.close_upto('2026-12-31')$q$);
 
   -- The prepare first: the annual close waits, then sees a return to validate.
-  r := t.race('salma', $q$SELECT tva.prepare('2026-12-01', '2026-12-31')$q$,
-              'kenza', format('SELECT close.year_close(%s)', (SELECT id FROM core.fiscal_year WHERE label = '2026')));
+  r := t.race('aya', $q$SELECT tva.prepare('2026-12-01', '2026-12-31')$q$,
+              'ilyas', format('SELECT close.year_close(%s)', (SELECT id FROM core.fiscal_year WHERE label = '2026')));
   RETURN NEXT ok(r.blocked, 'the annual close waits for the prepare');
   RETURN NEXT is((r.first).code, NULL, 'the return is prepared');
   RETURN NEXT is((r.second).code, 'SYNC-CLO-01', 'then the annual close is refused');
@@ -47,12 +47,12 @@ CREATE FUNCTION t.sale_on(day date) RETURNS bigint
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  d uuid := t.must('salma', format(
+  d uuid := t.must('aya', format(
     'INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES (''CAI'', %L, ''Cash sale'', ''T-1'') RETURNING id', day));
 BEGIN
-  PERFORM t.must('salma', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code)
+  PERFORM t.must('aya', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit, tax_code)
     VALUES (%1$L, 1, '5161', 120, 0, NULL), (%1$L, 2, '7111', 0, 100, 'T20'), (%1$L, 3, '4455', 0, 20, 'T20')$q$, d));
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
-  RETURN t.must('kenza', t.approve(d))::bigint;
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  RETURN t.must('ilyas', t.approve(d))::bigint;
 END
 $$;

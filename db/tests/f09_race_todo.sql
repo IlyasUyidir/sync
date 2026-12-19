@@ -21,27 +21,27 @@ DECLARE
 BEGIN
   -- January to April closed; May's only blocker is the unticked "Cash counted"
   PERFORM t.connect('s', 'a', 'b');
-  PERFORM t.on('s', 'kenza', t.close('2025-01-01'));
-  PERFORM t.on('s', 'kenza', t.close('2025-02-01'));
-  PERFORM t.on('s', 'kenza', t.close('2025-03-01'));
-  PERFORM t.on('s', 'kenza', t.close('2025-04-01'));
+  PERFORM t.on('s', 'ilyas', t.close('2025-01-01'));
+  PERFORM t.on('s', 'ilyas', t.close('2025-02-01'));
+  PERFORM t.on('s', 'ilyas', t.close('2025-03-01'));
+  PERFORM t.on('s', 'ilyas', t.close('2025-04-01'));
   PERFORM dblink_exec('s', $q$UPDATE close.checklist_item SET active = true WHERE code = 'cash_counted'$q$);
-  RETURN NEXT is((t.on('s', 'kenza', $q$SELECT coalesce(string_agg(to_char(starts_on, 'MM'), ' '), '') FROM home.todo() WHERE list = 'to_close'$q$)).value,
+  RETURN NEXT is((t.on('s', 'ilyas', $q$SELECT coalesce(string_agg(to_char(starts_on, 'MM'), ' '), '') FROM home.todo() WHERE list = 'to_close'$q$)).value,
                  '', 'May is blocked by its checklist');
 
-  -- Salma ticks May and saves a draft dated in it, not yet committed; Kenza opens Home
+  -- Aya ticks May and saves a draft dated in it, not yet committed; Ilyas opens Home
   PERFORM dblink_exec('a', 'BEGIN');
-  PERFORM t.on('a', 'salma', $q$SELECT close.tick_set('cash_counted', (SELECT id FROM core.period WHERE starts_on = '2025-05-01'), true)$q$);
-  PERFORM t.on('a', 'salma', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES ('OD', '2025-05-20', 'Rent', 'M-1') RETURNING id$q$);
-  PERFORM t.api_send('b', 'kenza', 'home.todo()'::regprocedure,
+  PERFORM t.on('a', 'aya', $q$SELECT close.tick_set('cash_counted', (SELECT id FROM core.period WHERE starts_on = '2025-05-01'), true)$q$);
+  PERFORM t.on('a', 'aya', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES ('OD', '2025-05-20', 'Rent', 'M-1') RETURNING id$q$);
+  PERFORM t.api_send('b', 'ilyas', 'home.todo()'::regprocedure,
                      $q$SELECT coalesce(string_agg(to_char(starts_on, 'MM'), ' '), '') FROM home.todo() WHERE list = 'to_close'$q$);
-  b := t.waits('b', 'kenza');
+  b := t.waits('b', 'ilyas');
   PERFORM dblink_exec('a', 'COMMIT');
   r := t.result_of('b');
   PERFORM * FROM dblink_get_result('b') x(value text, code text, message text, detail text);
   PERFORM dblink_exec('b', 'COMMIT');
   RETURN NEXT ok(b, 'the checklist check waits for the tick');
   RETURN NEXT is(r.value, '', 'May is not listed: no moment had it ready (unticked before, a draft after)');
-  RETURN NEXT is((t.on('s', 'kenza', t.close('2025-05-01'))).code, 'SYNC-PER-01', 'and the close refuses it for the draft');
+  RETURN NEXT is((t.on('s', 'ilyas', t.close('2025-05-01'))).code, 'SYNC-PER-01', 'and the close refuses it for the draft');
   PERFORM t.disconnect('s', 'a', 'b');
 END $$;

@@ -25,12 +25,12 @@ DECLARE
 BEGIN
   PERFORM t.connect('s', 'a', 'b', 'h');
   d := (t.on('s', 'postgres', $q$SELECT t.draft('2025-01-10')$q$)).value::uuid;
-  PERFORM t.on('s', 'salma', format('SELECT core.draft_submit(%L)', d));
+  PERFORM t.on('s', 'aya', format('SELECT core.draft_submit(%L)', d));
   PERFORM * FROM dblink('h', $q$SELECT pg_advisory_lock(hashtext('hold'))::text$q$) AS x(v text);
   PERFORM dblink_send_query('a', t.call('hicham', t.approve(d)));
   ok1 := t.waits('a', 'hicham');
-  PERFORM dblink_send_query('b', t.call('kenza', t.close('2025-01-01')));
-  ok2 := t.waits('b', 'kenza');
+  PERFORM dblink_send_query('b', t.call('ilyas', t.close('2025-01-01')));
+  ok2 := t.waits('b', 'ilyas');
   PERFORM * FROM dblink('h', $q$SELECT pg_advisory_unlock(hashtext('hold'))::text$q$) AS x(v text);
   ra := t.result_of('a');
   rb := t.result_of('b');

@@ -7,7 +7,7 @@ DECLARE
 BEGIN
   SET LOCAL session_replication_role = replica;
   INSERT INTO core.entry (fiscal_year_id, journal_code, number, entry_date, label, piece_ref, draft_id, created_by, validated_by, validated_at)
-  SELECT y.id, 'OD', n, date '2025-01-01' + n % 180, 'x', 'x', gen_random_uuid(), t.uid('salma'), t.uid('kenza'), now()
+  SELECT y.id, 'OD', n, date '2025-01-01' + n % 180, 'x', 'x', gen_random_uuid(), t.uid('aya'), t.uid('ilyas'), now()
     FROM core.fiscal_year y, generate_series(1, 12500) n;
   INSERT INTO core.entry_line (entry_id, line_no, account_no, debit, credit)
   SELECT e.id, v.n, v.a, v.d, v.c FROM core.entry e,
@@ -28,21 +28,21 @@ CREATE FUNCTION test."C13-4 the views show what the screens list"() RETURNS SETO
 DECLARE
   e bigint := t.posted('2025-06-10');
   r bigint := t.reversed(e);
-  d uuid := t.draft('2025-06-12', 'salma', 1000, 'Unbalanced');
+  d uuid := t.draft('2025-06-12', 'aya', 1000, 'Unbalanced');
   v text;
 BEGIN
-  PERFORM t.must('salma', format('UPDATE core.draft_line SET debit = 1234.5 WHERE draft_id = %L AND line_no = 1', d));
+  PERFORM t.must('aya', format('UPDATE core.draft_line SET debit = 1234.5 WHERE draft_id = %L AND line_no = 1', d));
   RETURN NEXT is(t.must('omar', format($q$SELECT concat_ws(' ', status, reversed_by_ref, total_debit, maker, checker, sealed) FROM core.v_entry WHERE id = %s$q$, e)),
-                 (SELECT concat_ws(' ', 'reversed', ref, '1000.00 Salma Kenza t') FROM core.entry WHERE id = r), 'the entry');
+                 (SELECT concat_ws(' ', 'reversed', ref, '1000.00 Aya Ilyas t') FROM core.entry WHERE id = r), 'the entry');
   RETURN NEXT is(t.must('omar', format($q$SELECT concat_ws(' ', status, reverses_ref) FROM core.v_entry WHERE id = %s$q$, r)),
                  (SELECT 'validated ' || ref FROM core.entry WHERE id = e), 'its reversal');
   RETURN NEXT is(t.must('omar', format($q$SELECT string_agg(concat_ws(' ', entry_id = %1$s, is_reversed, is_reversal, maker, seal_id IS NOT NULL), ', ' ORDER BY entry_id, line_no)
                                            FROM core.v_ledger_line WHERE entry_id IN (%1$s, %2$s)$q$, e, r)),
-                 't t f Salma t, t t f Salma t, f f t Salma t, f f t Salma t', 'their lines');
-  RETURN NEXT is(t.must('kenza', format($q$SELECT concat_ws(' | ', total_debit, total_credit, difference, line_count, maker, array_to_string(problems, '; ')) FROM core.v_draft WHERE id = %L$q$, d)),
-                 '1234.50 | 1000.00 | 234.50 | 2 | Salma | Debit and credit differ by 234,50', 'a draft');
-  PERFORM t.must('salma', $q$INSERT INTO core.account (number, label) VALUES ('61251', 'Paper')$q$);
-  RETURN NEXT is(t.must('salma', $q$SELECT string_agg(concat_ws(' ', number, parent, is_postable, has_lines), ', ' ORDER BY number) FROM core.v_account_tree WHERE number IN ('6125', '61251', '6131')$q$),
+                 't t f Aya t, t t f Aya t, f f t Aya t, f f t Aya t', 'their lines');
+  RETURN NEXT is(t.must('ilyas', format($q$SELECT concat_ws(' | ', total_debit, total_credit, difference, line_count, maker, array_to_string(problems, '; ')) FROM core.v_draft WHERE id = %L$q$, d)),
+                 '1234.50 | 1000.00 | 234.50 | 2 | Aya | Debit and credit differ by 234,50', 'a draft');
+  PERFORM t.must('aya', $q$INSERT INTO core.account (number, label) VALUES ('61251', 'Paper')$q$);
+  RETURN NEXT is(t.must('aya', $q$SELECT string_agg(concat_ws(' ', number, parent, is_postable, has_lines), ', ' ORDER BY number) FROM core.v_account_tree WHERE number IN ('6125', '61251', '6131')$q$),
                  '6125 f f, 61251 6125 t f, 6131 t t', 'the account tree');
   PERFORM t.close_upto('2025-01-31');
   CREATE FUNCTION t.blockers(period_id int) RETURNS SETOF text LANGUAGE sql AS $f$VALUES ('Bank statement missing')$f$;
@@ -51,19 +51,19 @@ BEGIN
   INSERT INTO core.close_check (code, plugin, fn, label) VALUES ('stub', 'stub', 't.blockers(int)', 'Stub');
   RETURN NEXT is(t.must('omar', $q$SELECT string_agg(concat_ws(' ', to_char(starts_on, 'MM'), status, live_drafts, closed_by, nullif(array_to_string(blockers, '; '), '')), ', ' ORDER BY starts_on)
                                     FROM core.v_period_status WHERE starts_on IN ('2025-01-01', '2025-06-01')$q$),
-                 '01 closed 0 Kenza, 06 open 1 Bank statement missing', 'the periods');
+                 '01 closed 0 Ilyas, 06 open 1 Bank statement missing', 'the periods');
   FOREACH v IN ARRAY ARRAY['v_ledger_line', 'v_entry', 'v_draft', 'v_account_tree', 'v_period_status'] LOOP
-    RETURN NEXT is((t.run('ilyas', format('SELECT count(*) FROM core.%I', v))).code, '42501', 'the sysadmin: ' || v);
+    RETURN NEXT is((t.run('admin', format('SELECT count(*) FROM core.%I', v))).code, '42501', 'the sysadmin: ' || v);
   END LOOP;
 END $$;
 
 CREATE FUNCTION test."C13-5 the core trial balance takes both dates, and drafts only without a seal"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  PERFORM t.draft('2025-05-12', 'salma', 1000);
-  RETURN NEXT is((t.run('salma', $q$SELECT * FROM core.trial_balance('2025-01-01', '2025-06-30', true, 0)$q$)).code, 'SYNC-REP-05',
+  PERFORM t.draft('2025-05-12', 'aya', 1000);
+  RETURN NEXT is((t.run('aya', $q$SELECT * FROM core.trial_balance('2025-01-01', '2025-06-30', true, 0)$q$)).code, 'SYNC-REP-05',
                  'drafts with a seal');
-  RETURN NEXT is((t.run('salma', $q$SELECT * FROM core.trial_balance('2025-01-01', NULL)$q$)).code, 'SYNC-REP-01', 'no end date');
-  RETURN NEXT is(t.must('salma', $q$SELECT debit FROM core.trial_balance('2025-01-01', '2025-06-30', true) WHERE account_no IS NULL$q$),
+  RETURN NEXT is((t.run('aya', $q$SELECT * FROM core.trial_balance('2025-01-01', NULL)$q$)).code, 'SYNC-REP-01', 'no end date');
+  RETURN NEXT is(t.must('aya', $q$SELECT debit FROM core.trial_balance('2025-01-01', '2025-06-30', true) WHERE account_no IS NULL$q$),
                  '1000.00', 'a preview without a seal');
 END $$;

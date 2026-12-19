@@ -3,14 +3,14 @@
 -- ---------------------------------------------------------------- helpers of this file
 
 -- A PDF uploaded by `who`; `tag` makes its bytes, and so its document, unique.
-CREATE FUNCTION t.doc(tag text, who text DEFAULT 'salma', filename text DEFAULT 'scan.pdf') RETURNS uuid
+CREATE FUNCTION t.doc(tag text, who text DEFAULT 'aya', filename text DEFAULT 'scan.pdf') RETURNS uuid
   LANGUAGE sql
   RETURN t.must(who, t.upload(format('%L::bytea', '%PDF-1.4 ' || tag), filename))::uuid;
 
--- The state of an item, read as Salma.
+-- The state of an item, read as Aya.
 CREATE FUNCTION t.state(d uuid) RETURNS text
   LANGUAGE sql
-  RETURN t.must('salma', format('SELECT state FROM inbox.v_item WHERE document_id = %L', d));
+  RETURN t.must('aya', format('SELECT state FROM inbox.v_item WHERE document_id = %L', d));
 
 -- Parameters of a purchase from Atlas through a template; `more` adds or replaces keys.
 CREATE FUNCTION t.buy_params(on_date date, account text DEFAULT '6131', ht numeric DEFAULT 100, more jsonb DEFAULT '{}') RETURNS jsonb
@@ -23,34 +23,34 @@ CREATE FUNCTION t.asset_params(on_date date) RETURNS jsonb
   RETURN jsonb_build_object('date', on_date, 'party_id', t.party('Atlas'), 'piece_ref', 'A-' || on_date,
                             'items', jsonb_build_array(jsonb_build_object('ht', 1000, 'tva_code', 'T20', 'accounts', jsonb_build_object('asset', '2340'))));
 
-CREATE FUNCTION t.make_draft(d uuid, template text, params jsonb, who text DEFAULT 'salma') RETURNS t.result
+CREATE FUNCTION t.make_draft(d uuid, template text, params jsonb, who text DEFAULT 'aya') RETURNS t.result
   LANGUAGE sql
   RETURN t.run(who, format('SELECT inbox.make_draft(%L, %L, %L)', d, template, params));
 
 -- A purchase invoice of Atlas from an item; `more` adds or replaces keys.
-CREATE FUNCTION t.make_invoice(d uuid, number text, more jsonb DEFAULT '{}', who text DEFAULT 'salma') RETURNS t.result
+CREATE FUNCTION t.make_invoice(d uuid, number text, more jsonb DEFAULT '{}', who text DEFAULT 'aya') RETURNS t.result
   LANGUAGE sql
   RETURN t.run(who, format('SELECT row_to_json(x) FROM inbox.make_invoice(%L, %L) x', d, jsonb_build_object(
     'kind', 'purchase', 'party_id', t.party('Atlas'), 'supplier_number', number, 'invoice_date', '2025-06-10',
     'items', jsonb_build_array(jsonb_build_object('description', 'Supplies', 'quantity', 1, 'unit_price', 300,
                                                   'tva_code', 'T20', 'account_no', '6111'))) || more));
 
--- Submits a draft as its maker, validates it as Kenza; returns the entry id.
-CREATE FUNCTION t.post_as(d uuid, maker text DEFAULT 'salma') RETURNS bigint
+-- Submits a draft as its maker, validates it as Ilyas; returns the entry id.
+CREATE FUNCTION t.post_as(d uuid, maker text DEFAULT 'aya') RETURNS bigint
   LANGUAGE plpgsql
 AS $$
 BEGIN
   PERFORM t.must(maker, format('SELECT core.draft_submit(%L)', d));
-  RETURN t.must('kenza', t.approve(d))::bigint;
+  RETURN t.must('ilyas', t.approve(d))::bigint;
 END
 $$;
 
--- A template's draft, made by Salma and posted; returns the entry id.
+-- A template's draft, made by Aya and posted; returns the entry id.
 CREATE FUNCTION t.posted_from(template text, params jsonb) RETURNS bigint
   LANGUAGE sql
-  RETURN t.post_as(t.must('salma', format('SELECT core.draft_from_template(%L, %L)', template, params))::uuid);
+  RETURN t.post_as(t.must('aya', format('SELECT core.draft_from_template(%L, %L)', template, params))::uuid);
 
-CREATE FUNCTION t.dismiss(d uuid, reason text, who text DEFAULT 'salma') RETURNS t.result
+CREATE FUNCTION t.dismiss(d uuid, reason text, who text DEFAULT 'aya') RETURNS t.result
   LANGUAGE sql
   RETURN t.run(who, format('SELECT inbox.dismiss(%L, %L)', d, reason));
 
@@ -65,15 +65,15 @@ CREATE FUNCTION test."F2-1 a file that is not a PDF, JPEG or PNG is refused"() R
 DECLARE
   n bigint := (SELECT count(*) FROM inbox.v_item);
 BEGIN
-  RETURN NEXT is((t.run('salma', t.upload($q$'GIF89a'::bytea$q$, 'a.pdf'))).code, 'SYNC-DOC-01', 'a GIF named .pdf');
-  RETURN NEXT is((t.run('salma', t.upload($q$decode('504b0304', 'hex')$q$, 'invoice.docx'))).code, 'SYNC-DOC-01', 'a Word file');
+  RETURN NEXT is((t.run('aya', t.upload($q$'GIF89a'::bytea$q$, 'a.pdf'))).code, 'SYNC-DOC-01', 'a GIF named .pdf');
+  RETURN NEXT is((t.run('aya', t.upload($q$decode('504b0304', 'hex')$q$, 'invoice.docx'))).code, 'SYNC-DOC-01', 'a Word file');
   RETURN NEXT is((SELECT count(*) FROM inbox.v_item), n, 'no item');
 END $$;
 
 CREATE FUNCTION test."F2-2 the same file twice is one item, received at and by the first upload"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE
-  a uuid := t.doc('twice', 'salma', 'first.pdf');
+  a uuid := t.doc('twice', 'aya', 'first.pdf');
   b uuid;
 BEGIN
   PERFORM pg_sleep(0.01);
@@ -82,7 +82,7 @@ BEGIN
   RETURN NEXT is((SELECT count(*) FROM inbox.v_item WHERE document_id = a), 1::bigint, 'one item');
   RETURN NEXT is(t.must('youssef', format('SELECT concat_ws('' '', filename, received_by_name, (received_at = %L)::text) FROM inbox.v_item WHERE document_id = %L',
                                           (SELECT created_at FROM core.document WHERE id = a), a)),
-                 'first.pdf Salma true', 'name, by and at of the first upload');
+                 'first.pdf Aya true', 'name, by and at of the first upload');
 END $$;
 
 CREATE FUNCTION test."F2-3 the suggestion is the most frequent template of the last 3"() RETURNS SETOF text
@@ -91,41 +91,41 @@ DECLARE
   sugg text := format('SELECT concat_ws('' '', template_code, account_no, based_on) FROM inbox.suggest(%L)', t.party('Atlas'));
   cash bigint;
 BEGIN
-  RETURN NEXT is(t.must('salma', sugg), '0', 'no history: nothing, based on 0');
+  RETURN NEXT is(t.must('aya', sugg), '0', 'no history: nothing, based on 0');
   PERFORM t.posted_from('PUR_CASH', t.buy_params('2025-05-01'));
   PERFORM t.posted_from('PUR_CASH', t.buy_params('2025-05-02'));
   PERFORM t.posted_from('PUR_EXP', t.buy_params('2025-06-01', '6131'));
   PERFORM t.posted_from('PUR_CASH', t.buy_params('2025-06-02'));
   PERFORM t.posted_from('PUR_EXP', t.buy_params('2025-06-03', '6125'));
-  RETURN NEXT is(t.must('salma', sugg), 'PUR_EXP 6125 2', 'of the last 3, not all 5; the account last used');
+  RETURN NEXT is(t.must('aya', sugg), 'PUR_EXP 6125 2', 'of the last 3, not all 5; the account last used');
 
   -- What an item cannot make, reversals and reversed entries do not count.
   PERFORM t.posted_from('SUPP_PAY', jsonb_build_object('date', '2025-06-20', 'party_id', t.party('Atlas'), 'piece_ref', 'VIR-1', 'amount', 50));
   cash := t.posted_from('PUR_CASH', t.buy_params('2025-06-21'));
   PERFORM t.reversed(cash);
-  RETURN NEXT is(t.must('salma', sugg), 'PUR_EXP 6125 2', 'a payment, a reversal and the entry it reverses are skipped');
+  RETURN NEXT is(t.must('aya', sugg), 'PUR_EXP 6125 2', 'a payment, a reversal and the entry it reverses are skipped');
   PERFORM t.posted_from('PUR_ASSET', t.asset_params('2025-06-22'));
   PERFORM t.posted_from('PUR_ASSET', t.asset_params('2025-06-23'));
-  RETURN NEXT is(t.must('salma', sugg), 'PUR_ASSET 2340 2', 'the last 3 move on');
+  RETURN NEXT is(t.must('aya', sugg), 'PUR_ASSET 2340 2', 'the last 3 move on');
   PERFORM t.posted_from('PUR_CASH', t.buy_params('2025-06-24'));
   PERFORM t.posted_from('PUR_EXP', t.buy_params('2025-06-25', '6145'));
-  RETURN NEXT is(t.must('salma', sugg), 'PUR_EXP 6145 1', 'three different: the latest');
-  RETURN NEXT is(t.must('salma', format('SELECT concat_ws('' '', template_code, account_no, based_on) FROM inbox.suggest(%L)', t.party('Hassan'))),
+  RETURN NEXT is(t.must('aya', sugg), 'PUR_EXP 6145 1', 'three different: the latest');
+  RETURN NEXT is(t.must('aya', format('SELECT concat_ws('' '', template_code, account_no, based_on) FROM inbox.suggest(%L)', t.party('Hassan'))),
                  '0', 'another supplier has none');
 
   -- The account comes from the parameter line, not from a fixed line under the same prefix.
-  PERFORM t.must('kenza', t.publish('SPLIT', jsonb_build_array(t.line('D', '6131', 'amount'), t.line('C', '{expense:6}', 'amount', true)), 'OD'));
+  PERFORM t.must('ilyas', t.publish('SPLIT', jsonb_build_array(t.line('D', '6131', 'amount'), t.line('C', '{expense:6}', 'amount', true)), 'OD'));
   PERFORM t.posted_from('SPLIT', jsonb_build_object('date', '2025-06-26', 'party_id', t.party('Atlas'), 'piece_ref', 'S-1', 'amount', 100,
                                                     'accounts', jsonb_build_object('expense', '6125')));
-  RETURN NEXT is(t.must('salma', sugg), 'SPLIT 6125 1', 'the parameter''s account, not the fixed one');
+  RETURN NEXT is(t.must('aya', sugg), 'SPLIT 6125 1', 'the parameter''s account, not the fixed one');
   -- An account the active version no longer takes is not suggested.
   PERFORM t.posted_from('PUR_ASSET', t.asset_params('2025-06-27'));
-  PERFORM t.must('kenza', t.publish('PUR_ASSET', jsonb_build_array(t.line('D', '{asset:6}', 'ht'), t.line('D', '34551', 'tva'), t.line('C', '4481', 'ttc', true))));
-  RETURN NEXT is(t.must('salma', sugg), 'PUR_ASSET 1', 'the template, with no account');
+  PERFORM t.must('ilyas', t.publish('PUR_ASSET', jsonb_build_array(t.line('D', '{asset:6}', 'ht'), t.line('D', '34551', 'tva'), t.line('C', '4481', 'ttc', true))));
+  RETURN NEXT is(t.must('aya', sugg), 'PUR_ASSET 1', 'the template, with no account');
   -- A purchase invoice is suggested only to a supplier.
   PERFORM t.posted_from('PUR_EXP', t.buy_params('2025-06-28', '6125'));
   UPDATE core.party SET kind = 'customer' WHERE name = 'Atlas';
-  RETURN NEXT is(t.must('salma', sugg), 'PUR_ASSET 1', 'a customer gets no PUR_EXP');
+  RETURN NEXT is(t.must('aya', sugg), 'PUR_ASSET 1', 'a customer gets no PUR_EXP');
 END $$;
 
 CREATE FUNCTION test."F2-4 the preview writes no row"() RETURNS SETOF text
@@ -134,7 +134,7 @@ DECLARE
   before text;
   e      bigint := (SELECT count(*) FROM inbox.item_event);
 BEGIN
-  PERFORM t.must('salma', 'SELECT 1');  -- her session first
+  PERFORM t.must('aya', 'SELECT 1');  -- her session first
   before := t.counts();
   RETURN NEXT is((t.preview(t.buy_params('2025-06-10'), 'PUR_CASH')).value, '6131 T20 D 100.00 | 34552 T20 D 20.00 | 5161 C 120.00', 'the lines');
   RETURN NEXT is(t.counts(), before, 'no core row');
@@ -154,22 +154,22 @@ BEGIN
   RETURN NEXT is((SELECT draft_id FROM inv.invoice WHERE id = (r ->> 'invoice_id')::uuid), db, 'the invoice and its draft');
   RETURN NEXT is(t.state(a) || ' ' || t.state(b), 'drafted drafted', 'both drafted');
   RETURN NEXT is((SELECT string_agg(u.email, ' ' ORDER BY u.email) FROM core.draft_entry x JOIN core.app_user u ON u.id = x.created_by
-                   WHERE x.id IN (da, db)), 'salma@sync.test youssef@sync.test', 'each draft the caller''s, not the uploader''s');
+                   WHERE x.id IN (da, db)), 'aya@sync.test youssef@sync.test', 'each draft the caller''s, not the uploader''s');
   RETURN NEXT is((SELECT count(*) FROM core.entry WHERE document_id IN (a, b)), 0::bigint, 'no entry');
   RETURN NEXT is((SELECT meta FROM core.draft_entry WHERE id = da), '{}'::jsonb, 'make_draft writes no meta');
   other := (t.make_draft(a, 'PUR_CASH', t.buy_params('2025-06-12', '6131', 100, jsonb_build_object('document_id', b)))).value;
   RETURN NEXT is((SELECT document_id FROM core.draft_entry WHERE id = other), a, 'the item, whatever document the parameters name');
-  PERFORM t.must('salma', format('SELECT core.draft_discard(%L)', other));
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L)', other));
 
   other := (t.make_draft(a, 'PUR_CASH', t.buy_params('2025-06-13', '6131', 100, '{"piece_ref": null}'))).value;
-  RETURN NEXT is((t.run('salma', format('SELECT core.draft_submit(%L)', other))).code, 'SYNC-ECR-05', 'a draft from an item still needs its piece ref');
-  PERFORM t.must('salma', format('SELECT core.draft_discard(%L)', other));
+  RETURN NEXT is((t.run('aya', format('SELECT core.draft_submit(%L)', other))).code, 'SYNC-ECR-05', 'a draft from an item still needs its piece ref');
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L)', other));
   PERFORM t.must('youssef', format('SELECT core.draft_submit(%L)', da));
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', db));
-  PERFORM t.must('ilyas', format('SELECT core.user_set_role(%L, ''finance_manager'', ''Promoted'')', t.uid('youssef')));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', db));
+  PERFORM t.must('admin', format('SELECT core.user_set_role(%L, ''finance_manager'', ''Promoted'')', t.uid('youssef')));
   RETURN NEXT is((t.run('youssef', t.approve(da))).code, 'SYNC-PERM-02', 'the maker validating');
-  PERFORM t.must('kenza', t.approve(da));
-  PERFORM t.must('kenza', t.approve(db));
+  PERFORM t.must('ilyas', t.approve(da));
+  PERFORM t.must('ilyas', t.approve(db));
   RETURN NEXT is(t.state(a) || ' ' || t.state(b), 'posted posted', 'another finance manager: both posted');
   RETURN NEXT is((SELECT count(*) FROM core.entry WHERE document_id = a) || ' ' || (SELECT count(*) FROM core.entry WHERE document_id = b),
                  '1 1', 'each entry carries its document');
@@ -178,16 +178,16 @@ END $$;
 CREATE FUNCTION test."F2-6 a PNG named .pdf is stored as a PNG, its name kept"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE
-  d uuid := t.must('salma', t.upload($q$'\x89504e470d0a1a0a0000'::bytea$q$, 'facture.pdf'));
+  d uuid := t.must('aya', t.upload($q$'\x89504e470d0a1a0a0000'::bytea$q$, 'facture.pdf'));
 BEGIN
-  RETURN NEXT is(t.must('salma', format('SELECT mime || '' '' || filename FROM inbox.v_item WHERE document_id = %L', d)),
+  RETURN NEXT is(t.must('aya', format('SELECT mime || '' '' || filename FROM inbox.v_item WHERE document_id = %L', d)),
                  'image/png facture.pdf', 'image/png, facture.pdf');
 END $$;
 
 CREATE FUNCTION test."F2-7 a file of 5 242 881 bytes is refused by the database"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 BEGIN
-  RETURN NEXT is((t.run('salma', t.upload(format($q$convert_to('%%PDF-' || repeat('x', %s), 'UTF8')$q$, 5242881 - 5)))).code,
+  RETURN NEXT is((t.run('aya', t.upload(format($q$convert_to('%%PDF-' || repeat('x', %s), 'UTF8')$q$, 5242881 - 5)))).code,
                  'SYNC-DOC-02', 'SYNC-DOC-02');
 END $$;
 
@@ -195,8 +195,8 @@ END $$;
 CREATE FUNCTION test."F2-8 an encrypted or broken PDF is stored and attachable"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE
-  enc uuid := t.must('salma', t.upload(format('%L::bytea', '%PDF-1.7' || chr(10) || '/Encrypt 5 0 R trailer'), 'locked.pdf'));
-  bad uuid := t.must('salma', t.upload($q$decode('255044462d00ff00', 'hex')$q$, 'broken.pdf'));
+  enc uuid := t.must('aya', t.upload(format('%L::bytea', '%PDF-1.7' || chr(10) || '/Encrypt 5 0 R trailer'), 'locked.pdf'));
+  bad uuid := t.must('aya', t.upload($q$decode('255044462d00ff00', 'hex')$q$, 'broken.pdf'));
 BEGIN
   RETURN NEXT is((SELECT string_agg(mime, ' ') FROM core.document WHERE id IN (enc, bad)), 'application/pdf application/pdf', 'stored as PDFs');
   RETURN NEXT is((t.make_draft(enc, 'PUR_CASH', t.buy_params('2025-06-10'))).code, NULL, 'the encrypted one is attached');
@@ -209,13 +209,13 @@ CREATE FUNCTION test."F2-9 an item lists every draft and entry of its document o
 DECLARE
   d   uuid := t.doc('nine');
   r   json := (t.make_invoice(d, 'F-9')).value::json;
-  pay uuid := t.must('salma', format('SELECT core.draft_from_template(''SUPP_PAY'', %L)',
+  pay uuid := t.must('aya', format('SELECT core.draft_from_template(''SUPP_PAY'', %L)',
                 jsonb_build_object('date', '2025-06-20', 'party_id', t.party('Atlas'), 'piece_ref', 'VIR-9', 'amount', 360)))::uuid;
   links text := format('SELECT string_agg(coalesce(ref, ''draft'') || '' '' || status, '', '' ORDER BY status, draft_id) FROM inbox.v_item_link WHERE document_id = %L', d);
   e   bigint;
 BEGIN
   -- attached in the draft editor (C7.4)
-  PERFORM t.must('salma', format('UPDATE core.draft_entry SET document_id = %L WHERE id = %L', d, pay));
+  PERFORM t.must('aya', format('UPDATE core.draft_entry SET document_id = %L WHERE id = %L', d, pay));
   RETURN NEXT is((SELECT count(*) FROM inbox.v_item_link WHERE document_id = d), 2::bigint, 'two drafts');
   RETURN NEXT bag_eq(format('SELECT draft_id FROM inbox.v_item_link WHERE document_id = %L', d),
                      format('VALUES (%L::uuid), (%L::uuid)', r ->> 'draft_id', pay), 'the invoice''s and the payment''s');
@@ -232,12 +232,12 @@ DECLARE
   x uuid := (t.make_draft(d, 'PUR_CASH', t.buy_params('2025-06-10'))).value::uuid;
 BEGIN
   RETURN NEXT is((t.dismiss(d, 'Sent twice by the supplier')).value, 'dismissed', 'dismissed while drafted');
-  PERFORM t.must('salma', format('SELECT core.draft_discard(%L)', x));
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L)', x));
   RETURN NEXT is(t.state(d), 'dismissed', 'still dismissed');
-  x := t.must('salma', format('SELECT inbox.make_draft(%L, ''PUR_CASH'', %L)', d, t.buy_params('2025-06-11')));
+  x := t.must('aya', format('SELECT inbox.make_draft(%L, ''PUR_CASH'', %L)', d, t.buy_params('2025-06-11')));
   RETURN NEXT is(t.state(d), 'dismissed', 'even with a new draft');
-  PERFORM t.must('salma', format('SELECT core.draft_discard(%L)', x));
-  PERFORM t.must('salma', format('SELECT inbox.restore(%L)', d));
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L)', x));
+  PERFORM t.must('aya', format('SELECT inbox.restore(%L)', d));
   RETURN NEXT is(t.state(d), 'new', 'restored with its drafts discarded: new');
   x := (t.make_draft(d, 'PUR_CASH', t.buy_params('2025-06-12'))).value::uuid;
   PERFORM t.dismiss(d, 'Paid by the owner');
@@ -251,9 +251,9 @@ DECLARE
   d uuid := t.doc('eleven');
   q text := format('SELECT state FROM inbox.v_item WHERE document_id = %L', d);
 BEGIN
-  RETURN NEXT is(t.must('salma', q), 'new', 'new');
-  RETURN NEXT is(t.must('kenza', q) || ' ' || t.must('omar', q), 'new new', 'books readers read it');
-  RETURN NEXT is((t.run('ilyas', q)).code, '42501', 'the sysadmin does not');
+  RETURN NEXT is(t.must('aya', q), 'new', 'new');
+  RETURN NEXT is(t.must('ilyas', q) || ' ' || t.must('omar', q), 'new new', 'books readers read it');
+  RETURN NEXT is((t.run('admin', q)).code, '42501', 'the sysadmin does not');
 END $$;
 
 CREATE FUNCTION test."F2-12 the attachment alone links a draft to an item"() RETURNS SETOF text
@@ -263,9 +263,9 @@ DECLARE
   b uuid := t.doc('twelve-b');
   x uuid := (t.make_draft(a, 'PUR_CASH', t.buy_params('2025-06-10'))).value::uuid;
 BEGIN
-  PERFORM t.must('salma', format('UPDATE core.draft_entry SET document_id = %L WHERE id = %L', b, x));
+  PERFORM t.must('aya', format('UPDATE core.draft_entry SET document_id = %L WHERE id = %L', b, x));
   RETURN NEXT is(t.state(a) || ' ' || t.state(b), 'new drafted', 'changed: A new, B drafted');
-  PERFORM t.must('salma', format('UPDATE core.draft_entry SET document_id = NULL WHERE id = %L', x));
+  PERFORM t.must('aya', format('UPDATE core.draft_entry SET document_id = NULL WHERE id = %L', x));
   RETURN NEXT is(t.state(b), 'new', 'removed: B new');
 END $$;
 
@@ -281,7 +281,7 @@ BEGIN
     RETURN NEXT is((t.make_draft(d, tpl, t.buy_params('2025-06-10', '6131', 100, '{"amount": 10}'))).code, 'SYNC-INB-02', tpl);
   END LOOP;
   -- a template that allows an account under 4411 by its parameter
-  PERFORM t.must('kenza', t.publish('OWED', jsonb_build_array(t.line('D', '{expense:6}', 'ht'), t.line('C', '{owed:44}', 'ht', true))));
+  PERFORM t.must('ilyas', t.publish('OWED', jsonb_build_array(t.line('D', '{expense:6}', 'ht'), t.line('C', '{owed:44}', 'ht', true))));
   RETURN NEXT is((t.make_draft(d, 'OWED', '{}')).code, 'SYNC-INB-02', 'a line allowed on 44');
   -- a cash journal on 4411: the template passes, the lines it gives do not
   INSERT INTO core.journal (code, label, kind, account_no) VALUES ('OWE', 'Owed', 'cash', '4411');
@@ -305,24 +305,24 @@ DECLARE
   audit text := format('SELECT string_agg(concat_ws('' '', action, before ->> ''state'', after ->> ''state'', reason), '', '' ORDER BY id)
                           FROM core.audit_log WHERE object_type = ''document'' AND object_id = %L', d);
 BEGIN
-  RETURN NEXT is((t.run('salma', format('SELECT inbox.dismiss(%L, NULL)', d))).code, 'SYNC-INB-01', 'no reason');
+  RETURN NEXT is((t.run('aya', format('SELECT inbox.dismiss(%L, NULL)', d))).code, 'SYNC-INB-01', 'no reason');
   RETURN NEXT is((t.dismiss(d, 'ab')).code, 'SYNC-INB-01', '2 characters');
   RETURN NEXT is((t.dismiss(d, '  ab  ')).code, 'SYNC-INB-01', '2 characters in spaces');
   RETURN NEXT is((t.dismiss(d, E'\t\t\n')).code, 'SYNC-INB-01', 'tabs and a line break');
   RETURN NEXT is((t.dismiss(d, 'abc')).value, 'dismissed', '3 characters');
   RETURN NEXT is(t.must('omar', format('SELECT state || '' '' || dismiss_reason || '' '' || dismissed_by_name FROM inbox.v_item WHERE document_id = %L', d)),
-                 'dismissed abc Salma', 'state, reason and by whom');
+                 'dismissed abc Aya', 'state, reason and by whom');
   RETURN NEXT is((t.dismiss(d, 'again')).value, 'dismissed', 'dismissing again returns the state');
   RETURN NEXT is(t.events(d), 1::bigint, 'and writes no event');
-  RETURN NEXT is((t.run('salma', format('SELECT inbox.restore(%L)', d))).value, 'new', 'restored with no reason: its computed state');
-  RETURN NEXT is((t.run('salma', format('SELECT inbox.restore(%L)', d))).value, 'new', 'restoring again returns the state');
+  RETURN NEXT is((t.run('aya', format('SELECT inbox.restore(%L)', d))).value, 'new', 'restored with no reason: its computed state');
+  RETURN NEXT is((t.run('aya', format('SELECT inbox.restore(%L)', d))).value, 'new', 'restoring again returns the state');
   RETURN NEXT is(t.events(d), 2::bigint, 'and writes no event');
   RETURN NEXT is(t.must('omar', audit), 'inbox_dismiss new dismissed abc, inbox_restore dismissed new', 'one audit row each');
   PERFORM t.make_draft(d, 'PUR_CASH', t.buy_params('2025-06-10'));
   PERFORM t.dismiss(d, 'Not ours');
-  RETURN NEXT is((t.run('salma', format('SELECT inbox.restore(%L)', d))).value, 'drafted', 'restored while drafted: drafted');
-  RETURN NEXT is((t.run('salma', format('UPDATE inbox.item_event SET reason = ''x'' WHERE document_id = %L', d))).code, '42501', 'events cannot be edited');
-  RETURN NEXT is((t.run('salma', format('SELECT inbox.dismiss(%L, ''abc'')', gen_random_uuid()))).code, 'P0002', 'an unknown document');
+  RETURN NEXT is((t.run('aya', format('SELECT inbox.restore(%L)', d))).value, 'drafted', 'restored while drafted: drafted');
+  RETURN NEXT is((t.run('aya', format('UPDATE inbox.item_event SET reason = ''x'' WHERE document_id = %L', d))).code, '42501', 'events cannot be edited');
+  RETURN NEXT is((t.run('aya', format('SELECT inbox.dismiss(%L, ''abc'')', gen_random_uuid()))).code, 'P0002', 'an unknown document');
 END $$;
 
 -- migrate-only check of the plugin's place: its reads, its one call into inv.

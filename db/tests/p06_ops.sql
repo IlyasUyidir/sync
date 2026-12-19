@@ -51,13 +51,13 @@ BEGIN
       ($q$SELECT count(*) FROM core.entry$q$, '42501')) v(s, code) LOOP
     RETURN NEXT is((t.run('sync_ops', x.s)).code, x.code, 'sync_ops: ' || left(x.s, 50));
   END LOOP;
-  RETURN NEXT is(t.must('ilyas', 'SELECT count(*) FROM ops.v_tech_log'), '2', 'the sysadmin reads the logs');
-  RETURN NEXT is(t.must('ilyas', 'SELECT count(*) FROM ops.v_job_last'), '2', 'and the jobs');
-  FOREACH who IN ARRAY ARRAY['ilyas', 'salma', 'kenza', 'omar', 'anon'] LOOP
+  RETURN NEXT is(t.must('admin', 'SELECT count(*) FROM ops.v_tech_log'), '2', 'the sysadmin reads the logs');
+  RETURN NEXT is(t.must('admin', 'SELECT count(*) FROM ops.v_job_last'), '2', 'and the jobs');
+  FOREACH who IN ARRAY ARRAY['admin', 'aya', 'ilyas', 'omar', 'anon'] LOOP
     RETURN NEXT is((t.run(who, 'SELECT count(*) FROM ops.tech_log')).code, '42501', who || ': the table');
     RETURN NEXT is((t.run(who, $q$INSERT INTO ops.tech_log (at, source, level, message) VALUES (now(), 'jobs', 'info', 'w')$q$)).code, '42501', who || ': a write');
   END LOOP;
-  FOREACH who IN ARRAY ARRAY['salma', 'kenza', 'omar'] LOOP
+  FOREACH who IN ARRAY ARRAY['aya', 'ilyas', 'omar'] LOOP
     RETURN NEXT is((t.run(who, 'SELECT count(*) FROM ops.v_job_last')).code, '42501', who || ': the views');
   END LOOP;
 END $$;

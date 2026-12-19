@@ -1,0 +1,27 @@
+/* P9.3: the mockup's Archivo, byte for byte, self-hosted. */
+@font-face {
+  font-family: Archivo;
+  src: url('/fonts/archivo.woff2') format('woff2');
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+body {
+  margin: 0;
+  background: var(--c-paper);
+}
+
+a {
+  color: var(--c-violet);
+}
+
+a:hover {
+  color: var(--c-2e2378);
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 3px;
+}

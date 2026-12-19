@@ -27,14 +27,14 @@ BEGIN
     SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('side', l.side, 'account_source', l.account_source, 'account_no', l.account_no,
              'account_param', l.account_param, 'allowed_prefix', l.allowed_prefix, 'amount_kind', l.amount_kind, 'with_party', l.with_party)) ORDER BY l.line_no)
       INTO lines FROM core.template_line l WHERE l.template_code = x.code AND l.template_version = 1;
-    RETURN NEXT is((t.run('kenza', format('SELECT core.template_publish(%L, %L, %L, %L)', x.code, x.label, x.journal_code, lines))).code, NULL, x.code || ': republished');
+    RETURN NEXT is((t.run('ilyas', format('SELECT core.template_publish(%L, %L, %L, %L)', x.code, x.label, x.journal_code, lines))).code, NULL, x.code || ': republished');
     p := jsonb_build_object('date', '2025-06-10', 'party_id', t.party('Medina'), 'piece_ref', 'P-1', 'label', x.code);
     IF lines @> '[{"amount_kind": "amount"}]' THEN
       p := p || '{"amount": 100, "tva_code": "T20", "accounts": {"expense": "6131"}}';
     ELSE
       p := p || '{"items": [{"ht": 100, "tva_code": "T20", "accounts": {"expense": "6131", "asset": "2340", "revenue": "7111"}}]}';
     END IF;
-    r := t.run('salma', format('SELECT sum(debit) = sum(credit) AND count(*) >= 2 AND sum(debit) > 0 FROM core.template_preview(%L, %L)', x.code, p));
+    r := t.run('aya', format('SELECT sum(debit) = sum(credit) AND count(*) >= 2 AND sum(debit) > 0 FROM core.template_preview(%L, %L)', x.code, p));
     RETURN NEXT is(coalesce(r.value, r.code || ' ' || r.message), 'true', x.code || ': balanced');
   END LOOP;
 END $$;
@@ -54,7 +54,7 @@ BEGIN
               ('T7_EM', 0.07, '2020-01-01'), ('T7_EM', 0.11, '2024-01-01'), ('T7_EM', 0.15, '2025-01-01'), ('T7_EM', 0.20, '2026-01-01'),
               ('EXO_D', 0, '2020-01-01'), ('EXO', 0, '2020-01-01'), ('EXPORT', 0, '2020-01-01'), ('SUSP', 0, '2020-01-01'), ('HC', 0, '2020-01-01')$q$,
     'rates');
-  RETURN NEXT isnt((t.run('salma', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label) VALUES ('AN', '2025-06-10', 'x')$q$)).code,
+  RETURN NEXT isnt((t.run('aya', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label) VALUES ('AN', '2025-06-10', 'x')$q$)).code,
                    NULL, 'no draft in AN by an accountant');
 END $$;
 

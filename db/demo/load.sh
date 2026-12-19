@@ -18,7 +18,7 @@ export PGHOST=${PGHOST:-db} PGDATABASE=${PGDATABASE:-sync}
 secrets=${SYNC_SECRETS:-/run/secrets}
 export SYNC_SECRETS="$secrets"
 
-# a temporary password for the demo sysadmin, used once: Ilyas changes it at his first sign-in
+# a temporary password for the demo sysadmin, used once: the admin changes it at the first sign-in
 boot=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
 
 PGUSER=postgres PGPASSWORD=$(cat "$secrets/postgres_password") psql -X -q -At -v ON_ERROR_STOP=1 \

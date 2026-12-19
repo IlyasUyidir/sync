@@ -273,7 +273,7 @@ Verify: Who may close or reopen a period or a year, and which periods and years 
 
 ### dashboard
 Status: optional
-Areas: home, invoices, bank, tva, reports, close, demo-data
+Areas: home, invoices, bank, inbox, tva, reports, close, demo-data
 SQL: no
 Verify: Each figure on the home screen matches the rule that defines its source, while the opening entries wait and under a demo date too.
 

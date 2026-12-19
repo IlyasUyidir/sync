@@ -11,10 +11,10 @@ BEGIN
   PERFORM t.on('s', 'postgres', $q$SELECT t.posted('2025-06-10')$q$);
   PERFORM dblink_exec('s', $q$UPDATE core.company SET demo_today = '2026-01-10'$q$);
   PERFORM t.on('s', 'postgres', $q$SELECT t.close_upto('2025-12-31')$q$);
-  an := (t.on('s', 'kenza', format('SELECT close.year_close(%s)', y25))).value::json ->> 'an_draft_id';
-  PERFORM t.on('s', 'kenza', format('SELECT core.draft_reject(%L, %s, ''Verify carry forward'')', an,
+  an := (t.on('s', 'ilyas', format('SELECT close.year_close(%s)', y25))).value::json ->> 'an_draft_id';
+  PERFORM t.on('s', 'ilyas', format('SELECT core.draft_reject(%L, %s, ''Verify carry forward'')', an,
                                     (SELECT version FROM core.draft_entry WHERE id = an)));
-  r := t.race('kenza', format('SELECT close.an_rebuild(%s)', y25), 'hicham', format('SELECT close.an_rebuild(%s)', y25));
+  r := t.race('ilyas', format('SELECT close.an_rebuild(%s)', y25), 'hicham', format('SELECT close.an_rebuild(%s)', y25));
   PERFORM t.disconnect('s');
   RETURN NEXT ok(r.blocked, 'the second waits for the first');
   RETURN NEXT is((r.first).code, NULL, 'the first rebuilds');

@@ -4,31 +4,31 @@
 
 -- ------------------------------------------------------------------ users (C14.10)
 
-SELECT pg_temp.sign_in('ilyas', 'ilyas@sync-demo.ma', :'boot');
-SELECT pg_temp.act('ilyas', format('SELECT core.change_password(%L, %L)', :'boot', 'Ilyas-demo-2025'), '/rpc/change_password');
+SELECT pg_temp.sign_in('admin', 'admin@sync-demo.ma', :'boot');
+SELECT pg_temp.act('admin', format('SELECT core.change_password(%L, %L)', :'boot', 'Admin-demo-2025'), '/rpc/change_password');
 
-SELECT gen_random_uuid() AS tmp_salma, gen_random_uuid() AS tmp_kenza, gen_random_uuid() AS tmp_omar \gset
-SELECT pg_temp.act('ilyas', format('SELECT core.user_create(%L, %L, %L, %L)', 'salma@sync-demo.ma', 'Salma Alaoui', 'accountant', :'tmp_salma'));
-SELECT pg_temp.act('ilyas', format('SELECT core.user_create(%L, %L, %L, %L)', 'kenza@sync-demo.ma', 'Kenza Bennani', 'finance_manager', :'tmp_kenza'));
-SELECT pg_temp.act('ilyas', format('SELECT core.user_create(%L, %L, %L, %L)', 'omar@sync-demo.ma', 'Omar Tazi', 'auditor', :'tmp_omar'));
+SELECT gen_random_uuid() AS tmp_aya, gen_random_uuid() AS tmp_ilyas, gen_random_uuid() AS tmp_omar \gset
+SELECT pg_temp.act('admin', format('SELECT core.user_create(%L, %L, %L, %L)', 'aya@sync-demo.ma', 'Aya Baha', 'accountant', :'tmp_aya'));
+SELECT pg_temp.act('admin', format('SELECT core.user_create(%L, %L, %L, %L)', 'ilyas@sync-demo.ma', 'Ilyas Bouazza', 'finance_manager', :'tmp_ilyas'));
+SELECT pg_temp.act('admin', format('SELECT core.user_create(%L, %L, %L, %L)', 'omar@sync-demo.ma', 'Omar Tazi', 'auditor', :'tmp_omar'));
 
-SELECT pg_temp.sign_in('salma', 'salma@sync-demo.ma', :'tmp_salma');
-SELECT pg_temp.act('salma', format('SELECT core.change_password(%L, %L)', :'tmp_salma', 'Salma-demo-2025'), '/rpc/change_password');
-SELECT pg_temp.sign_in('kenza', 'kenza@sync-demo.ma', :'tmp_kenza');
-SELECT pg_temp.act('kenza', format('SELECT core.change_password(%L, %L)', :'tmp_kenza', 'Kenza-demo-2025'), '/rpc/change_password');
+SELECT pg_temp.sign_in('aya', 'aya@sync-demo.ma', :'tmp_aya');
+SELECT pg_temp.act('aya', format('SELECT core.change_password(%L, %L)', :'tmp_aya', 'Aya-demo-2025'), '/rpc/change_password');
+SELECT pg_temp.sign_in('ilyas', 'ilyas@sync-demo.ma', :'tmp_ilyas');
+SELECT pg_temp.act('ilyas', format('SELECT core.change_password(%L, %L)', :'tmp_ilyas', 'Ilyas-demo-2025'), '/rpc/change_password');
 SELECT pg_temp.sign_in('omar', 'omar@sync-demo.ma', :'tmp_omar');
 SELECT pg_temp.act('omar', format('SELECT core.change_password(%L, %L)', :'tmp_omar', 'Omar-demo-2025'), '/rpc/change_password');
 
 -- ------------------------------------------------------------------ company, year, TVA, bank (C14.9, C14.11)
 
-SELECT pg_temp.act('kenza', $q$SELECT core.company_update('{"name": "Sync Demo SARL", "legal_form": "SARL", "address": "12, rue des Orangers", "city": "Agadir", "ice": "001876540000109", "if_number": "40218765", "rc_number": "RC 51287", "tp_number": "48103377", "cnss_number": "8741203", "capital": 100000, "phone": "0528 21 40 50", "email": "contact@sync-demo.ma"}')$q$);
-SELECT pg_temp.act('kenza', $q$SELECT core.fiscal_year_open('2025', '2025-01-01', '2025-12-31')$q$);
-SELECT pg_temp.act('kenza', $q$SELECT tva.setting_add('2025-01-01', 'encaissements', 'monthly')$q$);
-SELECT pg_temp.act('kenza', $q$SELECT bank.account_set('5141', 'BQ', 'Banque Al Amal', '011780514100000000000053')$q$);
+SELECT pg_temp.act('ilyas', $q$SELECT core.company_update('{"name": "Sync Demo SARL", "legal_form": "SARL", "address": "12, rue des Orangers", "city": "Agadir", "ice": "001876540000109", "if_number": "40218765", "rc_number": "RC 51287", "tp_number": "48103377", "cnss_number": "8741203", "capital": 100000, "phone": "0528 21 40 50", "email": "contact@sync-demo.ma"}')$q$);
+SELECT pg_temp.act('ilyas', $q$SELECT core.fiscal_year_open('2025', '2025-01-01', '2025-12-31')$q$);
+SELECT pg_temp.act('ilyas', $q$SELECT tva.setting_add('2025-01-01', 'encaissements', 'monthly')$q$);
+SELECT pg_temp.act('ilyas', $q$SELECT bank.account_set('5141', 'BQ', 'Banque Al Amal', '011780514100000000000053')$q$);
 
 -- ------------------------------------------------------------------ customers and suppliers (C14.8)
 
-SELECT pg_temp.act('salma', $q$INSERT INTO core.party (kind, name, is_professional, ice, address, city) VALUES
+SELECT pg_temp.act('aya', $q$INSERT INTO core.party (kind, name, is_professional, ice, address, city) VALUES
   ('customer', 'Acme SARL', true, '002451380000205', '8, boulevard Hassan II', 'Agadir'),
   ('customer', 'Atlas Trading', true, '003117760000378', '41, avenue Mohammed V', 'Marrakech'),
   ('customer', 'Hôtel Medina', true, '004229810000408', 'Place Assarag', 'Taroudant'),
@@ -40,7 +40,7 @@ SELECT pg_temp.act('salma', $q$INSERT INTO core.party (kind, name, is_profession
 
 -- ------------------------------------------------------------------ bank statement format
 
-SELECT pg_temp.act('kenza', $q$SELECT bank.profile_set(NULL, '{"account_no": "5141", "name": "Banque Al Amal CSV", "delimiter": ";", "encoding": "utf-8", "date_format": "dd/mm/yyyy", "decimal_sep": ",", "col_date": 1, "col_label": 2, "col_amount": 3}')$q$);
+SELECT pg_temp.act('ilyas', $q$SELECT bank.profile_set(NULL, '{"account_no": "5141", "name": "Banque Al Amal CSV", "delimiter": ";", "encoding": "utf-8", "date_format": "dd/mm/yyyy", "decimal_sep": ",", "col_date": 1, "col_label": 2, "col_amount": 3}')$q$);
 
 -- ------------------------------------------------------------------ opening balances on 1 January (C14.13)
 
@@ -151,7 +151,7 @@ SELECT * FROM pg_temp.matches('may') \gexec
 
 \set ok `sh :here/day.sh 2025-06-28`
 SELECT pg_temp.need(:'ok', 'demo date 28/06/2025');
-SELECT pg_temp.act('salma', $q$INSERT INTO core.party (kind, name, is_professional, ice, address, city) VALUES
+SELECT pg_temp.act('aya', $q$INSERT INTO core.party (kind, name, is_professional, ice, address, city) VALUES
   ('supplier', 'Souss Carburants', true, '004700110000287', 'Station Tikiouine', 'Agadir')$q$);
 SELECT * FROM pg_temp.invoice('S15', 'sale', 'Acme SARL', '2025-06-02', 5000, '7111') \gexec
 SELECT * FROM pg_temp.invoice('P13', 'purchase', 'Al Baraka Market', '2025-06-03', 1850, '6122', 'F-87990', 'T20', 'Office supplies') \gexec
@@ -176,7 +176,7 @@ SELECT * FROM pg_temp.statement('jun', '2025-06-01', '2025-06-27', 'may-closing'
     {"op_date": "2025-06-25", "label": "VIR SAHARA FOODS", "amount": 15120}]') \gexec
 SELECT * FROM pg_temp.matches('jun') \gexec
 
--- Three drafts (C14.15): Acme's sale and the electricity wait for Kenza; Imprimerie Nour's has no piece yet.
+-- Three drafts (C14.15): Acme's sale and the electricity wait for Ilyas; Imprimerie Nour's has no piece yet.
 SELECT * FROM pg_temp.invoice('S18', 'sale', 'Acme SARL', '2025-06-24', 5300, '7111', NULL, 'T20', 'Goods', 'submitted') \gexec
 SELECT * FROM pg_temp.hand('ELEC0624', 'BQ', '2025-06-24', 'Electricity June', 'ES-25-0624',
   '[["6125", 377.37, 0, "T14"], ["34552", 52.83, 0, "T14"], ["5141", 0, 430.20]]', 'submitted') \gexec
@@ -196,10 +196,10 @@ SELECT pg_temp.upload('D4', :'f4', 'Devis Imprimerie Nour.pdf');
 \set ok `sh :here/day.sh 2025-06-29`
 SELECT pg_temp.need(:'ok', 'demo date 29/06/2025');
 
--- Kenza's email locked for one address, after her last step (C14.16).
-SELECT pg_temp.fail_sign_in('kenza@sync-demo.ma', '192.0.2.66', 1);
-SELECT pg_temp.fail_sign_in('kenza@sync-demo.ma', '192.0.2.66', 2);
-SELECT pg_temp.fail_sign_in('kenza@sync-demo.ma', '192.0.2.66', 3);
-SELECT pg_temp.fail_sign_in('kenza@sync-demo.ma', '192.0.2.66', 4);
-SELECT pg_temp.fail_sign_in('kenza@sync-demo.ma', '192.0.2.66', 5) AS lock \gset
-SELECT pg_temp.need(CASE WHEN :'lock' = 'SYNC-AUTH-02' THEN 'ok' END, 'the lock of Kenza''s email from 192.0.2.66');
+-- Ilyas's email locked for one address, after his last step (C14.16).
+SELECT pg_temp.fail_sign_in('ilyas@sync-demo.ma', '192.0.2.66', 1);
+SELECT pg_temp.fail_sign_in('ilyas@sync-demo.ma', '192.0.2.66', 2);
+SELECT pg_temp.fail_sign_in('ilyas@sync-demo.ma', '192.0.2.66', 3);
+SELECT pg_temp.fail_sign_in('ilyas@sync-demo.ma', '192.0.2.66', 4);
+SELECT pg_temp.fail_sign_in('ilyas@sync-demo.ma', '192.0.2.66', 5) AS lock \gset
+SELECT pg_temp.need(CASE WHEN :'lock' = 'SYNC-AUTH-02' THEN 'ok' END, 'the lock of Ilyas''s email from 192.0.2.66');

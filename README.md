@@ -17,5 +17,16 @@ Needs Docker Desktop running.
 - `make test`: runs the database tests on copies of the database; your data is not touched. One file: `make test FILE=c08`.
 - `sh scripts/trace.sh --missing`: lists the test ids that have no test yet.
 - `make admin EMAIL=you@company.ma NAME='Your Name'`: on a new installation, adds the first sysadmin; it asks for a temporary password, to change at the first sign-in.
-- `make demo`: loads the `june` demo data (`make reset` does it too). Demo users: `salma@sync-demo.ma` (accountant, `Salma-demo-2025`), `kenza@sync-demo.ma` (finance manager, `Kenza-demo-2025`), `omar@sync-demo.ma` (auditor, `Omar-demo-2025`), `ilyas@sync-demo.ma` (sysadmin, `Ilyas-demo-2025`). With demo data loaded, `make admin` is refused: the demo already has its sysadmin.
+- `make demo`: loads the `june` demo data (`make reset` does it too). Demo users: `aya@sync-demo.ma` (accountant, `Aya-demo-2025`), `ilyas@sync-demo.ma` (finance manager, `Ilyas-demo-2025`), `omar@sync-demo.ma` (auditor, `Omar-demo-2025`), `admin@sync-demo.ma` (sysadmin, `Admin-demo-2025`). With demo data loaded, `make admin` is refused: the demo already has its sysadmin.
 - `make psql`: opens the database. `make logs`: follows its log.
+
+## Run the frontend
+
+Needs Node 26.12.1 and npm 11.20.0 (STACK.md H.4).
+
+- `python3 scripts/ui.py golden`: builds `design/golden/` from the mockup and `design/patches.json`.
+- `python3 scripts/ui.py font`: copies the mockup's font into `web/public/fonts/`.
+- `python3 scripts/ui.py check`: `tokens.css` against the golden, no literal colours or sizes in `web/src`, the font file.
+- `python3 -m unittest discover -s scripts/tests`: the tests of `scripts/ui.py`.
+- In `web/`: `npm ci`, then `npm run build`, `npm run lint`, `npm test`.
+- In `web/`: `npm run e2e` compares the app with the golden (P7.8). It needs the database with the `sync_june_0` checkpoint (`make demo CHECKPOINT=1`); with Docker, run it as `SYNC_PSQL='docker compose -f ../compose.yaml exec -T db psql -U postgres' npm run e2e`. The first time: `npx playwright install chromium`.

@@ -191,7 +191,7 @@ $$;
 -- ---------------------------------------------------------------- drafts and entries
 
 -- A draft written line by line as the accountant; by default rent of 1 000,00 paid from the bank.
-CREATE FUNCTION t.draft(on_date date, who text DEFAULT 'salma', amount numeric DEFAULT 1000, label text DEFAULT 'Rent',
+CREATE FUNCTION t.draft(on_date date, who text DEFAULT 'aya', amount numeric DEFAULT 1000, label text DEFAULT 'Rent',
                         account text DEFAULT '6131')
   RETURNS uuid
   LANGUAGE plpgsql
@@ -209,7 +209,7 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION t.submitted(on_date date, who text DEFAULT 'salma', amount numeric DEFAULT 1000, account text DEFAULT '6131') RETURNS uuid
+CREATE FUNCTION t.submitted(on_date date, who text DEFAULT 'aya', amount numeric DEFAULT 1000, account text DEFAULT '6131') RETURNS uuid
   LANGUAGE plpgsql
 AS $$
 DECLARE
@@ -229,9 +229,9 @@ CREATE FUNCTION t.posted(on_date date, amount numeric DEFAULT 1000, account text
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  d uuid := t.submitted(on_date, 'salma', amount, account);
+  d uuid := t.submitted(on_date, 'aya', amount, account);
 BEGIN
-  RETURN t.must('kenza', t.approve(d));
+  RETURN t.must('ilyas', t.approve(d));
 END
 $$;
 
@@ -240,10 +240,10 @@ CREATE FUNCTION t.reversed(entry bigint) RETURNS bigint
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  d uuid := t.must('salma', format('SELECT core.entry_reverse(%s)', entry));
+  d uuid := t.must('aya', format('SELECT core.entry_reverse(%s)', entry));
 BEGIN
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
-  RETURN t.must('kenza', t.approve(d));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  RETURN t.must('ilyas', t.approve(d));
 END
 $$;
 
@@ -252,11 +252,11 @@ CREATE FUNCTION t.purchased(supplier text DEFAULT 'Atlas') RETURNS bigint
   LANGUAGE plpgsql
 AS $$
 DECLARE
-  d uuid := t.must('salma', format('SELECT core.draft_from_template(''PUR_EXP'', %L)',
+  d uuid := t.must('aya', format('SELECT core.draft_from_template(''PUR_EXP'', %L)',
                      t.purchase(jsonb_build_array(t.item(100)), jsonb_build_object('party_id', t.party(supplier)))));
 BEGIN
-  PERFORM t.must('salma', format('SELECT core.draft_submit(%L)', d));
-  RETURN t.must('kenza', t.approve(d));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  RETURN t.must('ilyas', t.approve(d));
 END
 $$;
 
@@ -278,7 +278,7 @@ CREATE FUNCTION t.item(ht numeric, tva_code text DEFAULT 'T20', account text DEF
 -- The lines a template gives, as text: `6131 T20 D 2250.00 | 34552 T20 D 450.00 | 4411 C 2700.00`.
 CREATE FUNCTION t.preview(params jsonb, template text DEFAULT 'PUR_EXP') RETURNS t.result
   LANGUAGE sql
-  RETURN t.run('salma', format(
+  RETURN t.run('aya', format(
     $q$SELECT string_agg(concat_ws(' ', account_no, tax_code, CASE WHEN debit > 0 THEN 'D' ELSE 'C' END, debit + credit), ' | ' ORDER BY line_no)
          FROM core.template_preview(%L, %L)$q$, template, params));
 
@@ -335,7 +335,7 @@ DECLARE
   p record;
 BEGIN
   FOR p IN SELECT x.starts_on FROM core.period x WHERE x.status = 'open' AND x.starts_on <= day ORDER BY x.starts_on LOOP
-    PERFORM t.must('kenza', t.close(p.starts_on));
+    PERFORM t.must('ilyas', t.close(p.starts_on));
   END LOOP;
 END
 $$;
@@ -357,14 +357,14 @@ DECLARE
   y25 int := (SELECT y.id FROM core.fiscal_year y WHERE y.label = '2025');
   y26 int;
 BEGIN
-  UPDATE core.period SET status = 'closed', closed_at = now(), closed_by = t.uid('kenza') WHERE fiscal_year_id = y25;
-  UPDATE core.fiscal_year SET status = 'closed', closed_at = now(), closed_by = t.uid('kenza') WHERE id = y25;
+  UPDATE core.period SET status = 'closed', closed_at = now(), closed_by = t.uid('ilyas') WHERE fiscal_year_id = y25;
+  UPDATE core.fiscal_year SET status = 'closed', closed_at = now(), closed_by = t.uid('ilyas') WHERE id = y25;
   INSERT INTO core.fiscal_year (label, starts_on, ends_on) VALUES ('2026', '2026-01-01', '2026-12-31') RETURNING id INTO y26;
   INSERT INTO core.period (fiscal_year_id, starts_on, ends_on)
   SELECT y26, m::date, (m + interval '1 month - 1 day')::date
     FROM generate_series('2026-01-01'::timestamp, '2026-12-01', '1 month') m;
   UPDATE core.company SET demo_today = '2026-01-05';
-  RETURN t.must('kenza', format('SELECT core.draft_create_system(%s)', y25), 'sync_close');
+  RETURN t.must('ilyas', format('SELECT core.draft_create_system(%s)', y25), 'sync_close');
 END
 $$;
 
@@ -456,15 +456,15 @@ $$;
 
 INSERT INTO core.app_user (email, full_name, role, password_hash, must_change_password)
 SELECT x.name || '@sync.test', initcap(x.name), x.role::core.app_role, '!', false
-  FROM (VALUES ('salma', 'accountant'), ('youssef', 'accountant'), ('kenza', 'finance_manager'),
-               ('hicham', 'finance_manager'), ('omar', 'auditor'), ('ilyas', 'sysadmin')) x(name, role);
+  FROM (VALUES ('aya', 'accountant'), ('youssef', 'accountant'), ('ilyas', 'finance_manager'),
+               ('hicham', 'finance_manager'), ('omar', 'auditor'), ('admin', 'sysadmin')) x(name, role);
 
 -- Accounts, journals, TVA codes and rates, templates, plugins and the export matrix come from the seed migrations.
 
 -- The row comes from the seed migration (C5.1).
 UPDATE core.company SET name = 'Test SARL', mode = 'demo', demo_today = '2025-06-29';
 
-SELECT t.must('kenza', $$SELECT core.fiscal_year_open('2025', '2025-01-01', '2025-12-31')$$);
+SELECT t.must('ilyas', $$SELECT core.fiscal_year_open('2025', '2025-01-01', '2025-12-31')$$);
 
 -- The checklist items seeded by close would block every month close; the close tests turn on the ones they need.
 -- (On core alone there is no close, C16-3.)

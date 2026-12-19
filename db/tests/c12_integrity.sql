@@ -57,11 +57,11 @@ BEGIN
   SET CONSTRAINTS ALL DEFERRED;
   PERFORM set_config('sync.audited', 'on', true);
   FOR i IN 1..1000 LOOP
-    INSERT INTO core.draft_entry (journal_code, entry_date, label, created_by) VALUES ('OD', '2025-06-01', 'x', t.uid('salma')) RETURNING id INTO d;
+    INSERT INTO core.draft_entry (journal_code, entry_date, label, created_by) VALUES ('OD', '2025-06-01', 'x', t.uid('aya')) RETURNING id INTO d;
     INSERT INTO core.entry (fiscal_year_id, journal_code, number, entry_date, label, piece_ref, draft_id, meta, created_by, validated_by, validated_at)
     VALUES (y, 'OD', i, date '2025-01-01' + (random() * 179)::int, odd[1 + (random() * 8)::int], odd[1 + (random() * 8)::int], d,
             jsonb_build_object('inv', jsonb_build_object('n', random(), 't', odd[1 + (random() * 8)::int])),
-            t.uid('salma'), t.uid('kenza'), clock_timestamp())
+            t.uid('aya'), t.uid('ilyas'), clock_timestamp())
     RETURNING id INTO e;
     m := round((random() * 99999)::numeric + 0.01, 2);
     INSERT INTO core.entry_line (entry_id, line_no, account_no, party_id, label, tax_code, debit, credit)
@@ -135,11 +135,11 @@ DECLARE
   e   bigint := t.posted('2025-06-10');
   who text;
 BEGIN
-  FOREACH who IN ARRAY ARRAY['omar', 'salma', 'kenza'] LOOP
+  FOREACH who IN ARRAY ARRAY['omar', 'aya', 'ilyas'] LOOP
     RETURN NEXT is(t.must(who, 'SELECT hash FROM core.chain_head()'), (SELECT hash::text FROM core.entry_seal WHERE entry_id = e), who);
   END LOOP;
-  RETURN NEXT is((t.run('ilyas', 'SELECT core.chain_head()')).code, '42501', 'the sysadmin is refused');
-  FOREACH who IN ARRAY ARRAY['ilyas', 'salma', 'kenza'] LOOP
+  RETURN NEXT is((t.run('admin', 'SELECT core.chain_head()')).code, '42501', 'the sysadmin is refused');
+  FOREACH who IN ARRAY ARRAY['admin', 'aya', 'ilyas'] LOOP
     RETURN NEXT is((t.run(who, 'SELECT core.verify_integrity()')).code, '42501', who || ' cannot run the check');
   END LOOP;
   RETURN NEXT is((t.run('sync_ops', 'SELECT bool_and(ok) FROM core.verify_integrity()')).value, 'true', 'the nightly job can');
@@ -165,12 +165,12 @@ BEGIN
     ('integrity', '2025-06-27 02:00+00', '2025-06-27 02:01+00', 'ok', heads),
     ('integrity', '2025-06-28 02:00+00', '2025-06-28 02:01+00', 'failed', heads),
     ('integrity', '2025-06-29 02:00+00', NULL, 'running', '{}');
-  RETURN NEXT is(t.must('ilyas', $q$SELECT ok || ' ' || to_char(checked_at AT TIME ZONE 'UTC', 'DD HH24:MI') FROM core.v_chain_status$q$),
+  RETURN NEXT is(t.must('admin', $q$SELECT ok || ' ' || to_char(checked_at AT TIME ZONE 'UTC', 'DD HH24:MI') FROM core.v_chain_status$q$),
                  'false 28 02:01', 'the last finished check');
   RETURN NEXT is((SELECT array_agg(attname::text ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'core.v_chain_status'::regclass AND attnum > 0),
                  ARRAY['ok', 'checked_at'], 'nothing else');
   INSERT INTO ops.job_run (job, started_at, finished_at, status, detail) VALUES ('backup', now(), now(), 'ok', heads);
-  RETURN NEXT is(t.must('ilyas', $q$SELECT string_agg(job || ' ' || status || ' ' || detail::text, ', ' ORDER BY job) FROM ops.v_job_last$q$),
+  RETURN NEXT is(t.must('admin', $q$SELECT string_agg(job || ' ' || status || ' ' || detail::text, ', ' ORDER BY job) FROM ops.v_job_last$q$),
                  'backup ok {"rows": 12}, integrity running {}', 'no head in the job list');
 END $$;
 

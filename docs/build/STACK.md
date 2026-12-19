@@ -39,7 +39,7 @@ One item per line. Versions are exact. Rules: INDEX.md.
 - W.3: dependencies: `@ibm/plex-sans` 2.0.0, `@ibm/plex-mono` 2.5.0, for exported PDFs only; the screen font is a file taken from the mockup (`platform/frontend.md`).
 - W.4: devDependencies: `vite` 8.4.1, `@vitejs/plugin-react` 6.3.1, `typescript` 6.0.3.
 - W.5: devDependencies: `@types/react` 19.3.3, `@types/react-dom` 19.3.0.
-- W.6: devDependencies: `vitest` 5.1.2, `jsdom` 31.0.1, `@playwright/test` 1.65.2.
+- W.6: devDependencies: `vitest` 5.1.2, `jsdom` 31.0.1, `@playwright/test` 1.65.2, `@types/node` 26.6.12 (types of the end-to-end tests and configs).
 - W.7: devDependencies: `eslint` 10.16.0, `@eslint/js` 10.0.1, `typescript-eslint` 8.74.0, `eslint-plugin-react-hooks` 7.1.1, `globals` 17.15.0.
 - W.8: `package.json` `engines`: `"node": "26.12.1"`.
 - W.9: `@react-pdf/renderer`, `exceljs` and `pdfjs-dist` are loaded with dynamic `import()` only (F11.1).

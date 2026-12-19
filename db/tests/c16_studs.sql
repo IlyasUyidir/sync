@@ -19,14 +19,14 @@ DECLARE
 BEGIN
   INSERT INTO core.plugin (code, db_role, meta_key)
   SELECT x, 'sync_' || x, x FROM unnest(ARRAY['inv', 'bank']) x WHERE NOT EXISTS (SELECT 1 FROM core.plugin p WHERE p.code = x);
-  PERFORM t.must('salma', format('SELECT core.draft_set_meta(%L, ''{"n": 1}'')', d), 'sync_inv');
-  PERFORM t.must('salma', format('SELECT core.draft_set_meta(%L, ''{"b": 2}'')', d), 'sync_bank');
+  PERFORM t.must('aya', format('SELECT core.draft_set_meta(%L, ''{"n": 1}'')', d), 'sync_inv');
+  PERFORM t.must('aya', format('SELECT core.draft_set_meta(%L, ''{"b": 2}'')', d), 'sync_bank');
   RETURN NEXT is((SELECT meta FROM core.draft_entry WHERE id = d), '{"inv": {"n": 1}, "bank": {"b": 2}}'::jsonb, 'each under its key');
-  RETURN NEXT is((t.run('salma', format('SELECT core.draft_meta_put(%L, ''{"n": 9}'', ''sync_inv'', secret) FROM core.plugin_secret', d), 'sync_bank')).code,
+  RETURN NEXT is((t.run('aya', format('SELECT core.draft_meta_put(%L, ''{"n": 9}'', ''sync_inv'', secret) FROM core.plugin_secret', d), 'sync_bank')).code,
                  'SYNC-PERM-01', 'the name of another with one''s own proof');
-  RETURN NEXT is((t.run('salma', 'SELECT string_agg(db_role, '','') FROM core.plugin_secret', 'sync_bank')).value, 'sync_bank', 'a plugin reads no other proof');
-  RETURN NEXT is((t.run('salma', format('UPDATE core.draft_entry SET meta = ''{}'' WHERE id = %L', d))).code, '42501', 'the maker cannot write meta');
-  RETURN NEXT is((t.run('salma', format('SELECT core.draft_set_meta(%L, ''{}'')', o), 'sync_inv')).code, 'SYNC-PERM-01', 'nor a plugin on the draft of another user');
+  RETURN NEXT is((t.run('aya', 'SELECT string_agg(db_role, '','') FROM core.plugin_secret', 'sync_bank')).value, 'sync_bank', 'a plugin reads no other proof');
+  RETURN NEXT is((t.run('aya', format('UPDATE core.draft_entry SET meta = ''{}'' WHERE id = %L', d))).code, '42501', 'the maker cannot write meta');
+  RETURN NEXT is((t.run('aya', format('SELECT core.draft_set_meta(%L, ''{}'')', o), 'sync_inv')).code, 'SYNC-PERM-01', 'nor a plugin on the draft of another user');
 END $$;
 
 -- The callers each rule names. A function that is not listed here may be executed by its owner and the engine only.
