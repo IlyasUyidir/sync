@@ -270,5 +270,13 @@
     "new": "</div><div style=\"font-size:13px;color:#85837D;padding-top:8px\">Projection from due dates — not official</div>",
     "rule": "F9.4",
     "add": "cash-label"
+  },
+  {
+    "file": "app.html",
+    "in": "rotate(160deg);opacity:0}}\\n@media (prefers-reduced-motion:reduce){.snapq,",
+    "old": "{.snapq,",
+    "new": "{.snapq,.flip,",
+    "rule": "P7.10",
+    "add": "reduced-motion"
   }
 ]

@@ -250,3 +250,70 @@ test('P7-3 every state of design/states.json: the app and the golden at 1440×90
     });
   }
 });
+
+/** P7.10: from now on, every animation or transition that starts in the page, and where. */
+async function watchMoves(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { moves: string[] };
+    w.moves = [];
+    for (const kind of ['animationstart', 'transitionstart'] as const) {
+      document.addEventListener(kind, (e) => {
+        const name = e instanceof AnimationEvent ? e.animationName : (e as TransitionEvent).propertyName;
+        w.moves.push(`${name} on ${(e.target as Element).className}`);
+      }, true);
+    }
+  });
+}
+
+const movesSince = (page: Page) => page.evaluate(() => [
+  ...(window as unknown as { moves: string[] }).moves,
+  ...document.getAnimations().map((a) => `running ${'animationName' in a ? String(a.animationName) : 'transition'}`),
+]);
+
+test('P7-4 the moments with reduced motion: nothing moves from the click, the control at its last frame → 0 differing pixels', async ({ page, context }) => {
+  const moments = STATES.filter((s) => s.screen !== 'signin' && s.moment);
+  test.setTimeout(30_000 + moments.length * 20_000);
+  // P7.1, P7.3: the golden is the one the patches give now
+  execFileSync('python3', ['scripts/ui.py', 'golden'], { cwd: ROOT, stdio: 'ignore' });
+  expect(moments.length).toBeGreaterThan(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const state of moments) {
+    await test.step(state.id, async () => {
+      const m = state.moment;
+      if (!m || !state.user || !state.checkpoint) throw new Error(`${state.id} names no moment, user or checkpoint`);
+      const last = m.frames.at(-1) ?? 0;
+      await page.unrouteAll();
+      await page.goto(`${GOLDEN}#${state.screen}`);
+      await settle(page);
+      await watchMoves(page);
+      await click(page, state.clicks);
+      await page.mouse.move(0, 899);
+      await page.waitForTimeout(last);
+      await settle(page);
+      expect(await movesSince(page), `${state.id}: the golden moves under reduced motion (P7.10: patch it)`).toEqual([]);
+      const golden = await tabOf(page, m.tab).screenshot({ animations: 'allow', caret: 'hide' });
+      const path = test.info().snapshotPath(`${state.id}-reduced.png`);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, golden);
+
+      const [email, password] = USERS[state.user];
+      await page.context().clearCookies();
+      await serveBooks(page, freshCopy(state.checkpoint, state.id), email, password);
+      await page.goto(`/${state.screen}`);
+      await page.getByRole('tab').first().waitFor();
+      await settle(page);
+      await watchMoves(page);
+      await click(page, state.clicks);
+      await page.mouse.move(0, 899);
+      // the end state comes once the database has answered and the books are read again
+      let app: Buffer = Buffer.alloc(0);
+      await expect.poll(async () => {
+        app = await tabOf(page, m.tab).screenshot({ animations: 'allow', caret: 'hide' });
+        return differingPixels(context, golden, app);
+      }, { message: `${state.id}: differing pixels at the last frame (-1: not the same size)`, timeout: 15_000 }).toBe(0);
+      writeFileSync(test.info().snapshotPath(`${state.id}-reduced-app.png`), app);
+      expect(await movesSince(page), `${state.id}: the app moves under reduced motion`).toEqual([]);
+    });
+  }
+  await page.emulateMedia({ reducedMotion: null });
+});
