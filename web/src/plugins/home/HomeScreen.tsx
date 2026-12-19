@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { useRpc } from '../../core/api/useRpc';
+import { ApiError, rpc } from '../../core/api/client';
+import { refetch, useRpc } from '../../core/api/useRpc';
+import { Refusal } from '../../core/Pages';
 import { SyncMark } from '../../core/components/SyncMark';
 import { BankStroke, ClockIcon, DraftsStroke, InboxStroke, LateStroke, LockSmall } from '../../core/icons';
 import { Header } from '../../core/header/Header';
@@ -12,7 +14,7 @@ import './home.css';
 
 // F9.14 to F9.22: home.board(), as the caller reads it.
 type DraftRow = {
-  draft_id: string; status: string; piece_ref: string | null; label: string; amount: Amount; document: boolean;
+  draft_id: string; version: number; status: string; piece_ref: string | null; label: string; amount: Amount; document: boolean;
   invoice_id: string | null; maker_name: string;
 };
 type BankRow = { account_no: string; side: 'statement' | 'ledger'; date: IsoDate; label: string; amount: Amount };
@@ -128,15 +130,16 @@ export function cashPath(today: Amount, weeks: Amount[]): { d: string; end: [num
   return { d, start: [2, y(values[0] ?? lo)], end: [218, y(values.at(-1) ?? lo)] };
 }
 
-function TaskCard({ t, selected, onPick }: { t: Task; selected: boolean; onPick: () => void }) {
+function TaskCard({ t, selected, just, onPick }: { t: Task; selected: boolean; just: boolean; onPick: () => void }) {
   const Icon = ICONS[t.kind];
+  // P9.6: the mockup's flip, once the database has accepted the action and the books say the card is in sync
   return (
     <button type="button" role="tab" aria-selected={selected ? 'true' : 'false'} onClick={onPick}
-      className={`tcard${t.open ? '' : ' in-sync'}`}>
+      className={`tcard${t.open ? '' : ' in-sync'}${just && !t.open ? ' flip' : ''}`}>
       <span className="tcard-head">
         <Icon size={18} />
         <span className="tcard-title">{t.title}</span>
-        <span className="tcard-node" role="img" aria-label={t.open ? 'Out of sync' : 'In sync'}>
+        <span className={`tcard-node${just && !t.open ? ' snapq' : ''}`} role="img" aria-label={t.open ? 'Out of sync' : 'In sync'}>
           <SyncMark size={13} stroke="2.8" out={t.open} />
         </span>
       </span>
@@ -146,7 +149,9 @@ function TaskCard({ t, selected, onPick }: { t: Task; selected: boolean; onPick:
   );
 }
 
-function TaskPanel({ t }: { t: Task }) {
+type Act = { run: () => void; busy: boolean };
+
+function TaskPanel({ t, act }: { t: Task; act: Act | null }) {
   const Icon = ICONS[t.kind];
   return (
     <section aria-label={t.title} className="task cardin">
@@ -173,7 +178,9 @@ function TaskPanel({ t }: { t: Task }) {
       </div>
       <div className="task-actions">
         <Link className="out" to={t.href}>{t.go}</Link>
-        {t.act === null ? null : <button type="button" className="act">{t.act}</button>}
+        {t.act === null ? null : (
+          <button type="button" className="act" disabled={act?.busy ?? false} onClick={act?.run}>{t.act}</button>
+        )}
       </div>
     </section>
   );
@@ -263,7 +270,29 @@ export function HomeScreen({ session }: { session: Session }) {
   const kpis = useRpc<Kpis>('home', 'kpis');
   const weeks = useRpc<Week[]>('home', 'cash_projection');
   const [picked, setPicked] = useState<Kind | null>(null);
+  const [just, setJust] = useState<Kind | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<{ sentence: string; code: string } | null>(null);
   const month = monthName(session.today);
+  // C8.2, P8.4: each draft the board shows, with the version it shows, one approval each, in the board's order; the first
+  // refusal stops the rest and shows as the database says it (F1.13). The moment plays only when all are accepted (P9.6).
+  async function validate(rows: DraftRow[]) {
+    setBusy(true);
+    setRefused(null);
+    let accepted = 0;
+    try {
+      for (const r of rows) {
+        await rpc('core', 'draft_approve', { id: r.draft_id, version: r.version });
+        accepted += 1;
+      }
+      setJust('drafts');
+    } catch (e) {
+      setRefused(e instanceof ApiError ? { sentence: e.message, code: e.code } : { sentence: 'The server cannot be reached, try again', code: '' });
+    } finally {
+      if (accepted > 0) refetch();
+      setBusy(false);
+    }
+  }
   if (!board || !kpis || !weeks) return <Header title={month} headline="" period={monthYear(session.today)} />;
   const all = tasks(board, session);
   const open = all.filter((t) => t.open);
@@ -273,11 +302,16 @@ export function HomeScreen({ session }: { session: Session }) {
       <Header title={month} headline={headline(open)} period={monthYear(session.today)} />
       <div role="tablist" aria-label="What is out of sync" className="tasks">
         {all.map((t) => (
-          <TaskCard key={t.kind} t={t} selected={t === selected} onPick={() => setPicked(t.kind)} />
+          <TaskCard key={t.kind} t={t} selected={t === selected} just={just === t.kind} onPick={() => setPicked(t.kind)} />
         ))}
       </div>
+      {/* F1.13: a refused validation stays in view, whatever panel the books open next */}
+      {refused ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
       {/* one panel, kept across tabs: the mockup morphs it, so cardin plays once, on the first view (P9.6) */}
-      {selected ? <TaskPanel t={selected} /> : null}
+      {selected ? (
+        <TaskPanel t={selected}
+          act={selected.kind === 'drafts' ? { run: () => void validate(board.drafts.rows), busy } : null} />
+      ) : null}
       <SoFar b={board} session={session} cash={kpis.cash} weeks={weeks} />
       <Latest events={board.latest} me={session.userId} />
     </>

@@ -641,6 +641,10 @@ BEGIN
                  'others'' submitted drafts, oldest first, to validate, with their debit total, document and invoice key');
   RETURN NEXT is(((b ->> 'count')::int, (b ->> 'total')::numeric, b -> 'makers'), (3, 390::numeric, '["Aya", "Youssef"]'::jsonb),
                  'count, total, each maker once');
+  RETURN NEXT is((SELECT jsonb_agg((r ->> 'version')::int) FROM jsonb_array_elements(b -> 'rows') r),
+                 (SELECT jsonb_agg(x.version ORDER BY r.n) FROM jsonb_array_elements(b -> 'rows') WITH ORDINALITY r(v, n)
+                    JOIN core.draft_entry x ON x.id = (r.v ->> 'draft_id')::uuid),
+                 'each with the version validation asks for (C8.2)');
   RETURN NEXT is((b ->> 'in_period')::int, 4, 'live drafts of anyone dated in today''s period, rejected included; not May''s');
   RETURN NEXT is((b ->> 'total', b #>> '{rows,0,amount}'), ('390.00'::text, '100.00'::text), 'amounts carry two decimals');
   b := t.board('aya') -> 'drafts';

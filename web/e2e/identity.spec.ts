@@ -7,8 +7,10 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { freshCopy, serveApi, serveBooks } from './support/books';
 
 // A sign-in state has no user: it shows the still frame (P9.8), at the size it names (P7.11), with reduced motion.
+// A moment's state names the task card it plays on and its frame times (P7.7).
 type State = {
   id: string; screen: string; user?: 'ilyas' | 'aya'; checkpoint?: string; viewport?: [number, number]; clicks: string[];
+  moment?: { tab: string; frames: number[] };
 };
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -59,6 +61,23 @@ async function shot(page: Page) {
   return { png, masked: masked.length };
 }
 
+const tabOf = (page: Page, name: string) =>
+  page.getByRole('tab', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s|$)`) });
+
+/** P9.6: the moment starts on its control (in the app, once the database has accepted the action); its animations. */
+async function moment(page: Page, name: string): Promise<string[]> {
+  const tab = tabOf(page, name);
+  await expect.poll(() => tab.evaluate((el) => el.getAnimations({ subtree: true }).length), { timeout: 30_000 }).toBeGreaterThan(0);
+  return tab.evaluate((el) => el.getAnimations({ subtree: true }).map((a) => ('animationName' in a ? String(a.animationName) : 'transition')));
+}
+
+/** P7.8: the control at one frame time, every animation paused there. */
+async function frame(page: Page, name: string, ms: number): Promise<Buffer> {
+  await page.evaluate((t) => { for (const a of document.getAnimations()) { a.pause(); a.currentTime = t; } }, ms);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  return tabOf(page, name).screenshot({ animations: 'allow', caret: 'hide' });
+}
+
 /** P7.8: the count of pixels whose RGBA differ, decoded by the browser (-1: not the same size). The image matcher skips
  * pixels it reads as antialiasing, even at threshold 0, so it only draws the diff. */
 async function differingPixels(context: BrowserContext, a: Buffer, b: Buffer): Promise<number> {
@@ -86,6 +105,8 @@ async function differingPixels(context: BrowserContext, a: Buffer, b: Buffer): P
 }
 
 test('P7-3 every state of design/states.json: the app and the golden at 1440×900, scale 2 → 0 differing pixels', async ({ page, context }) => {
+  // one test for every state: its time grows with the list (each state signs in, loads a fresh copy and compares)
+  test.setTimeout(30_000 + STATES.length * 15_000);
   // P7.1, P7.3: the golden is the one the patches give now, not the last one written
   execFileSync('python3', ['scripts/ui.py', 'golden'], { cwd: ROOT, stdio: 'ignore' });
   expect(STATES.length).toBeGreaterThan(0);
@@ -141,7 +162,40 @@ test('P7-3 every state of design/states.json: the app and the golden at 1440×90
     });
   }
 
-  for (const state of STATES.filter((s) => s.screen !== 'signin')) {
+  for (const state of STATES.filter((s) => s.screen !== 'signin' && s.moment)) {
+    await test.step(state.id, async () => {
+      const m = state.moment;
+      if (!m || !state.user || !state.checkpoint) throw new Error(`${state.id} names no moment, user or checkpoint`);
+      expect([state.user, state.checkpoint]).toEqual(['ilyas', 'sync_june_0']);
+      await page.unrouteAll();
+      await page.goto(`${GOLDEN}#${state.screen}`);
+      await settle(page);
+      await click(page, state.clicks);
+      await page.mouse.move(0, 899);
+      const goldenMoves = await moment(page, m.tab);
+      const golden: Buffer[] = [];
+      for (const t of m.frames) golden.push(await frame(page, m.tab, t));
+
+      const [email, password] = USERS[state.user];
+      await page.context().clearCookies();
+      await serveBooks(page, freshCopy(state.checkpoint, state.id), email, password);
+      await page.goto(`/${state.screen}`);
+      await page.getByRole('tab').first().waitFor();
+      await settle(page);
+      await click(page, state.clicks);
+      await page.mouse.move(0, 899);
+      expect(await moment(page, m.tab), 'animations of the moment').toEqual(goldenMoves);
+      for (const [i, t] of m.frames.entries()) {
+        const app = await frame(page, m.tab, t);
+        const g = golden[i] ?? Buffer.alloc(0);
+        writeFileSync(test.info().snapshotPath(`${state.id}-${t}.png`), g);
+        writeFileSync(test.info().snapshotPath(`${state.id}-${t}-app.png`), app);
+        expect(await differingPixels(context, g, app), `${state.id} at ${t} ms: differing pixels (-1: not the same size)`).toBe(0);
+      }
+    });
+  }
+
+  for (const state of STATES.filter((s) => s.screen !== 'signin' && !s.moment)) {
     await test.step(state.id, async () => {
       // P7.6: the golden shows the june checkpoint as Ilyas sees it; any other view is checked against design/approved/
       expect([state.user, state.checkpoint]).toEqual(['ilyas', 'sync_june_0']);

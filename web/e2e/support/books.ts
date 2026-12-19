@@ -84,6 +84,17 @@ COMMIT;`, false);
   return { status: status ? Number(status) : 200, body, cookie };
 }
 
+/** A call by another user, in a session of their own (no cookie: this browser's session is untouched), as PostgREST runs
+ * it; its status and body. */
+export function callAs(db: string, [email, password]: readonly [string, string], schema: string, fn: string,
+  args: Record<string, unknown>): { status: number; body: string } {
+  const login = run(db, 'core', 'login', { email, password }, null, {}, 'web');
+  const token = (JSON.parse(login.body) as { access_token?: string }).access_token;
+  if (!token) throw new Error(`sign-in refused: ${login.body}`);
+  const r = run(db, schema, fn, args, claimsOf(token), {}, 'web');
+  return { status: r.status, body: r.body };
+}
+
 async function cookiesOf(req: Request): Promise<Record<string, string>> {
   const raw = (await req.allHeaders()).cookie ?? '';
   return Object.fromEntries(raw.split(/;\s*/).filter(Boolean).map((c) => {
