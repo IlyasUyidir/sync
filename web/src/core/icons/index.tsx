@@ -43,3 +43,30 @@ export const ChevronIcon = () => <Stroke size={14} stroke="2.4"><path d="M6 9l6 
 export const SearchIcon = () => (
   <Stroke size={16} stroke="2.2" join={false}><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></Stroke>
 );
+
+type Sized = { size: number; hidden?: boolean };
+
+function Task({ size, hidden = false, d }: Sized & { d: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden={hidden ? 'true' : undefined}>
+      <path d={d} />
+    </svg>
+  );
+}
+
+export const DraftsStroke = (p: Sized) => <Task {...p} d="M9 13V9a3 3 0 116 0v4M5 13h14v4H5zM7 21h10" />;
+export const BankStroke = (p: Sized) => <Task {...p} d="M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18" />;
+export const InboxStroke = (p: Sized) => <Task {...p} d="M4 13l2.5-8h11L20 13v6H4zM4 13h5l1 2h4l1-2h5" />;
+export const LateStroke = (p: Sized) => <Task {...p} d="M7 3h10M7 21h10M8 3v3l4 6-4 6v3M16 3v3l-4 6 4 6v3" />;
+
+export const LockSmall = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"
+    strokeLinejoin="round">
+    <rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 017.5-2" />
+  </svg>
+);
+
+export const ClockIcon = () => (
+  <Stroke size={18} stroke="2"><path d="M3 12a9 9 0 109-9" /><path d="M3 4v5h5M12 7v5l3 2" /></Stroke>
+);

@@ -10,9 +10,13 @@ function Home() {
   return <HomeScreen session={useSession()} />;
 }
 
+function Failed() {
+  return <p className="failed">Something went wrong. Reload the page.</p>;
+}
+
 const router = createBrowserRouter([
-  { path: '/', element: <Navigate to="/home" replace /> },
-  { element: <Shell />, children: [{ path: '/home', element: <Home /> }] },
+  { path: '/', element: <Navigate to="/home" replace />, errorElement: <Failed /> },
+  { element: <Shell />, errorElement: <Failed />, children: [{ path: '/home', element: <Home /> }] },
 ]);
 
 const root = document.getElementById('app');

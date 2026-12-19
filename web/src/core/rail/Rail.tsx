@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router';
 import type { Session } from '../session/session';
-import { roleName } from '../session/session';
+import { firstName, initials, roleName } from '../session/session';
 import {
   BankIcon, CloseIcon, HomeIcon, InboxIcon, InvoicesIcon, JournalIcon, Logo, ReportsIcon,
 } from '../icons';
@@ -24,12 +24,8 @@ export function railItems(session: Session): Item[] {
   return session.role === 'accountant' || session.role === 'finance_manager' ? BOOKS : [];
 }
 
-export function initials(fullName: string): string {
-  return fullName.split(/\s+/).filter(Boolean).map((w) => w[0]?.toUpperCase() ?? '').join('').slice(0, 2);
-}
-
 export function Rail({ session }: { session: Session }) {
-  const who = `${session.fullName.split(/\s+/)[0] ?? ''}, ${roleName(session.role)}`;
+  const who = `${firstName(session.fullName)}, ${roleName(session.role)}`;
   return (
     <nav className="rail" aria-label="Screens">
       <Logo />

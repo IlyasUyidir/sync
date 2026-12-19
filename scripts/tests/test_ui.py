@@ -14,9 +14,12 @@ FILES = {
     "app.html": '<style>.a{color:#18181B}@media (prefers-reduced-motion:reduce){.a{animation:none}}</style>'
                 '<p style="color:#18181B">June</p><span title="Ilyas, Finance manager">IB</span>'
                 '<span title="Ilyas, Finance manager">IB</span><svg><rect fill="#18181B"></rect></svg>'
+                '<svg role="img" viewBox="0 0 220 54"><path d="M2 40 H62 V20" stroke="#4535A6"></path>'
+                '<circle cx="2" cy="40" r="4"></circle></svg>'
                 '<template id="tpl-home"><b style="color:{{k.fg}}">{{k.t}}</b></template>'
                 '<script>const T = { metric: \'3\', msub: \'8,494.20\' };\n'
-                'SCREENS["home"] = class { v() { return { fg: s ? \'ink\' : \'paper\', t: \'Jun\' }; } }</script>',
+                'SCREENS["home"] = class { v() { const O = 1; return { fg: s ? \'ink\' : \'paper\', t: \'Jun\', '
+                'rows: [row(\'A\', \'\', \'1,00\'), row(\'B\', O, \'2,00\')] }; } }</script>',
     "login.html": "<p>Sign in</p>",
 }
 RULES = {"G0.3", "P7.6", "P7.9", "P7.10", "G3.6", "F1.6"}
@@ -55,15 +58,25 @@ class Golden(unittest.TestCase):
             "old not in its in": patch(old="KB", new="SA", **{"in": "<script>"}),
             "no rule": patch(rule=None),
             "unknown rule": patch(rule="P7.99"),
-            "markup addition without its rule": patch(old="<p", new="<p data-mask", add="mask", rule="P7.6"),
-            "mask that adds more": patch(old="<p", new="<p data-mask hidden", add="mask", rule="P7.9"),
+            "markup addition without its rule": patch(old="<p style", new="<p data-mask style", add="mask", rule="P7.6"),
+            "mask that adds more": patch(old="<p style", new="<p data-mask hidden style", add="mask", rule="P7.9"),
             "a colour inside an attribute": patch(old="18181B", new="FFFFFF", **{"in": "fill=\"#18181B\""}),
             "a literal bound into a style": patch(old="ink", new="red", **{"in": "s ? 'ink'"}),
             "a style rule's text": patch(old=".a{", new=".b{"),
             "a reduced-motion fix outside its rule": patch(old="color:#18181B}@", new="color:#FFFFFF}@", add="reduced-motion",
                                                            rule="P7.10"),
-            "a badge before its look is approved": patch(old="</svg>", new="</svg><i>29/06</i>", add="demo-badge", rule="G3.6"),
-            "a TVA link that replaces markup": patch(old="<p", new="<a>", add="tva-link", rule="F1.6"),
+            "a badge before its look is approved": patch(old="</rect></svg>", new="</rect></svg><i>29/06</i>", add="demo-badge",
+                                                         rule="G3.6"),
+            "a TVA link that replaces markup": patch(old="<p style", new="<a style", add="tva-link", rule="F1.6"),
+            "a list row of a new shape": patch(old="[row('A', '', '1,00'), row('B', O, '2,00')]",
+                                               new="[row('A', 'red', '1,00')]", list=True),
+            "a list row with new code": patch(old="[row('A', '', '1,00'), row('B', O, '2,00')]",
+                                              new="[row('A', '', '1,00'), go()]", list=True),
+            "an empty list": patch(old="[row('A', '', '1,00'), row('B', O, '2,00')]", new="[]", list=True),
+            "a chart's colour": patch(old='stroke="#4535A6"', new='stroke="#B33A0B"', add="chart", rule="P7.6"),
+            "a chart's curve": patch(old="M2 40 H62 V20", new="M2 40 C9 9 9 9 62 20", add="chart", rule="P7.6"),
+            "a chart outside an svg of role img": patch(old='<rect fill="#18181B">', new='<rect fill="#18181B" d="M1 1">',
+                                                        add="chart", rule="P7.6"),
         }
         for why, p in refused.items():
             with self.subTest(why), self.assertRaises(ui.UIError):
@@ -74,21 +87,28 @@ class Golden(unittest.TestCase):
             patch(old="'3'", new="'2'", **{"in": "metric: '3'"}),
             patch(old="Jun", new="Jul", **{"in": "t: 'Jun'"}),
             patch(old="Ilyas", new="Aya", **{"in": "<span title=\"Ilyas, Finance manager\">KB"}),
-            patch(old="<p", new="<p data-mask", add="mask", rule="P7.9"),
+            patch(old="<p style", new="<p data-mask style", add="mask", rule="P7.9"),
             patch(old="animation:none", new="animation:none;transition:none", add="reduced-motion", rule="P7.10"),
+            patch(old="[row('A', '', '1,00'), row('B', O, '2,00')]",
+                  new="[row('C', O, '3,00'), row('D', O, '4,00'), row('E', '', '5,00')]", list=True),
+            patch(old='d="M2 40 H62 V20" stroke="#4535A6"></path><circle cx="2" cy="40"',
+                  new='d="M2 42 H56 V19 H110 V24" stroke="#4535A6"></path><circle cx="2" cy="42"',
+                  add="chart", rule="P7.6"),
         ], RULES)
+        self.assertIn("rows: [row('C', O, '3,00'), row('D', O, '4,00'), row('E', '', '5,00')]", ok["app.html"])
+        self.assertIn('d="M2 42 H56 V19 H110 V24"', ok["app.html"])
         self.assertIn('<p data-mask style="color:#18181B">July</p>', ok["app.html"])
         self.assertIn("t: 'Jul'", ok["app.html"])
         self.assertIn('<span title="Aya, Finance manager">KB', ok["app.html"])
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "demo-badge.html").write_text('<i class="badge">29/06</i>\n')
             with mock.patch.object(ui, "ADDITIONS_DIR", Path(d)):
-                badge = ui.apply_patches(FILES, [patch(old="</svg>", new='</svg><i class="badge">29/06</i>', add="demo-badge",
-                                                       rule="G3.6")], RULES)
-                self.assertIn('</svg><i class="badge">29/06</i>', badge["app.html"])
+                badge = ui.apply_patches(FILES, [patch(old="</rect></svg>", new='</rect></svg><i class="badge">29/06</i>',
+                                                       add="demo-badge", rule="G3.6")], RULES)
+                self.assertIn('</rect></svg><i class="badge">29/06</i>', badge["app.html"])
                 with self.assertRaises(ui.UIError):
-                    ui.apply_patches(FILES, [patch(old="</svg>", new='</svg><i class="badge" hidden>29/06</i>', add="demo-badge",
-                                                   rule="G3.6")], RULES)
+                    ui.apply_patches(FILES, [patch(old="</rect></svg>", new='</rect></svg><i class="badge" hidden>29/06</i>',
+                                                   add="demo-badge", rule="G3.6")], RULES)
         self.assertEqual(ok["app.html"].count(">KB<"), 1)
         self.assertIn("metric: '2'", ok["app.html"])
 

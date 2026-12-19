@@ -48,12 +48,17 @@ function claimsOf(token: string): { role: string } {
 
 function call(db: string, token: string, schema: string, fn: string): string {
   const claims = claimsOf(token);
+  // PostgREST answers a set-returning function with a JSON array, any other with its value.
+  const set = psql(db, `SELECT proretset FROM pg_proc WHERE oid = ${q(`${schema}.${fn}`)}::regproc;`) === 't';
+  // json_agg breaks lines between rows; a newline is never inside a JSON string (it is escaped there), so join them.
+  const value = set ? `(SELECT coalesce(json_agg(x), '[]') FROM ${schema}.${fn}() x)` : `to_json(${schema}.${fn}())`;
+  const select = `SELECT replace(${value}::text, E'\\n', ' ');`;
   return last(psql(db, `${REQUEST}
 SELECT set_config('request.jwt.claims', ${q(JSON.stringify(claims))}, false);
 SELECT set_config('request.path', ${q(`/rpc/${fn}`)}, false);
 SET ROLE ${claims.role};
 SELECT core.check_request();
-SELECT to_json(${schema}.${fn}());`));
+${select}`));
 }
 
 /** Answers the app's /api calls for one signed-in user on database `db`. */

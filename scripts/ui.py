@@ -74,7 +74,10 @@ ADDITIONS = {  # P7.5: the only additions, each with the rule that allows it
     "tva-link": "F1.6",
     "mask": "P7.9",
     "reduced-motion": "P7.10",
+    "chart": "P7.6",
 }
+CHART_ATTRS = ("d", "cx", "cy", "points")
+CHART_VALUE = re.compile(r"[MLHVZmlhvz0-9 .,-]*")
 ADDITIONS_DIR = ROOT / "design/additions"
 CONTENT_ATTRS = ("title", "aria-label", "alt", "placeholder")
 DATA_ATTRS = CONTENT_ATTRS + ("list", "value", "href", "data-key", "hint-placeholder-val")  # bound to data or handlers
@@ -128,12 +131,20 @@ def block_end(src, open_at):
     return i
 
 
-def css_like(lit):
+def css_like(lit, classes=frozenset()):
+    """A literal that sets a look: a colour, a length or time, a declaration, or the golden's own class names."""
     body = lit[1:-1]
-    return bool(COLOUR.search(body) or UNIT.search(body) or re.search(r"[a-z-]+\s*:\s*[^;:]+;", body))
+    if COLOUR.search(body) or UNIT.search(body) or re.search(r"[a-z-]+\s*:\s*[^;:]+;", body):
+        return True
+    words = body.split()
+    return bool(words) and (any(w.lower() in NAMED_COLOURS for w in words) or all(w in classes for w in words))
 
 
-def js_shape(src, locked_keys, reduced=False):
+def class_names(html):
+    return frozenset(re.findall(r"\.([A-Za-z_][\w-]*)", " ".join(css_texts(html))))
+
+
+def js_shape(src, locked_keys, reduced=False, classes=frozenset()):
     """The script with its data abstracted: string and number literals become placeholders, except the per-screen
     CSS (STYLES), the literals of keys bound into markup, and any literal that reads as CSS."""
     out, i, n = [], 0, len(src)
@@ -160,7 +171,7 @@ def js_shape(src, locked_keys, reduced=False):
             while j < n and src[j] != ch:
                 j += 2 if src[j] == "\\" else 1
             lit = src[i:j + 1]
-            out.append(lit if lock_depth is not None or css_like(lit) else "'·'")
+            out.append(lit if lock_depth is not None or css_like(lit, classes) else "'·'")
             i, prev = j + 1, "lit"
             continue
         if ch == "/" and prev in ("", "(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "return"):
@@ -198,26 +209,78 @@ def js_shape(src, locked_keys, reduced=False):
     return " ".join(out)
 
 
-def tags_of(segment):
+def tags_of(segment, chart=False):
     attrs = "|".join(CONTENT_ATTRS)
-    return "".join(re.sub(r'(?<![\w-])(%s)="[^"]*"' % attrs, r"\1=·", t) for t in re.findall(r"<[^>]*>", segment))
+    tags = [re.sub(r'(?<![\w-])(%s)="[^"]*"' % attrs, r"\1=·", t) for t in re.findall(r"<[^>]*>", segment)]
+    if chart:
+        pat = re.compile(r'(?<![\w-])(%s)="([^"]*)"' % "|".join(CHART_ATTRS))
+        tags = [pat.sub(lambda m: f"{m.group(1)}=·" if CHART_VALUE.fullmatch(m.group(2)) else m.group(0), t) for t in tags]
+    return "".join(tags)
 
 
-def fingerprint(html, reduced=False):
+def fingerprint(html, reduced=False, chart=False):
     """What a content patch may not change (P7.4): tags and their attributes (not the content attributes), CSS,
     and the script's code."""
-    keys = style_keys(html)
+    keys, classes = style_keys(html), class_names(html)
     parts, pos = [], 0
     for m in re.finditer(r"(<script\b[^>]*>)(.*?)</script>|(<style\b[^>]*>)(.*?)</style>", html, re.S):
-        parts.append(tags_of(html[pos:m.start()]))
+        parts.append(tags_of(html[pos:m.start()], chart))
         if m.group(1):
             raw = "application/octet-stream" in m.group(1)
-            parts.append(m.group(1) + (m.group(2) if raw else js_shape(m.group(2), keys, reduced)))
+            parts.append(m.group(1) + (m.group(2) if raw else js_shape(m.group(2), keys, reduced, classes)))
         else:
             parts.append(m.group(3) + (strip_reduced(m.group(4)) if reduced else m.group(4)))
         pos = m.end()
-    parts.append(tags_of(html[pos:]))
+    parts.append(tags_of(html[pos:], chart))
     return "\n".join(parts)
+
+
+def top_items(array):
+    """The top-level elements of a JS array literal."""
+    body, items, depth, start, i, quote = array[1:-1], [], 0, 0, 0, None
+    while i < len(body):
+        ch = body[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = None
+        elif ch in "'\"`":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            items.append(body[start:i])
+            start = i + 1
+        i += 1
+    items.append(body[start:])
+    return [x.strip() for x in items if x.strip()]
+
+
+def in_script(html, at):
+    m = None
+    for m in re.finditer(r"<script\b[^>]*>", html[:at]):
+        pass
+    return bool(m) and "application/octet-stream" not in m.group(0) and html.find("</script>", m.end()) > at
+
+
+def check_list(text, at, old, new):
+    """P7.4: a list of the script's sample data, replaced as a whole by rows each shaped like one of its rows."""
+    for side in (old, new):
+        if not (side.startswith("[") and side.endswith("]") and block_end(side.replace("[", "{").replace("]", "}"), 0) == len(side)):
+            raise UIError("a list patch replaces one JS array literal by another")
+    if not in_script(text, at) or re.search(r"const STYLES = \{", text[:at]) and at < block_end(text, text.index("const STYLES = {") + 15):
+        raise UIError("a list patch is a list of the screens' script")
+    keys, classes = style_keys(text), class_names(text)
+    shapes = {js_shape(x, keys, classes=classes) for x in top_items(old)}
+    items = top_items(new)
+    if not items:
+        raise UIError("a list keeps at least one row")
+    for x in items:
+        if js_shape(x, keys, classes=classes) not in shapes:
+            raise UIError(f"row {x[:40]!r} has the shape of none of the list's rows")
 
 
 def inside_tag(text, at):
@@ -244,6 +307,13 @@ def check_addition(kind, before, after, at):
     elif kind == "reduced-motion":
         if fingerprint(before, reduced=True) != fingerprint(after, reduced=True):
             raise UIError("a reduced-motion fix changes only prefers-reduced-motion rules")
+    elif kind == "chart":
+        start = before.rfind("<svg", 0, at)
+        end = before.find("</svg>", at)
+        if start < 0 or 'role="img"' not in before[start:before.find(">", start)] or end < at or before.rfind("</svg>", 0, at) > start:
+            raise UIError("a chart patch stays inside one svg with role=\"img\"")
+        if fingerprint(before, chart=True) != fingerprint(after, chart=True) or after[:start] != before[:start]:
+            raise UIError("a chart patch changes only the numbers of d, cx, cy and points (straight lines)")
     elif kind in ("demo-badge", "tva-link"):
         f = ADDITIONS_DIR / f"{kind}.html"
         if not f.exists():
@@ -264,7 +334,7 @@ def apply_patches(files, patches, known_rules=None):
             for key in ("file", "old", "new", "rule"):
                 if not isinstance(p.get(key), str) or (key != "new" and not p[key]):
                     raise UIError(f"needs {key}")
-            extra = set(p) - {"file", "in", "old", "new", "rule", "add"}
+            extra = set(p) - {"file", "in", "old", "new", "rule", "add", "list"}
             if extra:
                 raise UIError(f"unknown keys {sorted(extra)}")
             if p["file"] not in out:
@@ -276,7 +346,7 @@ def apply_patches(files, patches, known_rules=None):
             if "add" in p:
                 if ADDITIONS.get(p["add"]) != p["rule"]:
                     raise UIError(f"addition {p['add']} needs rule {ADDITIONS.get(p['add'])}")
-            else:
+            elif not p.get("list"):
                 check_content(p["old"], p["new"])
             text = out[p["file"]]
             ctx = p.get("in", p["old"])
@@ -288,6 +358,8 @@ def apply_patches(files, patches, known_rules=None):
             at = text.index(ctx) + ctx.index(p["old"])
             if "add" in p:
                 check_addition(p["add"], text, after, at)
+            elif p.get("list"):
+                check_list(text, at, p["old"], p["new"])
             elif fingerprint(after) != fingerprint(text):
                 raise UIError("changes markup, an attribute other than content, CSS or the script's code (P7.4)")
             out[p["file"]] = after

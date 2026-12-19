@@ -638,6 +638,7 @@ BEGIN
   RETURN NEXT is(((b ->> 'count')::int, (b ->> 'total')::numeric, b -> 'makers'), (3, 390::numeric, '["Aya", "Youssef"]'::jsonb),
                  'count, total, each maker once');
   RETURN NEXT is((b ->> 'in_period')::int, 4, 'live drafts of anyone dated in today''s period, rejected included; not May''s');
+  RETURN NEXT is((b ->> 'total', b #>> '{rows,0,amount}'), ('390.00'::text, '100.00'::text), 'amounts carry two decimals');
   b := t.board('aya') -> 'drafts';
   RETURN NEXT is((SELECT jsonb_agg(jsonb_build_array(r -> 'status', r -> 'draft_id')) FROM jsonb_array_elements(b -> 'rows') r),
                  t.must('aya', $q$SELECT json_agg(json_build_array(list, draft_id)) FROM home.todo() WHERE list <> 'to_close'$q$)::jsonb,
@@ -660,6 +661,7 @@ BEGIN
   e1 := t.hand('2025-06-05', '[["5141", 100, 0], ["7111", 0, 100]]', 'BQ');
   PERFORM t.hand('2025-06-20', '[["6131", 30, 0], ["5141", 0, 30]]', 'BQ');
   RETURN NEXT is(t.board() -> 'bank', '{"statement": 0, "ledger": 0, "gap": 0, "open": 0, "rows": []}'::jsonb, 'no statement yet: nothing');
+  RETURN NEXT is(t.board() #>> '{bank,gap}', '0.00', 'a zero carries its two decimals');
   s := t.stmt('2025-06-01', '2025-06-28', 0, 130, jsonb_build_array(
          jsonb_build_object('op_date', '2025-06-05', 'amount', 100, 'label', 'VIR SOUK'),
          jsonb_build_object('op_date', '2025-06-10', 'amount', 50, 'label', 'VIR ATLAS'),
@@ -685,6 +687,7 @@ CREATE FUNCTION test."F9-18 the board's inbox holds new documents, its late cust
 DECLARE
   a uuid := t.doc('a');
   c uuid := t.doc('c');
+  i uuid;
   b jsonb;
 BEGIN
   PERFORM t.must('aya', format('SELECT inbox.dismiss(%L, %L)', t.doc('b'), 'Duplicate'));
@@ -698,6 +701,14 @@ BEGIN
   PERFORM t.sale('Souk', 50, '2025-06-22');
   PERFORM t.sale('Medina', 200, '2025-06-23');
   PERFORM t.invoice('purchase', 100, '2025-06-20');
+  i := t.must('aya', format('SELECT inv.invoice_create(%L)', jsonb_build_object(
+    'kind', 'sale', 'party_id', t.party('Medina'), 'invoice_date', '2025-06-21', 'due_date', '2025-07-21',
+    'items', jsonb_build_array(jsonb_build_object('description', 'Goods', 'quantity', 1, 'unit_price', 10, 'tva_code', 'T20',
+                                                  'account_no', '7111')))))::uuid;
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', (SELECT draft_id FROM inv.invoice WHERE id = i)));
+  PERFORM t.submitted('2025-06-21');
+  RETURN NEXT is((SELECT jsonb_agg(r -> 'invoice_id' ORDER BY (r ->> 'amount')::numeric) FROM jsonb_array_elements(t.board() #> '{drafts,rows}') r),
+                 jsonb_build_array(to_jsonb(i), 'null'::jsonb), 'a draft names its invoice; a hand draft none');
   PERFORM t.today('2025-06-24');
   b := t.board() -> 'late';
   RETURN NEXT is(((b ->> 'count')::int, (b ->> 'customers')::int, (b ->> 'max_days')::int, (b ->> 'total')::numeric),

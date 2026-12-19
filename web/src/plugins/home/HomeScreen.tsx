@@ -1,8 +1,265 @@
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { useRpc } from '../../core/api/useRpc';
+import { SyncMark } from '../../core/components/SyncMark';
+import { BankStroke, ClockIcon, DraftsStroke, InboxStroke, LateStroke, LockSmall } from '../../core/icons';
 import { Header } from '../../core/header/Header';
-import { monthName, monthYear } from '../../core/format';
-import type { Session } from '../../core/session/session';
+import {
+  forDrawing, formatAmount, formatDate, formatStamp, isZero, monthName, monthYear, plural, type Amount, type IsoDate,
+} from '../../core/format';
+import { firstName, initials, type Session } from '../../core/session/session';
+import './home.css';
 
-// F9: Home. The body (out-of-sync cards, Closing, TVA, Cash, Latest) waits for its data contract.
+// F9.14 to F9.22: home.board(), as the caller reads it.
+type DraftRow = {
+  draft_id: string; status: string; piece_ref: string | null; label: string; amount: Amount; document: boolean;
+  invoice_id: string | null; maker_name: string;
+};
+type BankRow = { account_no: string; side: 'statement' | 'ledger'; date: IsoDate; label: string; amount: Amount };
+type InboxRow = { document_id: string; filename: string; received_at: string; received_by_name: string };
+type LateRow = { invoice_id: string; number: string; party_name: string; days_late: number; amount: Amount };
+type Activity = {
+  kind: 'validated' | 'drafted' | 'rejected'; at: string; user_id: string; user_name: string; piece_ref: string | null;
+  label: string;
+};
+export type Board = {
+  as_of: IsoDate;
+  drafts: { count: number; total: Amount; makers: string[]; in_period: number; rows: DraftRow[] };
+  bank: { statement: Amount; ledger: Amount; gap: Amount; open: number; rows: BankRow[] };
+  inbox: { count: number; rows: InboxRow[] };
+  late: { count: number; total: Amount; customers: number; max_days: number | null; rows: LateRow[] };
+  close: { starts_on: IsoDate; drafts: boolean; bank: boolean; tva: boolean; checklist: boolean; done: number } | null;
+  tva: {
+    period_from: IsoDate; deadline: IsoDate; days_left: number; collected: Amount | null; deductible: Amount | null;
+    due: Amount | null;
+  } | null;
+  latest: Activity[];
+};
+type Kpis = { cash: Amount };
+type Week = { last_day: IsoDate; ending_cash: Amount };
+
+type Kind = 'drafts' | 'bank' | 'inbox' | 'late';
+type Tone = 'orange' | 'violet' | 'muted';
+type Row = { key: string; a: string; b: string; note: string; tone: Tone; amount: string };
+type Task = {
+  kind: Kind; title: string; metric: string; sub: string; open: boolean; status: string; tone: Tone; from: string;
+  to: string; left: string; right: string; unit: string; act: string; href: string; go: string; rows: Row[];
+};
+
+const ICONS: Record<Kind, (p: { size: number; hidden?: boolean }) => ReactNode> = {
+  drafts: DraftsStroke, bank: BankStroke, inbox: InboxStroke, late: LateStroke,
+};
+const ZERO = '0,00';
+
+
+
+function tasks(b: Board, session: Session): Task[] {
+  const month = monthName(session.today);
+  const d = b.drafts;
+  const drafts: Task = {
+    kind: 'drafts', title: 'Drafts', metric: String(d.count), sub: `${formatAmount(d.total)} to stamp`, open: d.count > 0,
+    status: d.in_period > 0 ? `Blocks ${month}` : 'Ready', tone: d.in_period > 0 ? 'orange' : 'violet',
+    from: d.makers.map(firstName).join(', '), to: firstName(session.fullName), left: formatAmount(d.total), right: ZERO,
+    unit: plural(d.count, 'draft', 'drafts'), act: `Validate ${d.count}`, href: '/journal', go: 'Open in Journal',
+    rows: d.rows.map((r) => {
+      const receipt = r.document || r.invoice_id !== null;
+      return {
+        key: r.draft_id, a: r.piece_ref ?? '', b: r.label, note: receipt ? '' : 'No receipt', tone: receipt ? 'muted' : 'orange',
+        amount: formatAmount(r.amount),
+      };
+    }),
+  };
+  const k = b.bank;
+  const bank: Task = {
+    kind: 'bank', title: 'Bank', metric: formatAmount(k.gap), sub: plural(k.open, 'line open', 'lines open'),
+    open: k.open > 0 || !isZero(k.gap),
+    status: `Blocks ${month}`, tone: 'orange', from: 'statement', to: 'books', left: formatAmount(k.statement),
+    right: formatAmount(k.ledger), unit: plural(k.open, 'line', 'lines'), act: 'Reconcile', href: '/bank', go: 'Open Bank',
+    rows: k.rows.map((r, i) => ({
+      key: `${r.side}${i}`, a: r.label, b: formatDate(r.date), note: r.side === 'statement' ? 'not booked' : 'on its way',
+      tone: r.side === 'statement' ? 'orange' : 'muted', amount: formatAmount(r.amount, true),
+    })),
+  };
+  const n = b.inbox;
+  const inbox: Task = {
+    kind: 'inbox', title: 'Inbox', metric: String(n.count), sub: `${n.count} new`, open: n.count > 0, status: 'Ready',
+    tone: 'violet', from: 'paper', to: 'drafts', left: String(n.count), right: '0', unit: plural(n.count, 'document', 'documents'),
+    act: 'Open Inbox', href: '/inbox', go: 'Open Inbox',
+    rows: n.rows.map((r) => ({
+      key: r.document_id, a: r.filename, b: firstName(r.received_by_name), note: '', tone: 'muted', amount: '',
+    })),
+  };
+  const l = b.late;
+  const late: Task = {
+    kind: 'late', title: 'Late customers', metric: formatAmount(l.total),
+    sub: `${plural(l.customers, 'customer', 'customers')}, ${l.max_days ?? 0}d max`, open: l.count > 0, status: 'Late',
+    tone: 'orange', from: 'owed', to: 'collected', left: formatAmount(l.total), right: ZERO,
+    unit: plural(l.customers, 'customer', 'customers'), act: `Remind ${l.customers}`, href: '/invoices', go: 'Open Invoices',
+    rows: l.rows.map((r) => ({
+      key: r.invoice_id, a: r.party_name, b: r.number, note: plural(r.days_late, 'day', 'days'), tone: 'orange',
+      amount: formatAmount(r.amount),
+    })),
+  };
+  return [drafts, bank, inbox, late];
+}
+
+function headline(open: Task[], b: Board, month: string): string {
+  if (open.length === 0) return 'Everything is in sync';
+  const canClose = b.drafts.count === 0 && !open.some((t) => t.kind === 'bank');
+  return `${plural(open.length, 'thing', 'things')} out of sync${canClose ? `, ${month} can close` : ''}`;
+}
+
+/** The cash line: today's cash, then each week's ending cash, as steps across the tile (scaled for drawing only). */
+export function cashPath(today: Amount, weeks: Amount[]): { d: string; end: [number, number]; start: [number, number] } {
+  const values = [today, ...weeks].map(forDrawing);
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const y = (v: number) => (hi === lo ? 27 : Math.round(42 - (30 * (v - lo)) / (hi - lo)));
+  const x = (i: number) => 2 + (216 * i) / (values.length - 1);
+  let d = `M2 ${y(values[0] ?? 0)}`;
+  values.slice(1).forEach((v, i) => { d += ` H${x(i + 1)} V${y(v)}`; });
+  return { d, start: [2, y(values[0] ?? 0)], end: [218, y(values.at(-1) ?? 0)] };
+}
+
+function TaskCard({ t, selected, onPick }: { t: Task; selected: boolean; onPick: () => void }) {
+  const Icon = ICONS[t.kind];
+  return (
+    <button type="button" role="tab" aria-selected={selected ? 'true' : 'false'} onClick={onPick}
+      className={`tcard${t.open ? '' : ' in-sync'}`}>
+      <span className="tcard-head">
+        <Icon size={18} />
+        <span className="tcard-title">{t.title}</span>
+        <span className="tcard-node" role="img" aria-label={t.open ? 'Out of sync' : 'In sync'}>
+          <SyncMark size={13} stroke="2.8" out={t.open} />
+        </span>
+      </span>
+      <span className="tcard-metric">{t.open ? t.metric : 'Done'}</span>
+      <span className="tcard-sub mono">{t.open ? t.sub : 'in sync'}</span>
+    </button>
+  );
+}
+
+function TaskPanel({ t }: { t: Task }) {
+  const Icon = ICONS[t.kind];
+  return (
+    <section aria-label={t.title} className="task cardin">
+      <div className="task-head">
+        <div className="task-name">
+          <span className={`task-icon tone-${t.tone}`}><Icon size={20} hidden /></span>
+          <h2>{t.title}</h2>
+        </div>
+        <div className="task-sum mono">
+          <span>{`${t.from} → ${t.to}`}</span><span>{`${t.left} `}<b>≠</b>{` ${t.right}`}</span><span>{t.unit}</span>
+        </div>
+        <span className={`task-status tone-${t.tone}`}>{t.status}</span>
+      </div>
+      <div className="task-rows mono">
+        {t.rows.map((r) => (
+          <div key={r.key} className="task-row">
+            <span className="task-row-what">{`${r.a} `}<span>{r.b}</span></span>
+            <span className={`tone-${r.tone}`}>{r.note}</span>
+            <span className="task-row-amount">{r.amount}</span>
+          </div>
+        ))}
+      </div>
+      <div className="task-actions">
+        <Link className="out" to={t.href}>{t.go}</Link>
+        <button type="button" className="act">{t.act}</button>
+      </div>
+    </section>
+  );
+}
+
+const STEPS = [['drafts', 'Drafts', 'blocks'], ['bank', 'Bank', 'blocks'], ['tva', 'TVA', 'waits'],
+  ['checklist', 'Checklist', 'waits']] as const;
+
+function SoFar({ b, session, cash, weeks }: { b: Board; session: Session; cash: Amount; weeks: Week[] }) {
+  const month = monthName(session.today);
+  const close = b.close;
+  const tva = b.tva;
+  const last = weeks.at(-1);
+  const chart = cashPath(cash, weeks.map((w) => w.ending_cash));
+  return (
+    <section aria-label={`${month} so far`} className="sofar">
+      <Link to="/close" className="tile">
+        <div className="tile-head"><span>{`Closing ${month}`}</span><span>{`${close?.done ?? 0}/4`}</span></div>
+        <div className="track">
+          {STEPS.map(([key, name, tone]) => {
+            const ok = close?.[key] ?? false;
+            return (
+              <span key={key} className="step">
+                <span className={`step-node ${ok ? 'done' : tone}`} role="img" aria-label={`${name} ${ok ? 'in sync' : 'not done'}`}>
+                  <SyncMark size={15} stroke="2.8" out={!ok} />
+                </span>
+                <span className="step-name">{name}</span>
+              </span>
+            );
+          })}
+          <span className="step"><span className="step-lock" aria-hidden="true"><LockSmall /></span><span className="step-name">Lock</span></span>
+        </div>
+      </Link>
+      <div className="tile">
+        <div className="tile-head"><span>TVA return</span><span>{tva ? plural(tva.days_left, 'day', 'days') : ''}</span></div>
+        <div className="tile-figure">{tva?.due ? formatAmount(tva.due) : tva ? 'To prepare' : '—'}</div>
+        <div className="tile-foot mono">
+          <span>{tva?.collected && tva.deductible ? `+${formatAmount(tva.collected)} −${formatAmount(tva.deductible)}` : tva ? monthYear(tva.period_from) : ''}</span>
+          <span>{tva ? `due ${formatDate(tva.deadline)}` : ''}</span>
+        </div>
+      </div>
+      <div className="tile">
+        <div className="tile-head"><span>Cash</span><span>{`next ${plural(weeks.length, 'week', 'weeks')}`}</span></div>
+        <div className="tile-chart">
+          <svg viewBox="0 0 220 54" width="100%" height="54" role="img"
+            aria-label={`Cash goes from ${formatAmount(cash)} today to ${last ? formatAmount(last.ending_cash) : ''} by ${last ? formatDate(last.last_day) : ''}`}>
+            <path d={chart.d} strokeWidth="2.5" strokeLinejoin="round"></path>
+            <circle cx={chart.start[0]} cy={chart.start[1]} r="4"></circle>
+            <circle cx={chart.end[0]} cy={chart.end[1]} r="4"></circle>
+          </svg>
+        </div>
+        <div className="tile-foot mono"><span>{formatAmount(cash)}</span><span>{`→ ${last ? formatAmount(last.ending_cash) : ''}`}</span></div>
+      </div>
+    </section>
+  );
+}
+
+const VERBS = { validated: 'Validated', drafted: 'Drafted', rejected: 'Rejected' } as const;
+
+function Latest({ events, me }: { events: Activity[]; me: string }) {
+  return (
+    <section aria-label="Latest activity" className="latest">
+      <span className="latest-label"><ClockIcon />Latest</span>
+      {events.map((e) => (
+        <span key={`${e.kind}${e.at}${e.label}`} className="latest-item">
+          <span className={`latest-who${e.user_id === me ? ' me' : ''}`}>{initials(e.user_name)}</span>
+          <span>{`${VERBS[e.kind]} ${e.piece_ref ? `${e.piece_ref}, ${e.label}` : e.label}`}</span>
+          <span data-mask className="latest-when">{formatStamp(e.at)}</span>
+        </span>
+      ))}
+    </section>
+  );
+}
+
 export function HomeScreen({ session }: { session: Session }) {
-  return <Header title={monthName(session.today)} headline="" period={monthYear(session.today)} />;
+  const board = useRpc<Board>('home', 'board');
+  const kpis = useRpc<Kpis>('home', 'kpis');
+  const weeks = useRpc<Week[]>('home', 'cash_projection');
+  const [picked, setPicked] = useState<Kind | null>(null);
+  const month = monthName(session.today);
+  if (!board || !kpis || !weeks) return <Header title={month} headline="" period={monthYear(session.today)} />;
+  const all = tasks(board, session);
+  const open = all.filter((t) => t.open);
+  const selected = open.find((t) => t.kind === picked) ?? open[0];
+  return (
+    <>
+      <Header title={month} headline={headline(open, board, month)} period={monthYear(session.today)} />
+      <div role="tablist" aria-label="What is out of sync" className="tasks">
+        {all.map((t) => (
+          <TaskCard key={t.kind} t={t} selected={t === selected} onPick={() => setPicked(t.kind)} />
+        ))}
+      </div>
+      {selected ? <TaskPanel key={selected.kind} t={selected} /> : null}
+      <SoFar b={board} session={session} cash={kpis.cash} weeks={weeks} />
+      <Latest events={board.latest} me={session.userId} />
+    </>
+  );
 }

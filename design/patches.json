@@ -1,1 +1,144 @@
-[]
+[
+  {
+    "file": "app.html",
+    "in": "{ k: 'drafts', metric: '3'",
+    "old": "'3'",
+    "new": "'2'",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "8,494.20 to stamp",
+    "new": "6 790,20 to stamp",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "'3 drafts', post",
+    "new": "'2 drafts', post",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "sub: 'Blocks June', lv: '8,494.20'",
+    "old": "lv: '8,494.20'",
+    "new": "lv: '6 790,20'",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "rv: '0.00', rl: 'Validated', act: 'Validate 3'",
+    "new": "rv: '0,00', rl: 'Validated', act: 'Validate 2'",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "[row('VTE-0004', 'Acme SARL', '', '', '6,360.00'), row('ACH-0004', 'Imprimerie Nour', 'No receipt', O, '1,704.00'), row('BQ-0005', 'ONEE', '', '', '430.20')]",
+    "new": "[row('INV-000019', 'Sale Acme SARL', '', '', '6 360,00'), row('ES-25-0624', 'Electricity June', 'No receipt', O, '430,20')]",
+    "rule": "P7.6",
+    "list": true
+  },
+  {
+    "file": "app.html",
+    "in": "metric: '18,895.00', msub",
+    "old": "'18,895.00', msub",
+    "new": "'18 464,80', msub",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "metric: '2', msub: '3,180.00 on paper'",
+    "new": "metric: '4', msub: '4 new'",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "metric: '13,800.00'",
+    "new": "metric: '11 400,00'",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "'3 customers, 40d max'",
+    "new": "'3 customers, 41d max'",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "'Salma', 'Ilyas', '3 drafts'",
+    "new": "'Aya', 'Ilyas', '2 drafts'",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "['rep', 'Statements']",
+    "new": "['rep', 'Checklist']",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "TVA return</span><span>21 days",
+    "old": "21 days",
+    "new": "1 day",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "padding:10px 0\">6,206.00<",
+    "old": "6,206.00",
+    "new": "To prepare",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "+7,980.00 −1,774.00",
+    "new": "May 2025",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "due 20 Jul",
+    "new": "due 30/06/2025",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "Cash goes from 44,569.80 today to 56,963.80 by 26 July",
+    "new": "Cash goes from 115 352,60 today to 130 112,60 by 26/07/2025",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "<span>44,569.80</span>",
+    "old": "44,569.80",
+    "new": "115 352,60",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "→ 56,963.80",
+    "new": "→ 130 112,60",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "M2 40 H62 V30 H118 V40 H150 V20 H218\" fill=\"none\" stroke=\"#4535A6\" stroke-width=\"2.5\" stroke-linejoin=\"round\"></path><circle cx=\"2\" cy=\"40\" r=\"4\" fill=\"#4535A6\"></circle><circle cx=\"218\" cy=\"20\"",
+    "new": "M2 42 H56 V19 H110 V24 H164 V27 H218 V12\" fill=\"none\" stroke=\"#4535A6\" stroke-width=\"2.5\" stroke-linejoin=\"round\"></path><circle cx=\"2\" cy=\"42\" r=\"4\" fill=\"#4535A6\"></circle><circle cx=\"218\" cy=\"12\"",
+    "rule": "P7.6",
+    "add": "chart"
+  },
+  {
+    "file": "app.html",
+    "old": "[\n        { who: 'IB', bg: '#18181B', fg: '#FAFAF8', what: 'Validated VTE-0005, Sahara Foods', when: 'Yesterday 17:02' },\n        { who: 'S', bg: '#D6D4CE', fg: '#18181B', what: 'Drafted ACH-0004, Imprimerie Nour', when: '26 Jun 10:14' },\n        { who: 'IB', bg: '#18181B', fg: '#FAFAF8', what: 'Gave Omar the Auditor role', when: '25 Jun 18:20' }\n      ]",
+    "new": "[\n        { who: 'AB', bg: '#D6D4CE', fg: '#18181B', what: 'Drafted Printing', when: '19/12/2026 13:23' },\n        { who: 'AB', bg: '#D6D4CE', fg: '#18181B', what: 'Drafted ES-25-0624, Electricity June', when: '19/12/2026 13:23' },\n        { who: 'AB', bg: '#D6D4CE', fg: '#18181B', what: 'Drafted INV-000019, Sale Acme SARL', when: '19/12/2026 13:23' }\n      ]",
+    "rule": "P7.6",
+    "list": true
+  },
+  {
+    "file": "app.html",
+    "old": "<span style=\"color:#55534E\">{{a.when}}</span>",
+    "new": "<span data-mask style=\"color:#55534E\">{{a.when}}</span>",
+    "rule": "P7.9",
+    "add": "mask"
+  }
+]

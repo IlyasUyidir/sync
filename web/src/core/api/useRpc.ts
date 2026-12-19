@@ -1,0 +1,38 @@
+import { useEffect, useState } from 'react';
+import { rpc, type Schema } from './client';
+
+// P8.7: one fetch per query while the screen shows it; an action that changes the books calls `invalidate`.
+type Entry = { promise: Promise<unknown>; value?: unknown; error?: unknown };
+const cache = new Map<string, Entry>();
+const listeners = new Set<() => void>();
+
+function load(schema: Schema, name: string): Entry {
+  const key = `${schema}.${name}`;
+  let e = cache.get(key);
+  if (!e) {
+    const entry: Entry = { promise: rpc(schema, name) };
+    entry.promise.then((v) => { entry.value = v; }, (err: unknown) => { entry.error = err; })
+      .finally(() => listeners.forEach((l) => l()));
+    cache.set(key, entry);
+    e = entry;
+  }
+  return e;
+}
+
+export function invalidate(): void {
+  cache.clear();
+  listeners.forEach((l) => l());
+}
+
+/** The result of a database function without arguments, or undefined while it loads. */
+export function useRpc<T>(schema: Schema, name: string): T | undefined {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const l = () => tick((n) => n + 1);
+    listeners.add(l);
+    return () => { listeners.delete(l); };
+  }, []);
+  const e = load(schema, name);
+  if (e.error) throw e.error;
+  return e.value as T | undefined;
+}

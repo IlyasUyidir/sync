@@ -16,4 +16,14 @@ export default tseslint.config(
       'no-restricted-syntax': ['error', { selector: "JSXAttribute[name.name='style']", message: 'P8.10: no style attribute; use a class, or setProperty for a run-time value.' }],
     },
   },
+  {
+    // P8.2: a plugin's screens import only web/src/core/ and their own folder.
+    files: ['src/plugins/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{ regex: '^(?:\\.\\./)+(?!core(?:/|$))[^.]',
+          message: 'P8.2: a plugin imports only web/src/core/ and its own folder.' }],
+      }],
+    },
+  },
 );
