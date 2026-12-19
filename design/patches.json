@@ -223,5 +223,36 @@
     "new": "<span data-mask style=\"color:#55534E\">{{a.when}}</span>",
     "rule": "P7.9",
     "add": "mask"
+  },
+  {
+    "file": "login.html",
+    "old": "Sign in with demo details",
+    "new": "Sign in",
+    "rule": "F1.1"
+  },
+  {
+    "file": "login.html",
+    "old": "aria-label=\"Sync demo\"",
+    "new": "aria-label=\"Sync\"",
+    "rule": "F1.1"
+  },
+  {
+    "file": "login.html",
+    "old": "value=\"ilyas@sync.test\"",
+    "new": "value=\"\"",
+    "rule": "F1.1"
+  },
+  {
+    "file": "login.html",
+    "old": "value=\"ink-demo\"",
+    "new": "value=\"\"",
+    "rule": "F1.1"
+  },
+  {
+    "file": "login.html",
+    "old": "@media(prefers-reduced-motion:reduce){*{transition:none!important}}",
+    "new": "@media(prefers-reduced-motion:reduce){*{transition:none!important}#wall canvas,#wall video{display:none!important}#still{display:block!important}}",
+    "rule": "P7.10",
+    "add": "reduced-motion"
   }
 ]

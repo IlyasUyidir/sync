@@ -26,7 +26,8 @@ Needs Node 26.12.1 and npm 11.20.0 (STACK.md H.4).
 
 - `python3 scripts/ui.py golden`: builds `design/golden/` from the mockup and `design/patches.json`.
 - `python3 scripts/ui.py font`: copies the mockup's font into `web/public/fonts/`.
-- `python3 scripts/ui.py check`: `tokens.css` against the golden, no literal colours or sizes in `web/src`, the font file.
+- `python3 scripts/ui.py signin`: copies the mockup's ink drawing into `web/src/core/signin/ink.js`, and its film and still frame into `web/public/signin/`.
+- `python3 scripts/ui.py check`: `tokens.css` against the golden, no literal colours or sizes in `web/src`, the font file, the sign-in's drawing, film and still frame.
 - `python3 -m unittest discover -s scripts/tests`: the tests of `scripts/ui.py`.
-- In `web/`: `npm ci`, then `npm run build`, `npm run lint`, `npm test` (unit tests: formats, the plugin import rule, Home's tasks and cash line).
+- In `web/`: `npm ci`, then `npm run build`, `npm run lint`, `npm test` (unit tests: formats, the plugin import rule, Home's tasks and cash line, the session and its refreshes).
 - In `web/`: `npm run e2e` compares the app with the golden for each state of `design/states.json` (P7.8), and checks the build (P8-4). It needs the database with the `sync_june_0` checkpoint (`make demo CHECKPOINT=1`); with Docker, run it as `SYNC_PSQL='docker compose -f ../compose.yaml exec -T db psql -U postgres' npm run e2e`. The first time: `npx playwright install chromium`.

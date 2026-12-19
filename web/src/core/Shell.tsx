@@ -1,18 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Outlet, useOutletContext } from 'react-router';
+import { Navigate, Outlet, useLocation, useOutletContext } from 'react-router';
 import { Rail } from './rail/Rail';
-import { resume, type Session } from './session/session';
+import { useAuth, type Session } from './session/session';
 import './shell.css';
 
+/** P8.6, F1.1: a signed-in page; signed out, the sign-in page with the reason, and back here after. */
 export function Shell() {
-  const [session, setSession] = useState<Session | null | undefined>(undefined);
-  useEffect(() => {
-    let live = true;
-    void resume().then((s) => { if (live) setSession(s); });
-    return () => { live = false; };
-  }, []);
-  if (session === undefined) return null;
-  if (session === null) return null; // the sign-in page comes with F1.1
+  const state = useAuth();
+  const { pathname } = useLocation();
+  if (state.kind === 'loading') return null;
+  if (state.kind !== 'in') return <Navigate to="/" replace state={{ from: pathname }} />;
+  const session = state.session;
   return (
     <div className="shell">
       <Rail session={session} />

@@ -58,3 +58,48 @@
   font-size: var(--fs-14);
   font-weight: var(--fw-700);
 }
+
+.avatar {
+  cursor: pointer;
+}
+
+.avatar:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 3px;
+}
+
+/* P8.8: the account menu, after the mockup's (bottom left, white card, a dark pill to sign out); P7.12: to approve */
+.account {
+  position: fixed;
+  z-index: 10;
+  left: 10px;
+  bottom: 14px;
+  padding: 18px;
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-15);
+  color: var(--c-ink);
+  background: var(--c-ffffff);
+  border: 1px solid var(--c-dedcd6);
+  border-radius: var(--r-18);
+  box-shadow: var(--sh-22);
+}
+
+.account-who {
+  margin: 0;
+}
+
+.account-out {
+  margin-top: 14px;
+  padding: 12px 43px;
+  border: 0;
+  border-radius: var(--r-24);
+  background: var(--c-ink);
+  color: var(--c-ffffff);
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+
+.account-out:hover {
+  background: var(--c-46464b);
+}

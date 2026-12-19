@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { rpc, type Schema } from './client';
+import { ApiError, rpc, type Schema } from './client';
 
-// P8.7: one fetch per query while the screen shows it; an action that changes the books calls `invalidate`.
+// P8.7: one fetch per query while the screen shows it; an action that changes the books calls `invalidate`, and so does
+// a change of session.
 type Entry = { promise: Promise<unknown>; value?: unknown; error?: unknown };
 const cache = new Map<string, Entry>();
 const listeners = new Set<() => void>();
@@ -33,6 +34,8 @@ export function useRpc<T>(schema: Schema, name: string): T | undefined {
     return () => { listeners.delete(l); };
   }, []);
   const e = load(schema, name);
+  // a 401 has already signed the session out (P8.5): the sign-in page replaces the screen
+  if (e.error instanceof ApiError && e.error.status === 401) return undefined;
   if (e.error) throw e.error;
   return e.value as T | undefined;
 }

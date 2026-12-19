@@ -1,8 +1,10 @@
-// Stand-in for the api service until it exists: each /api/rpc call runs the real database function, as the signed-in
-// user, the way PostgREST does it (claims, SET ROLE, core.check_request), on this state's own copy of a checkpoint (P7.13).
-import { execFileSync } from 'node:child_process';
+// Stand-in for the api service until it exists: each /api/rpc call runs the real database function the way PostgREST
+// does it (request settings, the token's claims, SET ROLE, core.check_request, the response status and headers a function
+// sets), on this state's own copy of a checkpoint (P7.13). PostgREST's own refusal of an expired token (PGRST303) is
+// played here, since the database never sees such a token.
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 
 function env(): NodeJS.ProcessEnv {
   const e: NodeJS.ProcessEnv = { ...process.env, PGUSER: 'postgres', PGOPTIONS: '-c client_min_messages=warning' };
@@ -12,15 +14,16 @@ function env(): NodeJS.ProcessEnv {
 }
 
 // SYNC_PSQL runs psql elsewhere, e.g. in the db container: `docker compose -f ../compose.yaml exec -T db psql -U postgres`.
-function psql(db: string, sql: string): string {
+function psqlRun(db: string, sql: string, stopOnError = true): { out: string; err: string } {
   const [cmd = 'psql', ...pre] = (process.env.SYNC_PSQL ?? 'psql').split(' ').filter(Boolean);
-  return execFileSync(cmd, [...pre, '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', '-d', db], { input: sql, env: env() })
-    .toString().trim();
+  const r = spawnSync(cmd, [...pre, '-X', '-q', '-At', '-v', `ON_ERROR_STOP=${stopOnError ? 1 : 0}`, '-d', db],
+    { input: sql, env: env() });
+  if (stopOnError && r.status !== 0) throw new Error(`psql failed: ${r.stderr.toString()}`);
+  return { out: r.stdout.toString().trim(), err: r.stderr.toString() };
 }
 
-/** The last line psql printed: the result of the script's last statement. */
-function last(out: string): string {
-  return out.split('\n').at(-1) ?? '';
+export function psql(db: string, sql: string): string {
+  return psqlRun(db, sql).out;
 }
 
 const q = (s: string) => `'${s.replaceAll("'", "''")}'`;
@@ -32,49 +35,102 @@ export function freshCopy(checkpoint: string, name: string): string {
   return db;
 }
 
-const REQUEST = `SELECT set_config('request.headers', '{"x-forwarded-for": "10.77.0.20", "user-agent": "sync-e2e"}', false);
-SELECT set_config('request.cookies', '', false);`;
+type Claims = { role: string; sub: string; sid: string; exp: number };
 
-function signIn(db: string, email: string, password: string): string {
-  return last(psql(db, `${REQUEST}
-SELECT set_config('request.path', '/rpc/login', false);
-SET ROLE anon;
-SELECT core.login(${q(email)}, ${q(password)}) ->> 'access_token';`));
+function claimsOf(token: string): Claims {
+  return JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as Claims;
 }
 
-function claimsOf(token: string): { role: string } {
-  return JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as { role: string };
-}
+type Reply = { status: number; body: string; cookie: string | null };
 
-function call(db: string, token: string, schema: string, fn: string): string {
-  const claims = claimsOf(token);
+/** One request, as PostgREST runs it: a transaction with the request's settings, the pre-request check, the call. */
+function run(db: string, schema: string, fn: string, args: Record<string, unknown>, claims: Claims | null,
+  cookies: Record<string, string>): Reply {
   // PostgREST answers a set-returning function with a JSON array, any other with its value.
   const set = psql(db, `SELECT proretset FROM pg_proc WHERE oid = ${q(`${schema}.${fn}`)}::regproc;`) === 't';
+  const named = Object.entries(args).map(([k, v]) => `${k} => ${v === null ? 'NULL' : q(String(v))}`).join(', ');
+  const value = set ? `(SELECT coalesce(json_agg(x), '[]') FROM ${schema}.${fn}(${named}) x)` : `to_json(${schema}.${fn}(${named}))`;
+  const headers = { 'x-forwarded-for': '10.77.0.20', 'user-agent': 'sync-e2e', 'sync-client': 'web' };
   // json_agg breaks lines between rows; a newline is never inside a JSON string (it is escaped there), so join them.
-  const value = set ? `(SELECT coalesce(json_agg(x), '[]') FROM ${schema}.${fn}() x)` : `to_json(${schema}.${fn}())`;
-  const select = `SELECT replace(${value}::text, E'\\n', ' ');`;
-  return last(psql(db, `${REQUEST}
-SELECT set_config('request.jwt.claims', ${q(JSON.stringify(claims))}, false);
-SELECT set_config('request.path', ${q(`/rpc/${fn}`)}, false);
-SET ROLE ${claims.role};
+  const { out, err } = psqlRun(db, `\\set VERBOSITY verbose
+\\o /dev/null
+BEGIN;
+SELECT set_config('request.headers', ${q(JSON.stringify(headers))}, true),
+       set_config('request.cookies', ${q(JSON.stringify(cookies))}, true),
+       set_config('request.path', ${q(`/rpc/${fn}`)}, true),
+       set_config('request.jwt.claims', ${q(claims ? JSON.stringify(claims) : '')}, true);
+SET LOCAL ROLE ${claims ? claims.role : 'anon'};
 SELECT core.check_request();
-${select}`));
+\\o
+SELECT coalesce(replace(${value}::text, E'\\n', ' '), 'null');
+SELECT coalesce(current_setting('response.headers', true), '');
+SELECT coalesce(current_setting('response.status', true), '');
+COMMIT;`, false);
+  // the first error is the call's; the statements after it fail because the transaction is aborted
+  const at = err.indexOf('ERROR:');
+  const first = at < 0 ? '' : err.slice(at, err.indexOf('ERROR:', at + 6) >>> 0);
+  const error = /^ERROR:\s+(\w{5}):\s+(.*)/.exec(first);
+  if (error) {
+    const [, state = '', message = ''] = error;
+    const hint = /\nHINT:\s+(.*)/.exec(first)?.[1] ?? null;
+    const status = /^PT\d{3}$/.test(state) ? Number(state.slice(2)) : state === 'P0002' ? 404 : 400;
+    return { status, body: JSON.stringify({ code: state, message, details: null, hint }), cookie: null };
+  }
+  const [body = 'null', hdrs = '', status = ''] = out.split('\n').slice(-3);
+  const cookie = hdrs ? (JSON.parse(hdrs) as Record<string, string>[]).map((h) => h['Set-Cookie']).find(Boolean) ?? null : null;
+  return { status: status ? Number(status) : 200, body, cookie };
 }
 
-/** Answers the app's /api calls for one signed-in user on database `db`. */
-export async function serveBooks(page: Page, db: string, email: string, password: string): Promise<void> {
-  let token: string | null = null;
+async function cookiesOf(req: Request): Promise<Record<string, string>> {
+  const raw = (await req.allHeaders()).cookie ?? '';
+  return Object.fromEntries(raw.split(/;\s*/).filter(Boolean).map((c) => {
+    const i = c.indexOf('=');
+    return [c.slice(0, i), c.slice(i + 1)];
+  }));
+}
+
+export type Api = {
+  /** Every call answered, by function name, in order. */
+  calls: string[];
+  /** PostgREST refuses the next call that carries a token as expired (PGRST303), once. */
+  expireNext: () => void;
+};
+
+/** Answers the app's /api calls on database `db`, cookies and all. With `as`, a refresh without a session signs that
+ * user in first, so a screen opens signed in. */
+export async function serveApi(page: Page, db: string, as?: readonly [string, string]): Promise<Api> {
+  const api: Api = { calls: [], expireNext: () => { expire = true; } };
+  let expire = false;
   await page.route('**/api/rpc/*', async (route) => {
     const req = route.request();
     const fn = new URL(req.url()).pathname.split('/').at(-1) ?? '';
     const schema = req.headers()['content-profile'] ?? 'core';
-    if (fn === 'refresh') {
-      token ??= signIn(db, email, password);
-      await route.fulfill({ json: { access_token: token, expires_in: 900 } });
+    const args = (req.postDataJSON() ?? {}) as Record<string, unknown>;
+    const auth = req.headers().authorization?.replace(/^Bearer /, '');
+    const claims = auth ? claimsOf(auth) : null;
+    let cookies = await cookiesOf(req);
+    api.calls.push(fn);
+    if (claims && (expire || claims.exp < Date.now() / 1000)) {
+      expire = false;
+      await route.fulfill({ status: 401, json: { code: 'PGRST303', message: 'JWT expired', details: null, hint: null } });
       return;
     }
-    const auth = req.headers().authorization?.replace(/^Bearer /, '');
-    if (!auth) { await route.fulfill({ status: 401, json: { code: 'PGRST301', message: 'no token' } }); return; }
-    await route.fulfill({ contentType: 'application/json', body: call(db, auth, schema, fn) });
+    let first: string | null = null;
+    if (as && fn === 'refresh' && !cookies['__Host-sync_rt']) {
+      const login = run(db, 'core', 'login', { email: as[0], password: as[1] }, null, {});
+      first = login.cookie;
+      cookies = { '__Host-sync_rt': /__Host-sync_rt=([^;]*)/.exec(first ?? '')?.[1] ?? '' };
+    }
+    const r = run(db, schema, fn, args, claims, cookies);
+    const cookie = r.cookie ?? first;
+    await route.fulfill({
+      status: r.status, contentType: 'application/json', body: r.body, headers: cookie ? { 'set-cookie': cookie } : {},
+    });
   });
+  return api;
+}
+
+/** A session at this state's copy, signed in as one user: the screen opens without the sign-in page. */
+export async function serveBooks(page: Page, db: string, email: string, password: string): Promise<Api> {
+  return serveApi(page, db, [email, password]);
 }

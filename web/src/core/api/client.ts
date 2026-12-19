@@ -1,9 +1,13 @@
 // P8.5, P2.8: every call is POST /api/rpc/<name>, in the function's schema; the access token lives in memory (F1.2).
 export type Schema = 'core' | 'inbox' | 'inv' | 'bank' | 'tva' | 'rep' | 'close' | 'home' | 'cmd';
 
+/** G6.2: a refusal keeps the database's sentence and its code (`SYNC-AUTH-01`, the HINT of G6.3); `state` is PostgREST's
+ * own code (`PT401`, `PGRST303`). */
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) {
+  readonly code: string;
+  constructor(readonly status: number, readonly state: string, message: string, hint: string | null) {
     super(message);
+    this.code = hint && /^SYNC-[A-Z]+-\d+$/.test(hint) ? hint : '';
   }
 }
 
@@ -17,23 +21,59 @@ export function hasToken(): boolean {
   return token !== null;
 }
 
-export async function rpc<T>(schema: Schema, name: string, args: Record<string, unknown> = {}): Promise<T> {
+/** The session's side of P8.5: `refresh` gets a new access token (true) or cannot (false); `signedOut` takes any other
+ * 401. Set once by the session. */
+type Hooks = { refresh: () => Promise<boolean>; signedOut: (e: ApiError) => void };
+let hooks: Hooks = { refresh: () => Promise.resolve(false), signedOut: () => undefined };
+
+export function onAuth(h: Hooks): void {
+  hooks = h;
+}
+
+// PostgREST refuses a token it cannot accept (PGRST301: a bad signature, e.g. after `make rotate-jwt`, C1.52; PGRST303:
+// expired) before the database sees it: those are refreshed. Any other 401 comes from the database (SYNC-AUTH-03).
+const TOKEN_REFUSED = new Set(['PGRST301', 'PGRST303']);
+
+async function send(schema: Schema, name: string, args: Record<string, unknown>, anon = false): Promise<Response> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'Accept-Profile': schema,
     'Content-Profile': schema,
+    'Sync-Client': 'web', // C1.22
   };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`/api/rpc/${name}`, {
-    method: 'POST', headers, body: JSON.stringify(args), credentials: 'same-origin',
-  });
+  if (token && !anon) headers.Authorization = `Bearer ${token}`;
+  return fetch(`/api/rpc/${name}`, { method: 'POST', headers, body: JSON.stringify(args), credentials: 'same-origin' });
+}
+
+async function read<T>(res: Response): Promise<T> {
   const text = await res.text();
   const body: unknown = text ? parseJson(text) : null;
   if (!res.ok) {
-    const e = (body ?? {}) as { code?: string; message?: string };
-    throw new ApiError(res.status, e.code ?? '', e.message ?? res.statusText);
+    const e = (body ?? {}) as { code?: string; message?: string; hint?: string | null };
+    throw new ApiError(res.status, e.code ?? '', e.message ?? res.statusText, e.hint ?? null);
   }
   return body as T;
+}
+
+/** One call, as it is: no refresh, no sign-out. For login, refresh, logout and change_password. `anon` sends no token:
+ * `core.login` and `core.refresh` are called as `anon` (C1.45, C1.46), and PostgREST would run them as the token's role. */
+export async function call<T>(schema: Schema, name: string, args: Record<string, unknown> = {}, anon = false): Promise<T> {
+  return read<T>(await send(schema, name, args, anon));
+}
+
+/** P8.5: on a refused token, one refresh and the call repeated once; any other 401 signs out with its reason. */
+export async function rpc<T>(schema: Schema, name: string, args: Record<string, unknown> = {}): Promise<T> {
+  let res = await send(schema, name, args);
+  if (res.status === 401 && token !== null) {
+    const state = await res.clone().json().then((b: { code?: string }) => b.code ?? '', () => '');
+    if (TOKEN_REFUSED.has(state) && await hooks.refresh()) res = await send(schema, name, args);
+  }
+  try {
+    return await read<T>(res);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) hooks.signedOut(e);
+    throw e;
+  }
 }
 
 type Reviver = (key: string, value: unknown, context?: { source?: string }) => unknown;

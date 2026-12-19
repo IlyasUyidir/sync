@@ -4,13 +4,17 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { freshCopy, serveBooks } from './support/books';
+import { freshCopy, serveApi, serveBooks } from './support/books';
 
-type State = { id: string; screen: string; user: 'ilyas' | 'aya'; checkpoint: string; clicks: string[] };
+// A sign-in state has no user: it shows the still frame (P9.8), at the size it names (P7.11), with reduced motion.
+type State = {
+  id: string; screen: string; user?: 'ilyas' | 'aya'; checkpoint?: string; viewport?: [number, number]; clicks: string[];
+};
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const STATES = JSON.parse(readFileSync(`${ROOT}/design/states.json`, 'utf8')) as State[];
 const GOLDEN = pathToFileURL(`${ROOT}/design/golden/app.html`).href;
+const LOGIN = pathToFileURL(`${ROOT}/design/golden/login.html`).href;
 // The demo logins of the README (C14.10).
 const USERS = {
   ilyas: ['ilyas@sync-demo.ma', 'Ilyas-demo-2025'],
@@ -36,6 +40,15 @@ async function click(page: Page, names: string[]): Promise<string[]> {
     if (await tab.count()) await expect(tab).toHaveAttribute('aria-selected', 'true');
   }
   return page.evaluate(() => document.getAnimations().map((a) => ('animationName' in a ? String(a.animationName) : 'transition')));
+}
+
+/** P9.8: the still frame is drawn, and the controls show what the drawing does: stopped, or hidden without the film. */
+async function still(page: Page) {
+  await page.waitForFunction(() => {
+    const img = document.querySelector<HTMLImageElement>('#still');
+    const nav = document.querySelector<HTMLElement>('#login nav');
+    return !!img?.complete && img.naturalWidth > 0 && (!!document.querySelector('.stopped') || !!nav?.hidden);
+  });
 }
 
 // P7.9: what is masked is a real-clock time (G3.4) and nothing else, on both sides.
@@ -95,7 +108,40 @@ test('P7-3 every state of design/states.json: the app and the golden at 1440×90
     expect(await differingPixels(context, a, b)).toBe(1);
   });
 
-  for (const state of STATES) {
+  for (const state of STATES.filter((s) => s.screen === 'signin')) {
+    await test.step(state.id, async () => {
+      // P7.5, P7.11: the sign-in page's still frame, at its width
+      const [width, height] = state.viewport ?? [1440, 900];
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.unrouteAll();
+      await page.goto(LOGIN);
+      await still(page);
+      await settle(page);
+      await page.mouse.move(0, 0);
+      const golden = await shot(page);
+      const path = test.info().snapshotPath(`${state.id}.png`);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, golden.png);
+
+      await page.context().clearCookies();
+      await serveApi(page, freshCopy('sync_june_0', state.id));
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Sign in' }).waitFor();
+      await still(page);
+      await settle(page);
+      await page.mouse.move(0, 0);
+      const app = await shot(page);
+      writeFileSync(test.info().snapshotPath(`${state.id}-app.png`), app.png);
+      const diff = await differingPixels(context, golden.png, app.png);
+      if (diff !== 0) expect(app.png).toMatchSnapshot(`${state.id}.png`, { maxDiffPixels: 0, threshold: 0 });
+      expect(diff, `${state.id}: differing pixels (-1: not the same size)`).toBe(0);
+      await page.emulateMedia({ reducedMotion: null });
+      await page.setViewportSize({ width: 1440, height: 900 });
+    });
+  }
+
+  for (const state of STATES.filter((s) => s.screen !== 'signin')) {
     await test.step(state.id, async () => {
       // P7.6: the golden shows the june checkpoint as Ilyas sees it; any other view is checked against design/approved/
       expect([state.user, state.checkpoint]).toEqual(['ilyas', 'sync_june_0']);
@@ -110,8 +156,10 @@ test('P7-3 every state of design/states.json: the app and the golden at 1440×90
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, golden.png);
 
+      if (!state.user || !state.checkpoint) throw new Error(`${state.id} names no user or checkpoint`);
       const db = freshCopy(state.checkpoint, state.id);
       const [email, password] = USERS[state.user];
+      await page.context().clearCookies();
       await serveBooks(page, db, email, password);
       await page.goto(`/${state.screen}`);
       await page.locator('[role="tablist"], main h1').first().waitFor();

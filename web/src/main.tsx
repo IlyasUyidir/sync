@@ -1,9 +1,11 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
+import { createBrowserRouter, RouterProvider } from 'react-router';
 import './core/tokens.css';
 import './core/base.css';
 import { Shell, useSession } from './core/Shell';
+import { auth } from './core/session/session';
+import { SignIn } from './core/signin/SignIn';
 import { HomeScreen } from './plugins/home/HomeScreen';
 
 function Home() {
@@ -15,9 +17,11 @@ function Failed() {
 }
 
 const router = createBrowserRouter([
-  { path: '/', element: <Navigate to="/home" replace />, errorElement: <Failed /> },
+  { path: '/', element: <SignIn />, errorElement: <Failed /> },
   { element: <Shell />, errorElement: <Failed />, children: [{ path: '/home', element: <Home /> }] },
 ]);
+
+void auth.start(); // F1.3
 
 const root = document.getElementById('app');
 if (!root) throw new Error('index.html has no #app');

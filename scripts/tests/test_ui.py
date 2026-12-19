@@ -172,6 +172,22 @@ class Golden(unittest.TestCase):
         self.assertEqual(ok["app.html"].count(">KB<"), 1)
         self.assertIn("metric: '2'", ok["app.html"])
 
+    def test_P7_2_text_field(self):
+        """P7.4: the text a text field shows is content; any other value attribute stays code."""
+        files = {"app.html": FILES["app.html"],
+                 "login.html": '<form><input id="email" type="email" value="ilyas@sync.test"><input id="p" value="ink">'
+                               '<input type="checkbox" value="on"><option value="june">June</option></form>'}
+        out = ui.apply_patches(files, [patch(file="login.html", old='value="ilyas@sync.test"', new='value=""', rule="F1.1"),
+                                       patch(file="login.html", old='value="ink"', new='value=""', rule="F1.1")], RULES | {"F1.1"})
+        self.assertIn('<input id="email" type="email" value="">', out["login.html"])
+        code = "changes markup, an attribute other than content, CSS or the script's code"
+        for old, new in (('value="on"', 'value="off"'), ('value="june"', 'value="july"'), ('type="email"', 'type="text"')):
+            with self.assertRaisesRegex(ui.UIError, code):
+                ui.apply_patches(files, [patch(file="login.html", old=old, new=new, rule="F1.1")], RULES | {"F1.1"})
+        bound = {"app.html": FILES["app.html"], "login.html": '<template id="tpl-x"><input value="{{k.v}}"></template>'}
+        with self.assertRaisesRegex(ui.UIError, code):
+            ui.apply_patches(bound, [patch(file="login.html", old="{{k.v}}", new="x", rule="F1.1")], RULES | {"F1.1"})
+
     def test_patches_file_applies(self):
         ui.build_golden()  # design/patches.json is valid against the mockup
 
@@ -217,6 +233,27 @@ class Tokens(unittest.TestCase):
         font = ui.FONTS / "archivo.woff2"
         self.assertEqual(hashlib.sha256(font.read_bytes()).hexdigest(), hashlib.sha256(mockup).hexdigest())
         self.assertTrue(ui.check(self.APP, self.TOKENS, [], mockup[:-1] + bytes([mockup[-1] ^ 1]), mockup))
+
+    def test_P7_7(self):
+        """the ink drawing's shaders and script in `web/src/core/signin/` equal the mockup's, text for text; its film and
+        still frame in `web/public/signin/` are the mockup's, byte for byte."""
+        outer = ui.mockup_text()
+        ink = ui.INK.read_text(encoding="utf-8")
+        media = {n: (ui.SIGNIN_MEDIA / n).read_bytes() for n in ("ink.mp4", "still.png")}
+        self.assertEqual(ui.signin_problems(outer, ink, media), [])
+        source = ui.ink_source(outer)
+        for part in ("const inkVS=`", "inkFS=`", "outVS=`", "outFS=`", "function geometry(", "function renderer(canvas){"):
+            self.assertEqual(source.count(part), 1, part)
+        self.assertIn(source, ink)
+        self.assertNotIn("const canvas=document.querySelector", ink)
+        changed = ink.replace("float c=1.-exp(-1.93*", "float c=1.-exp(-1.9*")
+        self.assertNotEqual(changed, ink)
+        self.assertEqual(ui.signin_problems(outer, changed, media),
+                         ["web/src/core/signin/ink.js is not the mockup's ink drawing, text for text (P9.8)"])
+        self.assertTrue(ui.signin_problems(outer, None, media))
+        still = dict(media, **{"still.png": media["still.png"][:-1]})
+        self.assertEqual(ui.signin_problems(outer, ink, still),
+                         ["web/public/signin/still.png is not the mockup's, byte for byte (P9.8)"])
 
     def test_tokens_match_golden(self):
         golden = ui.build_golden()

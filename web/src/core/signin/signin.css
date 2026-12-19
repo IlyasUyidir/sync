@@ -1,0 +1,491 @@
+/* P9.8, F1.1: the mockup's sign-in page, rule for rule, each selector under .signin (the mockup's body); its values
+   through tokens.css (P9.2). A value the mockup computes (clamp) is a local custom property. Rules of markup the page
+   does not have (the role picker, the workspace frame) are left out. */
+.signin {
+  --edge: clamp(56px, 7.5vw, 160px);
+  --card: clamp(354px, 28.75vw, 452px);
+  --pad: clamp(32px, 2.9vw, 46px);
+  --field: clamp(48px, 3.66vw, 56px);
+  --head-gap: clamp(22px, 2vw, 30px);
+  --foot-gap: clamp(22px, 1.8vw, 28px);
+  --h1: clamp(44px, 3.4vw, 56px);
+  --row-gap: clamp(20px, 1.52vw, 24px);
+  min-height: 100%;
+  background: var(--c-paper);
+  color: var(--c-ink);
+  font-family: Archivo, -apple-system, system-ui, sans-serif;
+  color-scheme: light;
+}
+
+.signin,
+.signin * {
+  box-sizing: border-box;
+}
+
+.signin [hidden] {
+  display: none !important;
+}
+
+.signin button,
+.signin input {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  font-stretch: inherit;
+  font-style: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+.signin button {
+  cursor: pointer;
+  border: 0;
+  display: grid;
+  place-items: center;
+  background: none;
+  padding: 0;
+}
+
+.signin button:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 5px;
+}
+
+.signin form button:focus-visible {
+  outline-color: var(--c-paper);
+}
+
+.signin svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.signin #login {
+  isolation: isolate;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 48px var(--edge) 48px 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.signin #wall {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+}
+
+.signin #wall > * {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2;
+  display: block;
+  flex: none;
+}
+
+.signin #wall {
+  background: var(--c-paper);
+}
+
+.signin #wall video,
+.signin #wall img {
+  filter: brightness(1.45) invert(1);
+  mix-blend-mode: multiply;
+}
+
+.signin #login form {
+  position: relative;
+  width: var(--card);
+  flex: none;
+  padding: var(--pad);
+  border-radius: var(--r-24);
+  background: var(--c-a24-24-27-86);
+  color: var(--c-paper);
+  border: 1px solid var(--c-a255-255-255-08);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+  box-shadow: var(--sh-18);
+}
+
+.signin .head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-12);
+  margin-bottom: var(--head-gap);
+}
+
+.signin .mark {
+  width: 28px;
+  height: 28px;
+}
+
+.signin .mark-a {
+  fill: var(--c-paper);
+}
+
+.signin .mark-b {
+  fill: var(--c-8f84e0);
+}
+
+.signin .foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--foot-gap);
+}
+
+.signin h1 {
+  font-size: var(--h1);
+  font-weight: var(--fw-800);
+  font-stretch: var(--fx-62);
+  letter-spacing: var(--ls-mp01em);
+  margin: 0;
+  line-height: var(--lh-p9);
+}
+
+.signin .row {
+  position: relative;
+}
+
+.signin .row + .row {
+  margin-top: var(--row-gap);
+}
+
+.signin label {
+  display: block;
+  font-size: var(--fs-14);
+  line-height: var(--lh-1p25);
+  font-weight: var(--fw-500);
+  margin: 0 0 8px 1px;
+  color: var(--c-a9a7a0);
+}
+
+.signin input {
+  display: block;
+  color: var(--c-fafaf9);
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  border-radius: var(--r-12);
+  border: 1px solid var(--c-a255-255-255-14);
+  background: var(--c-a10-10-11-45);
+  font-size: var(--fs-15);
+  height: var(--field);
+  padding: 0 16px;
+  letter-spacing: var(--ls-mp015em);
+  outline: 0;
+  transition: background var(--t-200), border-color var(--t-200), box-shadow var(--t-200);
+}
+
+.signin #password {
+  padding-right: 52px;
+}
+
+.signin input[type='password'] {
+  letter-spacing: var(--ls-p14em);
+  font-family: system-ui, sans-serif;
+  font-size: var(--fs-17);
+}
+
+.signin input:hover {
+  border-color: var(--c-muted);
+}
+
+.signin input:focus {
+  background: var(--c-a10-10-11-6);
+  border-color: var(--c-8f84e0);
+  box-shadow: var(--sh-7);
+}
+
+.signin #eye {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  width: 48px;
+  height: var(--field);
+  color: var(--c-a9a7a0);
+  border-radius: var(--r-12);
+  display: grid;
+  place-items: center;
+}
+
+.signin #eye:hover {
+  color: var(--c-white);
+}
+
+.signin #eye:focus-visible {
+  outline-offset: -6px;
+}
+
+.signin #eye[aria-pressed='false'] .cross {
+  display: none;
+}
+
+.signin #submit {
+  height: 48px;
+  padding: 0 22px;
+  background: var(--c-violet);
+  color: var(--c-ffffff);
+  font-size: var(--fs-15);
+  font-weight: var(--fw-600);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-8);
+  border-radius: var(--r-12);
+  transition: background var(--t-200), transform var(--t-200);
+}
+
+.signin #submit svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2;
+  transition: transform var(--t-220);
+}
+
+.signin #submit:hover {
+  background: var(--c-5646bc);
+}
+
+.signin #submit:hover svg {
+  transform: translateX(3px);
+}
+
+.signin #submit:active {
+  transform: scale(.985);
+}
+
+.signin nav {
+  position: absolute;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: max(22px, env(safe-area-inset-left));
+  display: flex;
+  gap: var(--gap-4);
+  opacity: 0;
+  transition: opacity var(--t-350);
+}
+
+.signin nav:focus-within,
+.signin nav:hover,
+.signin.awake nav,
+.signin.stopped nav {
+  opacity: 1;
+}
+
+.signin nav button {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--r-50);
+  color: var(--c-muted);
+  background-color: var(--c-card);
+  border: 1px solid var(--c-dedcd6);
+}
+
+.signin nav button:hover {
+  color: var(--c-ink);
+  border-color: var(--c-a9a7a0);
+}
+
+.signin nav svg {
+  width: 17px;
+  height: 17px;
+}
+
+.signin #play,
+.signin.stopped #pause {
+  display: none;
+}
+
+.signin.stopped #play {
+  display: block;
+}
+
+.signin #login {
+  transition: opacity var(--t-260) ease;
+}
+
+.signin #login form {
+  transition: opacity var(--t-290) ease, transform var(--t-340) ease;
+}
+
+.signin #login form h1 {
+  margin-bottom: 0;
+}
+
+/* F1.1, G6.2: a refusal or the reason for signing out, its sentence as is and the code in small text (P7.12: to approve) */
+.signin .said {
+  margin: var(--row-gap) 0 0;
+  font-size: var(--fs-14);
+  line-height: var(--lh-1p25);
+  color: var(--c-fafaf9);
+}
+
+.signin .said small {
+  display: block;
+  margin-top: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--fs-12);
+  color: var(--c-85837d);
+}
+
+@media (max-height: 775px) and (min-width: 761px) {
+  .signin {
+    --tight-pad: clamp(19px, 3.3vh, 29px);
+  }
+
+  .signin #login {
+    padding-block: 20px;
+  }
+
+  .signin #login form {
+    padding: var(--tight-pad);
+  }
+
+  .signin #login .row + .row {
+    margin-top: 16px;
+  }
+}
+
+@media (min-width: 1700px) {
+  .signin {
+    --edge: 10vw;
+    --card: clamp(436px, 24vw, 510px);
+  }
+}
+
+@media (max-width: 1210px) and (min-width: 901px) {
+  .signin {
+    --edge: 5vw;
+    --card: clamp(306px, 31.5vw, 370px);
+    --pad: 30px;
+  }
+
+  .signin #wall > * {
+    width: 100%;
+  }
+
+  .signin #wall {
+    background: var(--c-paper);
+  }
+}
+
+@media (max-width: 900px) and (min-width: 761px) {
+  .signin {
+    --edge: 3.5vw;
+    --card: clamp(270px, 34vw, 306px);
+    --pad: 22px;
+    --field: 45px;
+  }
+
+  .signin #wall > * {
+    width: 100%;
+  }
+
+  .signin #wall {
+    overflow: hidden;
+  }
+
+  .signin h1 {
+    font-size: var(--fs-42);
+  }
+}
+
+@media (max-height: 660px) and (min-width: 761px) {
+  .signin {
+    --field: 44px;
+    --pad: 27px;
+  }
+
+  .signin #login {
+    padding-block: 24px;
+  }
+
+  .signin h1 {
+    font-size: var(--fs-40);
+    margin-bottom: 22px;
+  }
+
+  .signin .row + .row {
+    margin-top: 14px;
+  }
+
+  .signin .foot {
+    margin-top: 20px;
+  }
+}
+
+@media (max-width: 760px) {
+  .signin {
+    --pad: clamp(23px, 7vw, 34px);
+    --card: min(90vw, 400px);
+    --field: 48px;
+  }
+
+  .signin #login {
+    flex-direction: column;
+    justify-content: center;
+    padding: 20px 0 52px;
+    gap: var(--gap-6);
+  }
+
+  .signin #wall {
+    position: relative;
+    height: min(60vw, 300px);
+    width: min(100vw, 536px);
+    overflow: visible;
+  }
+
+  .signin #wall > * {
+    width: 146%;
+    position: absolute;
+    left: 0;
+  }
+
+  .signin h1 {
+    font-size: var(--fs-42);
+    margin-bottom: 22px;
+  }
+
+  .signin .row + .row {
+    margin-top: 17px;
+  }
+
+  .signin nav {
+    bottom: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .signin nav button {
+    background: var(--c-card);
+    border-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .signin * {
+    transition: none !important;
+  }
+
+  /* P9.8: the still frame, as the golden's reduced-motion rules show it (P7.10) */
+  .signin #wall canvas,
+  .signin #wall video {
+    display: none !important;
+  }
+
+  .signin #still {
+    display: block !important;
+  }
+}
