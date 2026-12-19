@@ -105,6 +105,10 @@ test('F1-8 signing in as another user in tab B → tab A shows "Signed in as som
   await home(page);
   await signInPage(b);
   await expect(b.getByRole('alert')).toHaveText('Signed in as someone else in this browser');
+  // F1.5, F1.3: a reload starts tab B in the browser's current session
+  await b.reload();
+  await home(b);
+  await expect(b.getByRole('button', { name: /^Account menu, Ilyas,/ })).toBeVisible();
 });
 
 test('F1.1 a temporary password is changed first, then the screen opens', async ({ page }) => {
