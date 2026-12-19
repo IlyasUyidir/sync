@@ -1,27 +1,25 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { NavLink } from 'react-router';
+import { NavLink, useNavigate } from 'react-router';
 import type { Session } from '../session/session';
 import { auth, firstName, initials, roleName } from '../session/session';
 import {
-  BankIcon, CloseIcon, HomeIcon, InboxIcon, InvoicesIcon, JournalIcon, Logo, ReportsIcon,
+  AuditIcon, BankIcon, CloseIcon, HomeIcon, InboxIcon, IntegrityIcon, InvoicesIcon, JournalIcon, Logo, LogsIcon,
+  ReportsIcon, SecurityIcon, TvaIcon, UsersIcon,
 } from '../icons';
+import { rail, SCREENS, SETTINGS, type Screen } from '../routes';
 import './rail.css';
 
 type Item = { to: string; label: string; icon: ReactNode };
 
-// F1.6, F1.7: the mockup's seven items for `accountant` and `finance_manager`.
-const BOOKS: Item[] = [
-  { to: '/home', label: 'Home', icon: <HomeIcon /> },
-  { to: '/inbox', label: 'Inbox', icon: <InboxIcon /> },
-  { to: '/journal', label: 'Journal', icon: <JournalIcon /> },
-  { to: '/invoices', label: 'Invoices', icon: <InvoicesIcon /> },
-  { to: '/bank', label: 'Bank', icon: <BankIcon /> },
-  { to: '/reports', label: 'Reports', icon: <ReportsIcon /> },
-  { to: '/close', label: 'Close', icon: <CloseIcon /> },
-];
+const ICONS: Partial<Record<Screen, ReactNode>> = {
+  home: <HomeIcon />, inbox: <InboxIcon />, journal: <JournalIcon />, invoices: <InvoicesIcon />, bank: <BankIcon />,
+  tva: <TvaIcon />, reports: <ReportsIcon />, close: <CloseIcon />, audit: <AuditIcon />, integrity: <IntegrityIcon />,
+  users: <UsersIcon />, security: <SecurityIcon />, logs: <LogsIcon />,
+};
 
+// F1.6 to F1.9: each role's items, in its order (the mockup's seven for `accountant` and `finance_manager`).
 export function railItems(session: Session): Item[] {
-  return session.role === 'accountant' || session.role === 'finance_manager' ? BOOKS : [];
+  return rail(session.role).map((s) => ({ to: SCREENS[s].path, label: SCREENS[s].label, icon: ICONS[s] }));
 }
 
 export function Rail({ session }: { session: Session }) {
@@ -42,6 +40,8 @@ export function Rail({ session }: { session: Session }) {
 // its look is built from the tokens (P7.12: to approve).
 function Avatar({ session, who }: { session: Session; who: string }) {
   const [open, setOpen] = useState(false);
+  const go = useNavigate();
+  const settings = SETTINGS[session.role]?.[0];
   const avatar = useRef<HTMLSpanElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -66,6 +66,11 @@ function Avatar({ session, who }: { session: Session; who: string }) {
       {open ? (
         <div ref={menu} className="account" role="menu" aria-label="Account" onKeyDown={close}>
           <p className="account-who">{`${session.fullName} · ${roleName(session.role)}`}</p>
+          {/* F1.6, F1.7: Settings from the avatar menu */}
+          {settings ? (
+            <button className="account-item" type="button" role="menuitem"
+              onClick={() => { setOpen(false); void go(`/settings/${settings}`); }}>Settings</button>
+          ) : null}
           <button className="account-out" type="button" role="menuitem" onClick={() => void auth.signOut()}>Sign out</button>
         </div>
       ) : null}

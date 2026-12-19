@@ -19,3 +19,17 @@
   max-width: 1200px;
   margin: 0 auto;
 }
+
+/* F1.13, P7.12: a refusal on a page, as the sign-in page says one (to approve) */
+.refusal {
+  margin: 28px 0 0;
+  font-size: var(--fs-15);
+  color: var(--c-ink);
+}
+
+.refusal small {
+  margin-left: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--fs-12);
+  color: var(--c-muted);
+}

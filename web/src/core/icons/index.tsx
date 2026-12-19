@@ -36,6 +36,29 @@ export const ReportsIcon = () => <Stroke size={22} stroke="1.8"><path d="M5 20V1
 export const CloseIcon = () => (
   <Stroke size={22} stroke="1.8"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" /></Stroke>
 );
+// P9.4, P7.12: new icons on the mockup's grid (24×24, stroke 1.8, round caps and joins), for the auditor and sysadmin rails.
+export const TvaIcon = () => (
+  <Stroke size={22} stroke="1.8"><path d="M19 5 5 19" /><circle cx="7.5" cy="7.5" r="2.5" /><circle cx="16.5" cy="16.5" r="2.5" /></Stroke>
+);
+export const AuditIcon = () => (
+  <Stroke size={22} stroke="1.8"><path d="M4 6h10M4 11h6M4 16h5" /><circle cx="15.5" cy="14.5" r="3.5" /><path d="m18 17 2.5 2.5" /></Stroke>
+);
+export const IntegrityIcon = () => (
+  <Stroke size={22} stroke="1.8">
+    <path d="M10 14a4 4 0 005.7 0l3-3A4 4 0 0013 5.3l-1 1" /><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1" />
+  </Stroke>
+);
+export const UsersIcon = () => (
+  <Stroke size={22} stroke="1.8">
+    <circle cx="9" cy="8" r="3.5" /><path d="M3 20a6 6 0 0112 0" /><path d="M16 4.6a3.5 3.5 0 010 6.8M18 14.4a6 6 0 013 5.6" />
+  </Stroke>
+);
+export const SecurityIcon = () => (
+  <Stroke size={22} stroke="1.8"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" /><path d="M9 12l2 2 4-4" /></Stroke>
+);
+export const LogsIcon = () => (
+  <Stroke size={22} stroke="1.8"><rect x="4" y="5" width="16" height="14" rx="2" /><path d="M8 10l2 2-2 2M12 14h4" /></Stroke>
+);
 export const CalendarIcon = () => (
   <Stroke size={16} stroke="2"><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></Stroke>
 );

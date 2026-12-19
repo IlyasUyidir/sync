@@ -439,3 +439,55 @@ a.tile:hover {
     animation: none;
   }
 }
+
+/* F9.5, F9.6: the auditor's and the sysadmin's Home, from the mockup's tile (P7.12: to approve) */
+.summary {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--gap-16);
+}
+
+.summary .tile {
+  min-height: 150px;
+}
+
+.events {
+  margin-top: 16px;
+  background: var(--c-card);
+  border-radius: var(--r-24);
+  padding: 8px 22px;
+}
+
+.events:empty {
+  display: none;
+}
+
+.event {
+  display: grid;
+  grid-template-columns: 180px 160px minmax(0, 1fr) 140px;
+  gap: var(--gap-16);
+  padding: 12px 0;
+  font-size: var(--fs-14);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.event:last-child {
+  border-bottom: 0;
+}
+
+.event-kind {
+  font-weight: var(--fw-600);
+}
+
+.event-object {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--c-muted);
+}
+
+.event-when {
+  color: var(--c-muted);
+  text-align: right;
+}

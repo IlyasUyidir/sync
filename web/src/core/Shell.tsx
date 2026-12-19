@@ -1,19 +1,25 @@
 import { Navigate, Outlet, useLocation, useOutletContext } from 'react-router';
+import { NotAllowed } from './Pages';
 import { Rail } from './rail/Rail';
+import { allowed, screenOf } from './routes';
 import { useAuth, type Session } from './session/session';
 import './shell.css';
 
-/** P8.6, F1.1: a signed-in page; signed out, the sign-in page with the reason, and back here after. */
+/** P8.6, F1.1: a signed-in page; signed out, the sign-in page with the reason, and back here after. F1.10: another role's
+ * page shows "not allowed" and calls nothing (F1.23). */
 export function Shell() {
   const state = useAuth();
   const { pathname } = useLocation();
   if (state.kind === 'loading') return null;
   if (state.kind !== 'in') return <Navigate to="/" replace state={{ from: pathname }} />;
   const session = state.session;
+  const screen = screenOf(pathname);
   return (
     <div className="shell">
       <Rail session={session} />
-      <main className="shell-main"><div className="shell-page"><Outlet context={session} /></div></main>
+      <main className="shell-main"><div className="shell-page">
+        {screen && !allowed(session.role, pathname) ? <NotAllowed session={session} screen={screen} /> : <Outlet context={session} />}
+      </div></main>
     </div>
   );
 }

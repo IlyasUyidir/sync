@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { ApiError } from '../api/client';
+import { allowed } from '../routes';
 import { auth, useAuth, type Reason } from '../session/session';
 import { startInk } from './drawing';
 import './signin.css';
@@ -138,11 +139,11 @@ function Page({ children }: { children: ReactNode }) {
   );
 }
 
-/** P8.6: `/`. Signed in, it goes on to the page the user came for. */
+/** P8.6: `/`. Signed in, it goes on to the page the user came for, when the role may open it (F1.10); else Home. */
 export function SignIn() {
   const state = useAuth();
   const from = (useLocation().state as { from?: string } | null)?.from;
   if (state.kind === 'loading') return null;
-  if (state.kind === 'in') return <Navigate to={from && from !== '/' ? from : '/home'} replace />;
+  if (state.kind === 'in') return <Navigate to={from && allowed(state.session.role, from) ? from : '/home'} replace />;
   return <Page>{state.kind === 'change' ? <ChangeForm reason={state.reason} /> : <SignInForm reason={state.reason} />}</Page>;
 }
