@@ -620,6 +620,7 @@ DECLARE
   d2 uuid := t.draft('2025-06-12', 'youssef', 250);
   d3 uuid;
   d4 uuid;
+  d5 uuid;
   b jsonb;
 BEGIN
   PERFORM t.must('youssef', format('UPDATE core.draft_entry SET document_id = %L WHERE id = %L', t.doc('d2'), d2));
@@ -630,11 +631,14 @@ BEGIN
   PERFORM t.must('ilyas', format('SELECT core.draft_reject(%L, %s, %L)', d4, (SELECT version FROM core.draft_entry WHERE id = d4), 'No receipt'));
   PERFORM t.today('2025-06-20');
   b := t.board('ilyas') -> 'drafts';
-  RETURN NEXT is((SELECT jsonb_agg(jsonb_build_array(r -> 'draft_id', (r ->> 'amount')::numeric, r -> 'document', r -> 'maker_name'))
+  RETURN NEXT is((SELECT jsonb_agg(jsonb_build_array(r -> 'draft_id', r -> 'status', r ->> 'amount', r -> 'document', r -> 'maker_name',
+                                                    r ? 'invoice_id'))
                     FROM jsonb_array_elements(b -> 'rows') r),
-                 jsonb_build_array(jsonb_build_array(d1, 100, false, 'Aya'), jsonb_build_array(d2, 250, true, 'Youssef'),
-                                   jsonb_build_array((SELECT id FROM core.draft_entry WHERE entry_date = '2025-05-20'), 40, false, 'Aya')),
-                 'others'' submitted drafts, oldest first, with their debit total and document');
+                 jsonb_build_array(jsonb_build_array(d1, 'to_validate', '100.00', false, 'Aya', true),
+                                   jsonb_build_array(d2, 'to_validate', '250.00', true, 'Youssef', true),
+                                   jsonb_build_array((SELECT id FROM core.draft_entry WHERE entry_date = '2025-05-20'), 'to_validate',
+                                                     '40.00', false, 'Aya', true)),
+                 'others'' submitted drafts, oldest first, to validate, with their debit total, document and invoice key');
   RETURN NEXT is(((b ->> 'count')::int, (b ->> 'total')::numeric, b -> 'makers'), (3, 390::numeric, '["Aya", "Youssef"]'::jsonb),
                  'count, total, each maker once');
   RETURN NEXT is((b ->> 'in_period')::int, 4, 'live drafts of anyone dated in today''s period, rejected included; not May''s');
@@ -648,6 +652,15 @@ BEGIN
   RETURN NEXT is((b ->> 'total')::numeric, 150::numeric, 'their total');
   PERFORM t.today('2026-03-01');
   RETURN NEXT is(t.board('ilyas') #>> '{drafts,in_period}', '0', 'no period holds today: none');
+  PERFORM t.today('2025-06-20');
+  d5 := t.draft('2025-06-16', 'aya', 600000000000);
+  PERFORM t.must('aya', format('INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit) VALUES '
+                               '(%1$L, 3, ''6131'', 600000000000, 0), (%1$L, 4, ''5141'', 0, 600000000000)', d5));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d5));
+  PERFORM t.submitted('2025-06-17', 'aya', 600000000000);
+  b := t.board('ilyas') -> 'drafts';
+  RETURN NEXT is((b ->> 'total', (SELECT r ->> 'amount' FROM jsonb_array_elements(b -> 'rows') r WHERE r ->> 'draft_id' = d5::text)),
+                 ('1800000000390.00'::text, '1200000000000.00'::text), 'a draft or a total past 12 digits, with its two decimals');
 END $$;
 
 CREATE FUNCTION test."F9-17 the board's bank is the reconciliation of each active account"() RETURNS SETOF text
@@ -670,10 +683,10 @@ BEGIN
     (SELECT id FROM bank.statement_line WHERE statement_id = s AND line_no = 1),
     (SELECT id FROM core.entry_line WHERE entry_id = e1 AND account_no = '5141')));
   b := t.board() -> 'bank';
-  RETURN NEXT is(((b ->> 'statement')::numeric, (b ->> 'ledger')::numeric, (b ->> 'gap')::numeric, (b ->> 'open')::int),
-                 (130::numeric, 70::numeric, 60::numeric, 3), 'gap = statement − ledger; 2 statement lines and 1 entry open');
-  RETURN NEXT is((SELECT jsonb_agg(jsonb_build_array(r -> 'side', r -> 'date', (r ->> 'amount')::numeric)) FROM jsonb_array_elements(b -> 'rows') r),
-                 '[["statement", "2025-06-10", 50], ["statement", "2025-06-12", -20], ["ledger", "2025-06-20", -30]]'::jsonb,
+  RETURN NEXT is((b ->> 'statement', b ->> 'ledger', b ->> 'gap', (b ->> 'open')::int),
+                 ('130.00'::text, '70.00'::text, '60.00'::text, 3), 'gap = statement − ledger; 2 statement lines and 1 entry open');
+  RETURN NEXT is((SELECT jsonb_agg(jsonb_build_array(r -> 'side', r -> 'date', r ->> 'amount')) FROM jsonb_array_elements(b -> 'rows') r),
+                 '[["statement", "2025-06-10", "50.00"], ["statement", "2025-06-12", "-20.00"], ["ledger", "2025-06-20", "-30.00"]]'::jsonb,
                  'statement lines, then ledger lines, oldest first');
   PERFORM t.times('UPDATE bank.account SET active = false');  -- as if its lines were matched first (F5)
   RETURN NEXT is(t.board() #>> '{bank,open}', '0', 'an inactive account adds nothing');
@@ -707,14 +720,16 @@ BEGIN
                                                   'account_no', '7111')))))::uuid;
   PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', (SELECT draft_id FROM inv.invoice WHERE id = i)));
   PERFORM t.submitted('2025-06-21');
-  RETURN NEXT is((SELECT jsonb_agg(r -> 'invoice_id' ORDER BY (r ->> 'amount')::numeric) FROM jsonb_array_elements(t.board() #> '{drafts,rows}') r),
-                 jsonb_build_array(to_jsonb(i), 'null'::jsonb), 'a draft names its invoice; a hand draft none');
+  RETURN NEXT is((SELECT jsonb_agg(jsonb_build_array(r ? 'invoice_id', r -> 'invoice_id') ORDER BY (r ->> 'amount')::numeric)
+                    FROM jsonb_array_elements(t.board() #> '{drafts,rows}') r),
+                 jsonb_build_array(jsonb_build_array(true, to_jsonb(i)), jsonb_build_array(true, 'null'::jsonb)),
+                 'a draft names its invoice; a hand draft none, with the key present');
   PERFORM t.today('2025-06-24');
   b := t.board() -> 'late';
-  RETURN NEXT is(((b ->> 'count')::int, (b ->> 'customers')::int, (b ->> 'max_days')::int, (b ->> 'total')::numeric),
-                 (3, 2, 4, 420::numeric), 'three sales, two customers, 4 days at most, their open amounts');
-  RETURN NEXT is((SELECT jsonb_agg(jsonb_build_array(r -> 'party_name', r -> 'days_late')) FROM jsonb_array_elements(b -> 'rows') r),
-                 '[["Souk", 4], ["Souk", 2], ["Medina", 1]]'::jsonb, 'most days late first; no purchase');
+  RETURN NEXT is(((b ->> 'count')::int, (b ->> 'customers')::int, (b ->> 'max_days')::int, b ->> 'total'),
+                 (3, 2, 4, '420.00'::text), 'three sales, two customers, 4 days at most, their open amounts');
+  RETURN NEXT is((SELECT jsonb_agg(jsonb_build_array(r -> 'party_name', r -> 'days_late', r ->> 'amount')) FROM jsonb_array_elements(b -> 'rows') r),
+                 '[["Souk", 4, "120.00"], ["Souk", 2, "60.00"], ["Medina", 1, "240.00"]]'::jsonb, 'most days late first; no purchase');
 END $$;
 
 CREATE FUNCTION test."F9-19 the board's close steps and TVA return"() RETURNS SETOF text

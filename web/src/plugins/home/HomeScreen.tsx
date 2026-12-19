@@ -5,7 +5,7 @@ import { SyncMark } from '../../core/components/SyncMark';
 import { BankStroke, ClockIcon, DraftsStroke, InboxStroke, LateStroke, LockSmall } from '../../core/icons';
 import { Header } from '../../core/header/Header';
 import {
-  forDrawing, formatAmount, formatDate, formatStamp, isZero, monthName, monthYear, plural, type Amount, type IsoDate,
+  centsForDrawing, formatAmount, formatDate, formatStamp, isZero, monthName, monthYear, plural, type Amount, type IsoDate,
 } from '../../core/format';
 import { firstName, initials, type Session } from '../../core/session/session';
 import './home.css';
@@ -35,15 +35,17 @@ export type Board = {
   } | null;
   latest: Activity[];
 };
-type Kpis = { cash: Amount };
-type Week = { last_day: IsoDate; ending_cash: Amount };
+// F9.11: no cash before the first fiscal year, so no projection either.
+type Kpis = { cash: Amount | null };
+type Week = { last_day: IsoDate; ending_cash: Amount | null };
 
 type Kind = 'drafts' | 'bank' | 'inbox' | 'late';
 type Tone = 'orange' | 'violet' | 'muted';
 type Row = { key: string; a: string; b: string; note: string; tone: Tone; amount: string };
 type Task = {
   kind: Kind; title: string; metric: string; sub: string; open: boolean; status: string; tone: Tone; from: string;
-  to: string; left: string; right: string; unit: string; act: string; href: string; go: string; rows: Row[];
+  to: string; left: string; right: string; same: boolean; unit: string; act: string | null; href: string; go: string;
+  rows: Row[];
 };
 
 const ICONS: Record<Kind, (p: { size: number; hidden?: boolean }) => ReactNode> = {
@@ -51,16 +53,16 @@ const ICONS: Record<Kind, (p: { size: number; hidden?: boolean }) => ReactNode> 
 };
 const ZERO = '0,00';
 
-
-
-function tasks(b: Board, session: Session): Task[] {
+export function tasks(b: Board, session: Session): Task[] {
   const month = monthName(session.today);
   const d = b.drafts;
   const drafts: Task = {
     kind: 'drafts', title: 'Drafts', metric: String(d.count), sub: `${formatAmount(d.total)} to stamp`, open: d.count > 0,
     status: d.in_period > 0 ? `Blocks ${month}` : 'Ready', tone: d.in_period > 0 ? 'orange' : 'violet',
     from: d.makers.map(firstName).join(', '), to: firstName(session.fullName), left: formatAmount(d.total), right: ZERO,
-    unit: plural(d.count, 'draft', 'drafts'), act: `Validate ${d.count}`, href: '/journal', go: 'Open in Journal',
+    same: false, unit: plural(d.count, 'draft', 'drafts'),
+    // R.6, P8.4: only a finance manager validates, and never their own drafts, which their list does not hold
+    act: session.role === 'finance_manager' ? `Validate ${d.count}` : null, href: '/journal', go: 'Open in Journal',
     rows: d.rows.map((r) => {
       const receipt = r.document || r.invoice_id !== null;
       return {
@@ -70,11 +72,14 @@ function tasks(b: Board, session: Session): Task[] {
     }),
   };
   const k = b.bank;
+  // F5.27, F9.19: the close's bank step decides what blocks (an uncashed cheque does not)
+  const bankBlocks = b.close !== null && !b.close.bank;
   const bank: Task = {
     kind: 'bank', title: 'Bank', metric: formatAmount(k.gap), sub: plural(k.open, 'line open', 'lines open'),
     open: k.open > 0 || !isZero(k.gap),
-    status: `Blocks ${month}`, tone: 'orange', from: 'statement', to: 'books', left: formatAmount(k.statement),
-    right: formatAmount(k.ledger), unit: plural(k.open, 'line', 'lines'), act: 'Reconcile', href: '/bank', go: 'Open Bank',
+    status: bankBlocks ? `Blocks ${month}` : 'Ready', tone: bankBlocks ? 'orange' : 'violet', from: 'statement',
+    to: 'books', left: formatAmount(k.statement), right: formatAmount(k.ledger), same: isZero(k.gap),
+    unit: plural(k.open, 'line', 'lines'), act: 'Reconcile', href: '/bank', go: 'Open Bank',
     rows: k.rows.map((r, i) => ({
       key: `${r.side}${i}`, a: r.label, b: formatDate(r.date), note: r.side === 'statement' ? 'not booked' : 'on its way',
       tone: r.side === 'statement' ? 'orange' : 'muted', amount: formatAmount(r.amount, true),
@@ -83,7 +88,8 @@ function tasks(b: Board, session: Session): Task[] {
   const n = b.inbox;
   const inbox: Task = {
     kind: 'inbox', title: 'Inbox', metric: String(n.count), sub: `${n.count} new`, open: n.count > 0, status: 'Ready',
-    tone: 'violet', from: 'paper', to: 'drafts', left: String(n.count), right: '0', unit: plural(n.count, 'document', 'documents'),
+    tone: 'violet', from: 'paper', to: 'drafts', left: String(n.count), right: '0', same: false,
+    unit: plural(n.count, 'document', 'documents'),
     act: 'Open Inbox', href: '/inbox', go: 'Open Inbox',
     rows: n.rows.map((r) => ({
       key: r.document_id, a: r.filename, b: firstName(r.received_by_name), note: '', tone: 'muted', amount: '',
@@ -93,7 +99,7 @@ function tasks(b: Board, session: Session): Task[] {
   const late: Task = {
     kind: 'late', title: 'Late customers', metric: formatAmount(l.total),
     sub: `${plural(l.customers, 'customer', 'customers')}, ${l.max_days ?? 0}d max`, open: l.count > 0, status: 'Late',
-    tone: 'orange', from: 'owed', to: 'collected', left: formatAmount(l.total), right: ZERO,
+    tone: 'orange', from: 'owed', to: 'collected', left: formatAmount(l.total), right: ZERO, same: false,
     unit: plural(l.customers, 'customer', 'customers'), act: `Remind ${l.customers}`, href: '/invoices', go: 'Open Invoices',
     rows: l.rows.map((r) => ({
       key: r.invoice_id, a: r.party_name, b: r.number, note: plural(r.days_late, 'day', 'days'), tone: 'orange',
@@ -103,22 +109,23 @@ function tasks(b: Board, session: Session): Task[] {
   return [drafts, bank, inbox, late];
 }
 
-function headline(open: Task[], b: Board, month: string): string {
+/** C10.2 GUARD: the month holding today has not ended, so the headline never says it can close. */
+export function headline(open: Task[]): string {
   if (open.length === 0) return 'Everything is in sync';
-  const canClose = b.drafts.count === 0 && !open.some((t) => t.kind === 'bank');
-  return `${plural(open.length, 'thing', 'things')} out of sync${canClose ? `, ${month} can close` : ''}`;
+  return `${plural(open.length, 'thing', 'things')} out of sync`;
 }
 
-/** The cash line: today's cash, then each week's ending cash, as steps across the tile (scaled for drawing only). */
+/** The cash line: today's cash, then each week's ending cash, as steps across the tile (scaled for drawing only). G1.2:
+ * scaled in whole cents, rounded half up, never through floating point. */
 export function cashPath(today: Amount, weeks: Amount[]): { d: string; end: [number, number]; start: [number, number] } {
-  const values = [today, ...weeks].map(forDrawing);
-  const lo = Math.min(...values);
-  const hi = Math.max(...values);
-  const y = (v: number) => (hi === lo ? 27 : Math.round(42 - (30 * (v - lo)) / (hi - lo)));
+  const values = [today, ...weeks].map(centsForDrawing);
+  const lo = values.reduce((a, v) => (v < a ? v : a));
+  const hi = values.reduce((a, v) => (v > a ? v : a));
+  const y = (v: bigint) => (hi === lo ? 27 : Number((2n * (42n * (hi - lo) - 30n * (v - lo)) + (hi - lo)) / (2n * (hi - lo))));
   const x = (i: number) => 2 + (216 * i) / (values.length - 1);
-  let d = `M2 ${y(values[0] ?? 0)}`;
+  let d = `M2 ${y(values[0] ?? lo)}`;
   values.slice(1).forEach((v, i) => { d += ` H${x(i + 1)} V${y(v)}`; });
-  return { d, start: [2, y(values[0] ?? 0)], end: [218, y(values.at(-1) ?? 0)] };
+  return { d, start: [2, y(values[0] ?? lo)], end: [218, y(values.at(-1) ?? lo)] };
 }
 
 function TaskCard({ t, selected, onPick }: { t: Task; selected: boolean; onPick: () => void }) {
@@ -149,7 +156,9 @@ function TaskPanel({ t }: { t: Task }) {
           <h2>{t.title}</h2>
         </div>
         <div className="task-sum mono">
-          <span>{`${t.from} → ${t.to}`}</span><span>{`${t.left} `}<b>≠</b>{` ${t.right}`}</span><span>{t.unit}</span>
+          <span>{`${t.from} → ${t.to}`}</span>
+          <span>{`${t.left} `}<b className={t.same ? 'same' : undefined}>{t.same ? '=' : '≠'}</b>{` ${t.right}`}</span>
+          <span>{t.unit}</span>
         </div>
         <span className={`task-status tone-${t.tone}`}>{t.status}</span>
       </div>
@@ -164,7 +173,7 @@ function TaskPanel({ t }: { t: Task }) {
       </div>
       <div className="task-actions">
         <Link className="out" to={t.href}>{t.go}</Link>
-        <button type="button" className="act">{t.act}</button>
+        {t.act === null ? null : <button type="button" className="act">{t.act}</button>}
       </div>
     </section>
   );
@@ -173,19 +182,22 @@ function TaskPanel({ t }: { t: Task }) {
 const STEPS = [['drafts', 'Drafts', 'blocks'], ['bank', 'Bank', 'blocks'], ['tva', 'TVA', 'waits'],
   ['checklist', 'Checklist', 'waits']] as const;
 
-function SoFar({ b, session, cash, weeks }: { b: Board; session: Session; cash: Amount; weeks: Week[] }) {
+export function SoFar({ b, session, cash, weeks }: { b: Board; session: Session; cash: Amount | null; weeks: Week[] }) {
   const month = monthName(session.today);
   const close = b.close;
   const tva = b.tva;
   const last = weeks.at(-1);
-  const chart = cashPath(cash, weeks.map((w) => w.ending_cash));
+  const ends = weeks.flatMap((w) => (w.ending_cash === null ? [] : [w.ending_cash]));
+  const chart = cash === null || ends.length !== weeks.length ? null : cashPath(cash, ends);
   return (
     <section aria-label={`${month} so far`} className="sofar">
       <Link to="/close" className="tile">
-        <div className="tile-head"><span>{`Closing ${month}`}</span><span>{`${close?.done ?? 0}/4`}</span></div>
+        {/* F9.19: no period holds today → no close to count, and nothing blocks */}
+        <div className="tile-head"><span>{`Closing ${month}`}</span><span>{close ? `${close.done}/4` : '—'}</span></div>
         <div className="track">
-          {STEPS.map(([key, name, tone]) => {
+          {STEPS.map(([key, name, blocks]) => {
             const ok = close?.[key] ?? false;
+            const tone = close ? blocks : 'waits';
             return (
               <span key={key} className="step">
                 <span className={`step-node ${ok ? 'done' : tone}`} role="img" aria-label={`${name} ${ok ? 'in sync' : 'not done'}`}>
@@ -208,15 +220,21 @@ function SoFar({ b, session, cash, weeks }: { b: Board; session: Session; cash: 
       </div>
       <div className="tile">
         <div className="tile-head"><span>Cash</span><span>{`next ${plural(weeks.length, 'week', 'weeks')}`}</span></div>
-        <div className="tile-chart">
-          <svg viewBox="0 0 220 54" width="100%" height="54" role="img"
-            aria-label={`Cash goes from ${formatAmount(cash)} today to ${last ? formatAmount(last.ending_cash) : ''} by ${last ? formatDate(last.last_day) : ''}`}>
-            <path d={chart.d} strokeWidth="2.5" strokeLinejoin="round"></path>
-            <circle cx={chart.start[0]} cy={chart.start[1]} r="4"></circle>
-            <circle cx={chart.end[0]} cy={chart.end[1]} r="4"></circle>
-          </svg>
-        </div>
-        <div className="tile-foot mono"><span>{formatAmount(cash)}</span><span>{`→ ${last ? formatAmount(last.ending_cash) : ''}`}</span></div>
+        {chart === null || cash === null || !last?.ending_cash ? (
+          <div className="tile-figure">—</div>
+        ) : (
+          <>
+            <div className="tile-chart">
+              <svg viewBox="0 0 220 54" width="100%" height="54" role="img"
+                aria-label={`Cash goes from ${formatAmount(cash)} today to ${formatAmount(last.ending_cash)} by ${formatDate(last.last_day)}`}>
+                <path d={chart.d} strokeWidth="2.5" strokeLinejoin="round"></path>
+                <circle cx={chart.start[0]} cy={chart.start[1]} r="4"></circle>
+                <circle cx={chart.end[0]} cy={chart.end[1]} r="4"></circle>
+              </svg>
+            </div>
+            <div className="tile-foot mono"><span>{formatAmount(cash)}</span><span>{`→ ${formatAmount(last.ending_cash)}`}</span></div>
+          </>
+        )}
       </div>
     </section>
   );
@@ -251,7 +269,7 @@ export function HomeScreen({ session }: { session: Session }) {
   const selected = open.find((t) => t.kind === picked) ?? open[0];
   return (
     <>
-      <Header title={month} headline={headline(open, board, month)} period={monthYear(session.today)} />
+      <Header title={month} headline={headline(open)} period={monthYear(session.today)} />
       <div role="tablist" aria-label="What is out of sync" className="tasks">
         {all.map((t) => (
           <TaskCard key={t.kind} t={t} selected={t === selected} onPick={() => setPicked(t.kind)} />

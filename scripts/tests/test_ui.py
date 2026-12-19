@@ -15,11 +15,12 @@ FILES = {
                 '<p style="color:#18181B">June</p><span title="Ilyas, Finance manager">IB</span>'
                 '<span title="Ilyas, Finance manager">IB</span><svg><rect fill="#18181B"></rect></svg>'
                 '<svg role="img" viewBox="0 0 220 54"><path d="M2 40 H62 V20" stroke="#4535A6"></path>'
-                '<circle cx="2" cy="40" r="4"></circle></svg>'
-                '<template id="tpl-home"><b style="color:{{k.fg}}">{{k.t}}</b></template>'
-                '<script>const T = { metric: \'3\', msub: \'8,494.20\' };\n'
-                'SCREENS["home"] = class { v() { const O = 1; return { fg: s ? \'ink\' : \'paper\', t: \'Jun\', '
-                'rows: [row(\'A\', \'\', \'1,00\'), row(\'B\', O, \'2,00\')] }; } }</script>',
+                '<circle cx="2" cy="40" r="4"></circle></svg><p>next 4 weeks</p>'
+                '<template id="tpl-home"><b style="color:{{k.fg}}">{{k.t}}</b><a href="{{c.href}}">{{c.go}}</a>'
+                '<i style="color:#55534E">{{a.when}}</i><i style="color:#55534E">{{a.cash}}</i></template>'
+                '<script>const T = { metric: \'3\', msub: \'8,494.20\', href: \'Journal.dc.html\', go: \'Open\' };\n'
+                'SCREENS["home"] = class { v() { const O = 1; setTimeout(add, 520); return { fg: s ? \'ink\' : \'paper\', '
+                't: \'Jun\', status: M[t.k][0], rows: [row(\'A\', \'\', \'1,00\'), row(\'B\', O, \'2,00\')] }; } }</script>',
     "login.html": "<p>Sign in</p>",
 }
 RULES = {"G0.3", "P7.6", "P7.9", "P7.10", "G3.6", "F1.6"}
@@ -45,59 +46,103 @@ class Golden(unittest.TestCase):
                     ui.build_golden()
 
     def test_P7_2(self):
-        """a patch with markup or a `style` attribute, not one of P7.5 → refused; a patch whose `old` occurs twice or
-        not at all → refused; a patch with no rule → refused."""
-        refused = {
-            "markup": patch(old="June", new="<b>June</b>"),
-            "style attribute": patch(old="IB", new='IB" style="x', **{"in": "Finance manager\">IB"}),
-            "CSS property": patch(old="color", new="border", **{"in": "<p style=\"color"}),
-            "colour": patch(old="June", new="#4535A6"),
-            "twice": patch(old="IB", new="KB"),
-            "not at all": patch(old="Juni", new="July"),
-            "in twice": patch(old="IB", new="KB", **{"in": "manager\">IB"}),
-            "old not in its in": patch(old="KB", new="SA", **{"in": "<script>"}),
-            "no rule": patch(rule=None),
-            "unknown rule": patch(rule="P7.99"),
-            "markup addition without its rule": patch(old="<p style", new="<p data-mask style", add="mask", rule="P7.6"),
-            "mask that adds more": patch(old="<p style", new="<p data-mask hidden style", add="mask", rule="P7.9"),
-            "a colour inside an attribute": patch(old="18181B", new="FFFFFF", **{"in": "fill=\"#18181B\""}),
-            "a literal bound into a style": patch(old="ink", new="red", **{"in": "s ? 'ink'"}),
-            "a style rule's text": patch(old=".a{", new=".b{"),
-            "a reduced-motion fix outside its rule": patch(old="color:#18181B}@", new="color:#FFFFFF}@", add="reduced-motion",
-                                                           rule="P7.10"),
-            "a badge before its look is approved": patch(old="</rect></svg>", new="</rect></svg><i>29/06</i>", add="demo-badge",
-                                                         rule="G3.6"),
-            "a TVA link that replaces markup": patch(old="<p style", new="<a style", add="tva-link", rule="F1.6"),
-            "a list row of a new shape": patch(old="[row('A', '', '1,00'), row('B', O, '2,00')]",
-                                               new="[row('A', 'red', '1,00')]", list=True),
-            "a list row with new code": patch(old="[row('A', '', '1,00'), row('B', O, '2,00')]",
-                                              new="[row('A', '', '1,00'), go()]", list=True),
-            "an empty list": patch(old="[row('A', '', '1,00'), row('B', O, '2,00')]", new="[]", list=True),
-            "a chart's colour": patch(old='stroke="#4535A6"', new='stroke="#B33A0B"', add="chart", rule="P7.6"),
-            "a chart's curve": patch(old="M2 40 H62 V20", new="M2 40 C9 9 9 9 62 20", add="chart", rule="P7.6"),
-            "a chart outside an svg of role img": patch(old='<rect fill="#18181B">', new='<rect fill="#18181B" d="M1 1">',
-                                                        add="chart", rule="P7.6"),
+        """a patch with markup or a `style` attribute, not one of P7.5 → refused; a patch that changes a colour inside an
+        attribute without its `#`, a literal bound into a style, or a CSS rule → refused; a patch whose `old` occurs twice
+        or not at all, or whose `in` occurs twice or does not hold `old` → refused; a patch with no rule → refused; a badge
+        with no `design/additions/demo-badge.html`, or other markup than it → refused; a reduced-motion fix outside its
+        rule → refused; a list row of a shape the list does not have, or an empty list → refused, rows of its shapes in
+        any number → accepted; a chart patch that changes a colour, draws a curve or leaves an `svg` of `role="img"` →
+        refused."""
+        rows = "[row('A', '', '1,00'), row('B', O, '2,00')]"
+        code = "changes markup, an attribute other than content, CSS or the script's code"
+        chart = "changes only the numbers of d, cx, cy and points"
+        refused = {  # why → the reason the refusal must give
+            "markup": (patch(old="June", new="<b>June</b>"), "holds markup"),
+            "style attribute": (patch(old="IB", new='IB" style="x', **{"in": "manager\">IB</span><svg>"}),
+                                "holds a style attribute"),
+            "CSS property": (patch(old="color", new="border", **{"in": "<p style=\"color"}), code),
+            "colour": (patch(old="June", new="#4535A6"), "holds a colour"),
+            "named colour": (patch(old="4 weeks", new="red"), "holds a colour"),
+            "CSS keyword": (patch(old="4 weeks", new="inherit"), "holds a colour"),
+            "CSS length": (patch(old="4 weeks", new="1cm"), "holds a colour or a CSS length"),
+            "twice": (patch(old="IB", new="KB"), "old occurs 2 times"),
+            "not at all": (patch(old="Juni", new="July"), "old occurs 0 times"),
+            "in twice": (patch(old="IB", new="KB", **{"in": "manager\">IB"}), "in occurs 2 times"),
+            "old not in its in": (patch(old="KB", new="SA", **{"in": "<script>"}), "old does not occur in its in"),
+            "no rule": (patch(rule=None), "needs rule"),
+            "unknown rule": (patch(rule="P7.99"), "names no rule"),
+            "markup addition without its rule": (patch(old="<p style", new="<p data-mask style", add="mask", rule="P7.6"),
+                                                 "addition mask needs rule P7.9"),
+            "mask that adds more": (patch(old="<i style=\"color:#55534E\">{{a.when", add="mask", rule="P7.9",
+                                          new="<i data-mask hidden style=\"color:#55534E\">{{a.when"),
+                                    "a mask adds only data-mask"),
+            "mask on a book figure": (patch(old="<i style=\"color:#55534E\">{{a.cash", add="mask", rule="P7.9",
+                                            new="<i data-mask style=\"color:#55534E\">{{a.cash"),
+                                      "a mask wraps one real-clock value alone"),
+            "mask on text": (patch(old="<p style", new="<p data-mask style", add="mask", rule="P7.9"),
+                             "a mask wraps one real-clock value alone"),
+            "a colour inside an attribute": (patch(old="18181B", new="FFFFFF", **{"in": "fill=\"#18181B\""}), code),
+            "a literal bound into a style": (patch(old="ink", new="sand", **{"in": "s ? 'ink'"}), code),
+            "a link's target": (patch(old="Journal.dc", new="Bank.dc"), code),
+            "a number of the script's code": (patch(old="520", new="1"), code),
+            "a style rule's text": (patch(old=".a{", new=".b{", **{"in": "<style>.a{"}), code),
+            "a reduced-motion fix outside its rule": (patch(old="color:#18181B}@", new="color:#FFFFFF}@",
+                                                            add="reduced-motion", rule="P7.10"),
+                                                      "changes only prefers-reduced-motion rules"),
+            "a reduced-motion fix that changes text": (patch(old="next 4 weeks", new="next 3 weeks", add="reduced-motion",
+                                                             rule="P7.10"), "changes only prefers-reduced-motion rules"),
+            "a badge before its look is approved": (patch(old="</rect></svg>", new="</rect></svg><i>29/06</i>",
+                                                          add="demo-badge", rule="G3.6"), "does not exist yet"),
+            "a list row of a new shape": (patch(old=rows, new="[row('A', 'red', '1,00')]", list=True),
+                                          "has the shape of none"),
+            "a list row with new code": (patch(old=rows, new="[row('A', '', '1,00'), go()]", list=True),
+                                         "has the shape of none"),
+            "a list row with a CSS keyword": (patch(old=rows, new="[row('A', 'inherit', '1,00')]", list=True),
+                                              "has the shape of none"),
+            "an empty list": (patch(old=rows, new="[]", list=True), "keeps at least one row"),
+            "a list with a hole": (patch(old=rows, new="[row('A', '', '1,00'),, row('B', O, '2,00')]", list=True),
+                                   "has a hole"),
+            "a list whose comment eats its bracket": (patch(old=rows, new="[row('A', '', '1,00') // ]", list=True),
+                                                      "no comment"),
+            "a property access as a list": (patch(old="[0]", new="[1, 2]", list=True), "not a property access"),
+            "a chart's colour": (patch(old='stroke="#4535A6"', new='stroke="#B33A0B"', add="chart", rule="P7.6"), chart),
+            "a chart's curve": (patch(old="M2 40 H62 V20", new="M2 40 C9 9 9 9 62 20", add="chart", rule="P7.6"), chart),
+            "a chart with no line": (patch(old="M2 40 H62 V20", new="", add="chart", rule="P7.6"), chart),
+            "a chart outside an svg of role img": (patch(old='<rect fill="#18181B">', new='<rect fill="#18181B" d="M1 1">',
+                                                         add="chart", rule="P7.6"), "stays inside one svg"),
+            "a chart patch that runs past its svg": (patch(old='r="4"></circle></svg><p>next 4', add="chart", rule="P7.6",
+                                                           new='r="4"></circle></svg><p>next 3'), "stays inside one svg"),
         }
-        for why, p in refused.items():
-            with self.subTest(why), self.assertRaises(ui.UIError):
+        for why, (p, reason) in refused.items():
+            with self.subTest(why), self.assertRaisesRegex(ui.UIError, reason.replace("(", r"\(")):
                 ui.apply_patches(FILES, [p], RULES)
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tva-link.html").write_text('<a class="tva">TVA</a>\n')
+            with mock.patch.object(ui, "ADDITIONS_DIR", Path(d)), self.assertRaisesRegex(  # a TVA link that replaces markup
+                    ui.UIError, "tva-link inserts exactly design/additions/tva-link.html"):
+                ui.apply_patches(FILES, [patch(old="<p style", new='<a class="tva">TVA</a><a style', add="tva-link",
+                                               rule="F1.6")], RULES)
         ok = ui.apply_patches(FILES, [
             patch(),
             patch(old="IB", new="KB", **{"in": "<span title=\"Ilyas, Finance manager\">IB</span><svg>"}),
             patch(old="'3'", new="'2'", **{"in": "metric: '3'"}),
             patch(old="Jun", new="Jul", **{"in": "t: 'Jun'"}),
+            patch(old="next 4 weeks", new="Orange Maroc"),
             patch(old="Ilyas", new="Aya", **{"in": "<span title=\"Ilyas, Finance manager\">KB"}),
-            patch(old="<p style", new="<p data-mask style", add="mask", rule="P7.9"),
+            patch(old="<i style=\"color:#55534E\">{{a.when", new="<i data-mask style=\"color:#55534E\">{{a.when",
+                  add="mask", rule="P7.9"),
             patch(old="animation:none", new="animation:none;transition:none", add="reduced-motion", rule="P7.10"),
-            patch(old="[row('A', '', '1,00'), row('B', O, '2,00')]",
-                  new="[row('C', O, '3,00'), row('D', O, '4,00'), row('E', '', '5,00')]", list=True),
+            patch(old=rows, new="[row('C', O, '3,00'), row('D', O, '4,00'), row('E', '', '5,00'), row('1]2', '', '6,00')]",
+                  list=True),
             patch(old='d="M2 40 H62 V20" stroke="#4535A6"></path><circle cx="2" cy="40"',
                   new='d="M2 42 H56 V19 H110 V24" stroke="#4535A6"></path><circle cx="2" cy="42"',
                   add="chart", rule="P7.6"),
         ], RULES)
-        self.assertIn("rows: [row('C', O, '3,00'), row('D', O, '4,00'), row('E', '', '5,00')]", ok["app.html"])
+        self.assertIn("rows: [row('C', O, '3,00'), row('D', O, '4,00'), row('E', '', '5,00'), row('1]2', '', '6,00')]",
+                      ok["app.html"])
         self.assertIn('d="M2 42 H56 V19 H110 V24"', ok["app.html"])
-        self.assertIn('<p data-mask style="color:#18181B">July</p>', ok["app.html"])
+        self.assertIn('<i data-mask style="color:#55534E">{{a.when}}</i>', ok["app.html"])
+        self.assertIn('<p style="color:#18181B">July</p>', ok["app.html"])
         self.assertIn("t: 'Jul'", ok["app.html"])
         self.assertIn('<span title="Aya, Finance manager">KB', ok["app.html"])
         with tempfile.TemporaryDirectory() as d:

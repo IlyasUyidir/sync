@@ -1,3 +1,6 @@
 [
-  { "id": "home-first", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": [] }
+  { "id": "home-first", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": [] },
+  { "id": "home-bank", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Bank"] },
+  { "id": "home-inbox", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Inbox"] },
+  { "id": "home-late", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Late customers"] }
 ]

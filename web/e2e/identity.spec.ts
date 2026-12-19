@@ -25,7 +25,10 @@ async function click(page: Page, names: string[]) {
   for (const name of names) await page.getByRole('button', { name, exact: true }).or(page.getByRole('tab', { name })).first().click();
 }
 
+// P7.9: what is masked is a real-clock time (G3.4) and nothing else, on both sides.
 async function shot(page: Page) {
+  const masked = await page.locator('[data-mask]').allInnerTexts();
+  expect(masked.filter((t) => !/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/.test(t))).toEqual([]);
   return page.screenshot({ animations: 'disabled', caret: 'hide', mask: [page.locator('[data-mask]')] });
 }
 

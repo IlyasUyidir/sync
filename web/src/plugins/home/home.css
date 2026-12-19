@@ -149,6 +149,11 @@
   color: var(--c-orange);
 }
 
+/* F9.16: balances that agree, with lines still open (G9.3: orange only for problems) */
+.task-sum b.same {
+  color: var(--c-muted);
+}
+
 .task-status {
   justify-self: end;
   font-size: var(--fs-15);

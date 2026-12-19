@@ -40,9 +40,13 @@ export function isZero(a: Amount): boolean {
   return /^-?0+(\.0+)?$/.test(text(a));
 }
 
-/** P8.10: a position on a chart, for drawing only; never shown or added. */
-export function forDrawing(a: Amount): number {
-  return Number(text(a));
+/** A position on a chart, in whole cents, for drawing only; never shown or added (G1.2: no floating point). */
+export function centsForDrawing(a: Amount): bigint {
+  const m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(text(a));
+  if (!m) throw new Error(`not an amount: ${text(a)}`);
+  const [, minus = '', whole = '', frac = ''] = m;
+  const cents = BigInt(whole) * 100n + BigInt(`${frac}00`.slice(0, 2));
+  return minus ? -cents : cents;
 }
 
 /** G2.1: 6790.20 → 6 790,20; -430.20 → −430,20; with `sign`, a positive amount shows +. */

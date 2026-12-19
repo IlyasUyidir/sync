@@ -5,13 +5,32 @@ import { expect, test } from '@playwright/test';
 
 const DIST = resolve(import.meta.dirname, '../dist');
 
+/** Every way the app's own code could write a style attribute or a style object, as it appears once built. */
+const STYLE = [
+  /<style\b/i,
+  /\sstyle\s*=\s*["'`]?/i,
+  /\.setAttribute\(\s*["'`]style["'`]/,
+  /[{,]\s*["'`]?style["'`]?\s*:/,
+  /\.style(?:\.cssText)?\s*=(?!=)/,
+];
+
+function inlineStyles(code: string): string[] {
+  return STYLE.flatMap((re) => code.match(new RegExp(re.source, `${re.flags}g`)) ?? []);
+}
+
 test('P8-4 the built app has no style attribute in its HTML or JavaScript output', () => {
+  // the check itself finds each way of writing one, and not a class or a CSS custom property set at run time
+  for (const bad of ['<div style = "display:none">', 'el.setAttribute("style", "width:97px")', 'jsx("div",{style:s})',
+    'jsx("div",{className:a,style:{color:"red"}})', 'h("div",{"style":s})', 'el.style.cssText="color:red"', '<style>a{}</style>']) {
+    expect(inlineStyles(bad), bad).not.toEqual([]);
+  }
+  expect(inlineStyles('jsx("div",{className:"tile",children:a}); el.style.setProperty("--w","97px"); s.style===t')).toEqual([]);
+
   const html = readFileSync(`${DIST}/index.html`, 'utf8');
-  expect(html).not.toMatch(/<style|\sstyle=/i);
+  expect(inlineStyles(html)).toEqual([]);
   const own = readdirSync(`${DIST}/assets`).filter((f) => f.endsWith('.js') && !f.startsWith('vendor'));
   expect(readdirSync(`${DIST}/assets`).some((f) => f.startsWith('vendor'))).toBe(true);
-  const js = own
-    .map((f) => readFileSync(`${DIST}/assets/${f}`, 'utf8')).join('\n');
+  const js = own.map((f) => readFileSync(`${DIST}/assets/${f}`, 'utf8')).join('\n');
   expect(js.length).toBeGreaterThan(0);
-  expect(js).not.toMatch(/\sstyle=["']|\bstyle:\s*\{/);
+  expect(inlineStyles(js)).toEqual([]);
 });

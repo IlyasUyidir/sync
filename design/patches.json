@@ -65,9 +65,92 @@
   },
   {
     "file": "app.html",
+    "in": "'60,504.80', ll: 'Statement'",
+    "old": "60,504.80",
+    "new": "130 857,40",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "rv: '41,609.80', rl: 'Your books'",
+    "old": "41,609.80",
+    "new": "112 392,60",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "[row('Sahara Foods', 'transfer', 'not booked', O, '+15,120.00'), row('Cheque 000417', 'Imprimerie Nour', 'on its way', G, '−3,840.00'), row('ONEE', 'electricity', 'likely match', '#4535A6', '−430.20'), row('Card fee', 'Attijariwafa', 'not booked', O, '−65.00')]",
+    "new": "[row('FRAIS CARTE', '23/06/2025', 'not booked', O, '−65,00'), row('PRLV ENERGIE DU SOUSS', '24/06/2025', 'not booked', O, '−430,20'), row('VIR SAHARA FOODS', '25/06/2025', 'not booked', O, '+15 120,00'), row('Payment Imprimerie Nour', '26/06/2025', 'on its way', G, '−3 840,00')]",
+    "rule": "P7.6",
+    "list": true
+  },
+  {
+    "file": "app.html",
+    "in": "lv: '3,180.00', ll: 'On paper'",
+    "old": "3,180.00",
+    "new": "4",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "'On paper', rv: '0.00'",
+    "old": "0.00",
+    "new": "0",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "Accept 2",
+    "new": "Open Inbox",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "'paper', 'drafts', '2 documents'",
+    "old": "2 documents",
+    "new": "4 documents",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "[row('Marjane SA', 'F-88214', '6125', G, '2,700.00'), row('Afriquia', 'fuel ticket', '6143', G, '480.00')]",
+    "new": "[row('Al Baraka F-88214.pdf', 'Aya', '', G, ''), row('Ticket carburant 25-06.pdf', 'Aya', '', G, ''), row('Energie du Souss juin.pdf', 'Aya', '', G, ''), row('Devis Imprimerie Nour.pdf', 'Aya', '', G, '')]",
+    "rule": "P7.6",
+    "list": true
+  },
+  {
+    "file": "app.html",
+    "in": "lv: '13,800.00', ll: 'Owed'",
+    "old": "13,800.00",
+    "new": "11 400,00",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "'Owed', rv: '0.00'",
+    "old": "0.00",
+    "new": "0,00",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "[row('Acme SARL', 'FAC-0001', '40 days', O, '7,200.00'), row('Hôtel Medina', 'FAC-0008', '2 days', O, '4,200.00'), row('Atlas Trading', 'FAC-0002', '5 days', O, '2,400.00')]",
+    "new": "[row('Acme SARL', 'FAC-2025-0006', '41 days', O, '4 800,00'), row('Atlas Trading', 'FAC-2025-0009', '5 days', O, '2 400,00'), row('Hôtel Medina', 'FAC-2025-0010', '2 days', O, '4 200,00')]",
+    "rule": "P7.6",
+    "list": true
+  },
+  {
+    "file": "app.html",
     "old": "'Salma', 'Ilyas', '3 drafts'",
     "new": "'Aya', 'Ilyas', '2 drafts'",
     "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "(blockOK ? ', June can close' : '')",
+    "old": "', June can close'",
+    "new": "''",
+    "rule": "C10.2"
   },
   {
     "file": "app.html",

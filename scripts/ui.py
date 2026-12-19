@@ -80,9 +80,12 @@ CHART_ATTRS = ("d", "cx", "cy", "points")
 CHART_VALUE = re.compile(r"[MLHVZmlhvz0-9 .,-]*")
 ADDITIONS_DIR = ROOT / "design/additions"
 CONTENT_ATTRS = ("title", "aria-label", "alt", "placeholder")
-DATA_ATTRS = CONTENT_ATTRS + ("list", "value", "href", "data-key", "hint-placeholder-val")  # bound to data or handlers
+# Bound to the template's structure or its handlers, not to the look. An href is code: it decides where a link goes (P7.4).
+DATA_ATTRS = CONTENT_ATTRS + ("list", "value", "data-key", "hint-placeholder-val")
 COLOUR = re.compile(r"#[0-9A-Fa-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(")
-UNIT = re.compile(r"\d(?:px|em|rem|%|s|ms|deg|fr|vh|vw)\b")
+UNIT = re.compile(r"\d(?:px|em|rem|%|s|ms|deg|turn|rad|grad|fr|vh|vw|vmin|vmax|dvh|svh|lvh|cm|mm|in|pt|pc|ch|ex|lh)\b")
+CSS_KEYWORDS = {"inherit", "initial", "unset", "revert", "revert-layer", "currentcolor", "transparent"}
+REAL_CLOCK = {"when"}  # G3.4: the template keys whose values follow the real clock, the only ones P7.9 masks
 REDUCED = re.compile(r"@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{")
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
 WORD = re.compile(r"[A-Za-z_$][\w$]*")
@@ -137,16 +140,18 @@ def css_like(lit, classes=frozenset()):
     if COLOUR.search(body) or UNIT.search(body) or re.search(r"[a-z-]+\s*:\s*[^;:]+;", body):
         return True
     words = body.split()
-    return bool(words) and (any(w.lower() in NAMED_COLOURS for w in words) or all(w in classes for w in words))
+    return bool(words) and (any(w.lower() in NAMED_COLOURS | CSS_KEYWORDS for w in words)
+                            or all(w in classes for w in words))
 
 
 def class_names(html):
     return frozenset(re.findall(r"\.([A-Za-z_][\w-]*)", " ".join(css_texts(html))))
 
 
-def js_shape(src, locked_keys, reduced=False, classes=frozenset()):
-    """The script with its data abstracted: string and number literals become placeholders, except the per-screen
-    CSS (STYLES), the literals of keys bound into markup, and any literal that reads as CSS."""
+def js_shape(src, locked_keys, classes=frozenset(), row=False):
+    """The script with its data abstracted: string literals become placeholders, except the per-screen CSS (STYLES),
+    the literals of keys bound into markup, and any literal that reads as CSS. A number is code (a delay, an index),
+    except inside a row of sample data (`row`)."""
     out, i, n = [], 0, len(src)
     depth, lock_depth, prev = 0, None, ""
     m = re.search(r"const STYLES = \{", src)
@@ -154,8 +159,7 @@ def js_shape(src, locked_keys, reduced=False, classes=frozenset()):
     while i < n:
         ch = src[i]
         if i == styles[0]:
-            css = src[styles[0]:styles[1]]
-            out.append(strip_reduced(css) if reduced else css)
+            out.append(src[styles[0]:styles[1]])
             i = styles[1]
             continue
         if src.startswith("//", i):
@@ -191,7 +195,7 @@ def js_shape(src, locked_keys, reduced=False, classes=frozenset()):
             continue
         d = NUMBER.match(src, i)
         if d:
-            out.append(d.group(0) if lock_depth is not None else "#")
+            out.append("#" if row and lock_depth is None else d.group(0))
             i, prev = d.end(), "lit"
             continue
         if ch in "([{":
@@ -218,7 +222,7 @@ def tags_of(segment, chart=False):
     return "".join(tags)
 
 
-def fingerprint(html, reduced=False, chart=False):
+def fingerprint(html, chart=False):
     """What a content patch may not change (P7.4): tags and their attributes (not the content attributes), CSS,
     and the script's code."""
     keys, classes = style_keys(html), class_names(html)
@@ -227,36 +231,54 @@ def fingerprint(html, reduced=False, chart=False):
         parts.append(tags_of(html[pos:m.start()], chart))
         if m.group(1):
             raw = "application/octet-stream" in m.group(1)
-            parts.append(m.group(1) + (m.group(2) if raw else js_shape(m.group(2), keys, reduced, classes)))
+            parts.append(m.group(1) + (m.group(2) if raw else js_shape(m.group(2), keys, classes)))
         else:
-            parts.append(m.group(3) + (strip_reduced(m.group(4)) if reduced else m.group(4)))
+            parts.append(m.group(3) + m.group(4))
         pos = m.end()
     parts.append(tags_of(html[pos:], chart))
     return "\n".join(parts)
 
 
-def top_items(array):
-    """The top-level elements of a JS array literal."""
-    body, items, depth, start, i, quote = array[1:-1], [], 0, 0, 0, None
-    while i < len(body):
-        ch = body[i]
+def array_items(array):
+    """The top-level elements of one JS array literal that is the whole of `array`; quotes are read as quotes.
+    Refuses a comment, a hole, a template string and anything after the closing bracket."""
+    if not array.startswith("["):
+        raise UIError("a list patch replaces one JS array literal by another")
+    items, depth, start, i, quote = [], 0, 1, 0, None
+    while i < len(array):
+        ch = array[i]
         if quote:
             if ch == "\\":
                 i += 1
             elif ch == quote:
                 quote = None
-        elif ch in "'\"`":
+            elif ch == "\n":
+                raise UIError("a list row breaks a string across lines")
+        elif ch in "'\"":
             quote = ch
+        elif ch == "`" or array.startswith("//", i) or array.startswith("/*", i):
+            raise UIError("a list holds data only: no comment or template string")
         elif ch in "([{":
             depth += 1
         elif ch in ")]}":
             depth -= 1
-        elif ch == "," and depth == 0:
-            items.append(body[start:i])
+            if depth == 0:
+                if i != len(array) - 1 or ch != "]":
+                    raise UIError("a list patch replaces one JS array literal by another")
+                items.append(array[start:i])
+                break
+        elif ch == "," and depth == 1:
+            items.append(array[start:i])
             start = i + 1
         i += 1
-    items.append(body[start:])
-    return [x.strip() for x in items if x.strip()]
+    else:
+        raise UIError("a list patch replaces one JS array literal by another")
+    items = [x.strip() for x in items]
+    if items and not items[-1]:
+        items.pop()  # a trailing comma
+    if any(not x for x in items):
+        raise UIError("a list has a hole")
+    return items
 
 
 def in_script(html, at):
@@ -268,18 +290,18 @@ def in_script(html, at):
 
 def check_list(text, at, old, new):
     """P7.4: a list of the script's sample data, replaced as a whole by rows each shaped like one of its rows."""
-    for side in (old, new):
-        if not (side.startswith("[") and side.endswith("]") and block_end(side.replace("[", "{").replace("]", "}"), 0) == len(side)):
-            raise UIError("a list patch replaces one JS array literal by another")
+    rows, items = array_items(old), array_items(new)
     if not in_script(text, at) or re.search(r"const STYLES = \{", text[:at]) and at < block_end(text, text.index("const STYLES = {") + 15):
         raise UIError("a list patch is a list of the screens' script")
+    # an array literal starts where a value starts; after a name or a bracket, `[` reads a property
+    if not re.search(r"(?:[=:(,\[?]|\breturn)\s*$", text[:at]):
+        raise UIError("a list patch replaces an array literal, not a property access")
     keys, classes = style_keys(text), class_names(text)
-    shapes = {js_shape(x, keys, classes=classes) for x in top_items(old)}
-    items = top_items(new)
+    shapes = {js_shape(x, keys, classes=classes, row=True) for x in rows}
     if not items:
         raise UIError("a list keeps at least one row")
     for x in items:
-        if js_shape(x, keys, classes=classes) not in shapes:
+        if js_shape(x, keys, classes=classes, row=True) not in shapes:
             raise UIError(f"row {x[:40]!r} has the shape of none of the list's rows")
 
 
@@ -294,25 +316,55 @@ def check_content(old, new):
             raise UIError("holds markup")
         if re.search(r"(?<![\w-])style\s*=", side):
             raise UIError("holds a style attribute")
-        if COLOUR.search(side) or UNIT.search(side):
+        bare = side.strip().strip("'\"").strip().lower()
+        if COLOUR.search(side) or UNIT.search(side) or bare in NAMED_COLOURS | CSS_KEYWORDS:
             raise UIError("holds a colour or a CSS length or time")
+
+
+def changed_span(before, after):
+    """Where `after` differs from `before`: [start, end) in `before`, and the matching end in `after`."""
+    start = 0
+    while start < min(len(before), len(after)) and before[start] == after[start]:
+        start += 1
+    tail = 0
+    while tail < min(len(before), len(after)) - start and before[-1 - tail] == after[-1 - tail]:
+        tail += 1
+    return start, len(before) - tail, len(after) - tail
+
+
+def in_css(html, at):
+    """Whether `at` is inside a style element or the per-screen CSS of the script."""
+    o, c = html.rfind("<style", 0, at), html.rfind("</style>", 0, at)
+    if o > c and html.find("</style>", at) >= 0:
+        return True
+    m = re.search(r"const STYLES = \{", html)
+    return bool(m) and m.start() < at < block_end(html, m.end() - 1)
 
 
 def check_addition(kind, before, after, at):
     """P7.5: what each kind of addition may change; `at` is where the patch wrote in `after`."""
+    lo, hi, hi_after = changed_span(before, after)
     if kind == "mask":
         k = after.find(" data-mask", at)
         if k < 0 or after[:k] + after[k + len(" data-mask"):] != before or not inside_tag(after, k):
             raise UIError("a mask adds only data-mask, inside one tag")
+        # P7.9: the masked element holds one real-clock value alone
+        body = re.match(r"[^>]*>([^<]*)</", after[k:])
+        value = body and re.fullmatch(r"\{\{(?:[\w$]+\.)*(\w+)\}\}", body.group(1))
+        if not value or value.group(1) not in REAL_CLOCK:
+            raise UIError(f"a mask wraps one real-clock value alone ({', '.join(sorted(REAL_CLOCK))})")
     elif kind == "reduced-motion":
-        if fingerprint(before, reduced=True) != fingerprint(after, reduced=True):
+        if not in_css(before, lo) or strip_reduced(before) != strip_reduced(after):
             raise UIError("a reduced-motion fix changes only prefers-reduced-motion rules")
     elif kind == "chart":
-        start = before.rfind("<svg", 0, at)
-        end = before.find("</svg>", at)
-        if start < 0 or 'role="img"' not in before[start:before.find(">", start)] or end < at or before.rfind("</svg>", 0, at) > start:
+        start = before.rfind("<svg", 0, lo)
+        end = before.find("</svg>", lo)
+        if (start < 0 or 'role="img"' not in before[start:before.find(">", start)] or end < hi
+                or before.rfind("</svg>", 0, lo) > start or lo < before.find(">", start)):
             raise UIError("a chart patch stays inside one svg with role=\"img\"")
-        if fingerprint(before, chart=True) != fingerprint(after, chart=True) or after[:start] != before[:start]:
+        drawn = re.findall(r'(?<![\w-])(d|points)="([^"]*)"', after[start:end + (hi_after - hi)])
+        if fingerprint(before, chart=True) != fingerprint(after, chart=True) or any(
+                not re.fullmatch(r"M\s*-?\d.*" if a == "d" else r".*\d.*", v.strip()) for a, v in drawn):
             raise UIError("a chart patch changes only the numbers of d, cx, cy and points (straight lines)")
     elif kind in ("demo-badge", "tva-link"):
         f = ADDITIONS_DIR / f"{kind}.html"
