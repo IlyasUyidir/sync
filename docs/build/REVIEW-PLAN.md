@@ -168,7 +168,7 @@ Verify: Every way the app could look different from the mockup is caught by a te
 
 ### frontend-screens
 Status: optional
-Areas: frontend, shell, plugins
+Areas: frontend, shell, plugins, home
 SQL: no
 Verify: The rail, routes and screens give each role exactly the screens and calls F1 and C16.12 allow, and the mockup's layout leaves room for each of them.
 

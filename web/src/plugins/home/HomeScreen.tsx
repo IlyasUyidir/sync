@@ -187,6 +187,7 @@ export function SoFar({ b, session, cash, weeks }: { b: Board; session: Session;
   const close = b.close;
   const tva = b.tva;
   const last = weeks.at(-1);
+  const end = last?.ending_cash ?? null;
   const ends = weeks.flatMap((w) => (w.ending_cash === null ? [] : [w.ending_cash]));
   const chart = cash === null || ends.length !== weeks.length ? null : cashPath(cash, ends);
   return (
@@ -220,19 +221,19 @@ export function SoFar({ b, session, cash, weeks }: { b: Board; session: Session;
       </div>
       <div className="tile">
         <div className="tile-head"><span>Cash</span><span>{`next ${plural(weeks.length, 'week', 'weeks')}`}</span></div>
-        {chart === null || cash === null || !last?.ending_cash ? (
+        {chart === null || cash === null || last === undefined || end === null ? (
           <div className="tile-figure">—</div>
         ) : (
           <>
             <div className="tile-chart">
               <svg viewBox="0 0 220 54" width="100%" height="54" role="img"
-                aria-label={`Cash goes from ${formatAmount(cash)} today to ${formatAmount(last.ending_cash)} by ${formatDate(last.last_day)}`}>
+                aria-label={`Cash goes from ${formatAmount(cash)} today to ${formatAmount(end)} by ${formatDate(last.last_day)}`}>
                 <path d={chart.d} strokeWidth="2.5" strokeLinejoin="round"></path>
                 <circle cx={chart.start[0]} cy={chart.start[1]} r="4"></circle>
                 <circle cx={chart.end[0]} cy={chart.end[1]} r="4"></circle>
               </svg>
             </div>
-            <div className="tile-foot mono"><span>{formatAmount(cash)}</span><span>{`→ ${formatAmount(last.ending_cash)}`}</span></div>
+            <div className="tile-foot mono"><span>{formatAmount(cash)}</span><span>{`→ ${formatAmount(end)}`}</span></div>
           </>
         )}
       </div>
@@ -275,7 +276,8 @@ export function HomeScreen({ session }: { session: Session }) {
           <TaskCard key={t.kind} t={t} selected={t === selected} onPick={() => setPicked(t.kind)} />
         ))}
       </div>
-      {selected ? <TaskPanel key={selected.kind} t={selected} /> : null}
+      {/* one panel, kept across tabs: the mockup morphs it, so cardin plays once, on the first view (P9.6) */}
+      {selected ? <TaskPanel t={selected} /> : null}
       <SoFar b={board} session={session} cash={kpis.cash} weeks={weeks} />
       <Latest events={board.latest} me={session.userId} />
     </>

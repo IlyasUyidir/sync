@@ -38,9 +38,12 @@ export async function rpc<T>(schema: Schema, name: string, args: Record<string, 
 
 type Reviver = (key: string, value: unknown, context?: { source?: string }) => unknown;
 
-/** P8.3: a JSON number with decimals (an amount, 6790.20) stays the text the database wrote; counts stay numbers. */
+/** P8.3: a JSON number with decimals (an amount, 6790.20), or too large to be exact, stays the text the database wrote;
+ * counts stay numbers. A whole amount (0) reads as a number until P8.9's types bind amounts by field: test for null,
+ * never for a falsy value. */
 export function parseJson(text: string): unknown {
   const reviver: Reviver = (_key, value, context) =>
-    typeof value === 'number' && context?.source !== undefined && /[.eE]/.test(context.source) ? context.source : value;
+    typeof value === 'number' && context?.source !== undefined && (/[.eE]/.test(context.source) || !Number.isSafeInteger(value))
+      ? context.source : value;
   return JSON.parse(text, reviver as (this: unknown, key: string, value: unknown) => unknown);
 }

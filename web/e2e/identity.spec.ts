@@ -1,8 +1,9 @@
 // P7.3, P7.8: each state of design/states.json, golden against app, 1440×900 at scale 2, 0 differing pixels.
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { freshCopy, serveBooks } from './support/books';
 
 type State = { id: string; screen: string; user: 'ilyas' | 'aya'; checkpoint: string; clicks: string[] };
@@ -15,46 +16,117 @@ const USERS = {
   ilyas: ['ilyas@sync-demo.ma', 'Ilyas-demo-2025'],
   aya: ['aya@sync-demo.ma', 'Aya-demo-2025'],
 } as const;
+const STAMP = /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/;
 
+/** Fonts loaded and every finite animation over, then two frames. */
 async function settle(page: Page) {
   await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime))).map((a) => a.finished)));
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
-async function click(page: Page, names: string[]) {
-  for (const name of names) await page.getByRole('button', { name, exact: true }).or(page.getByRole('tab', { name })).first().click();
+/** Clicks each control by its accessible name (a tab by the start of its name), and returns the animations it starts. */
+async function click(page: Page, names: string[]): Promise<string[]> {
+  for (const name of names) {
+    const tab = page.getByRole('tab', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s|$)`) });
+    const target = page.getByRole('button', { name, exact: true }).or(tab);
+    await expect(target, `one control named ${name}`).toHaveCount(1);
+    await target.click();
+    if (await tab.count()) await expect(tab).toHaveAttribute('aria-selected', 'true');
+  }
+  return page.evaluate(() => document.getAnimations().map((a) => ('animationName' in a ? String(a.animationName) : 'transition')));
 }
 
 // P7.9: what is masked is a real-clock time (G3.4) and nothing else, on both sides.
 async function shot(page: Page) {
   const masked = await page.locator('[data-mask]').allInnerTexts();
-  expect(masked.filter((t) => !/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/.test(t))).toEqual([]);
-  return page.screenshot({ animations: 'disabled', caret: 'hide', mask: [page.locator('[data-mask]')] });
+  expect(masked.filter((t) => !STAMP.test(t))).toEqual([]);
+  const png = await page.screenshot({ fullPage: true, animations: 'disabled', caret: 'hide', mask: [page.locator('[data-mask]')] });
+  return { png, masked: masked.length };
 }
 
-for (const state of STATES) {
-  test(`P7-3 ${state.id}`, async ({ page }) => {
-    await page.goto(`${GOLDEN}#${state.screen}`);
-    await settle(page);
-    await click(page, state.clicks);
-    await page.mouse.move(0, 899);
-    await settle(page);
-    const golden = await shot(page);
-    const path = test.info().snapshotPath(`${state.id}.png`);
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, golden);
+/** P7.8: the count of pixels whose RGBA differ, decoded by the browser (-1: not the same size). The image matcher skips
+ * pixels it reads as antialiasing, even at threshold 0, so it only draws the diff. */
+async function differingPixels(context: BrowserContext, a: Buffer, b: Buffer): Promise<number> {
+  const p = await context.newPage();
+  try {
+    return await p.evaluate(async ({ x, y }) => {
+      const pixels = async (b64: string) => {
+        const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+        const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+        if (!c) throw new Error('no 2d context');
+        c.drawImage(img, 0, 0);
+        return c.getImageData(0, 0, img.width, img.height);
+      };
+      const [m, n] = [await pixels(x), await pixels(y)];
+      if (m.width !== n.width || m.height !== n.height) return -1;
+      let diff = 0;
+      for (let i = 0; i < m.data.length; i += 4) {
+        if (m.data[i] !== n.data[i] || m.data[i + 1] !== n.data[i + 1] || m.data[i + 2] !== n.data[i + 2] || m.data[i + 3] !== n.data[i + 3]) diff += 1;
+      }
+      return diff;
+    }, { x: a.toString('base64'), y: b.toString('base64') });
+  } finally {
+    await p.close();
+  }
+}
 
-    const db = freshCopy(state.checkpoint, state.id);
-    const [email, password] = USERS[state.user];
-    await serveBooks(page, db, email, password);
-    await page.goto(`/${state.screen}`);
-    await page.locator('[role="tablist"], main h1').first().waitFor();
-    await page.getByRole('tab').first().waitFor();
-    await click(page, state.clicks);
-    await page.mouse.move(0, 899);
-    await settle(page);
-    const app = await shot(page);
-    writeFileSync(test.info().snapshotPath(`${state.id}-app.png`), app);
-    expect(app).toMatchSnapshot(`${state.id}.png`, { maxDiffPixels: 0, threshold: 0 });
+test('P7-3 every state of design/states.json: the app and the golden at 1440×900, scale 2 → 0 differing pixels', async ({ page, context }) => {
+  // P7.1, P7.3: the golden is the one the patches give now, not the last one written
+  execFileSync('python3', ['scripts/ui.py', 'golden'], { cwd: ROOT, stdio: 'ignore' });
+  expect(STATES.length).toBeGreaterThan(0);
+
+  await test.step('the comparison sees one pixel the image matcher calls antialiasing', async () => {
+    const draw = (mid: number) => page.evaluate((v) => {
+      const c = document.createElement('canvas');
+      c.width = 7; c.height = 7;
+      const g = c.getContext('2d');
+      if (!g) throw new Error('no 2d context');
+      for (let x = 0; x < 7; x++) for (let y = 0; y < 7; y++) {
+        const k = x < 3 ? 0 : x > 3 ? 255 : x === 3 && y === 3 ? v : 128;
+        g.fillStyle = `rgb(${k},${k},${k})`;
+        g.fillRect(x, y, 1, 1);
+      }
+      return c.toDataURL('image/png').split(',')[1] ?? '';
+    }, mid);
+    const [a, b] = [Buffer.from(await draw(128), 'base64'), Buffer.from(await draw(129), 'base64')];
+    expect(await differingPixels(context, a, a)).toBe(0);
+    expect(await differingPixels(context, a, b)).toBe(1);
   });
-}
+
+  for (const state of STATES) {
+    await test.step(state.id, async () => {
+      // P7.6: the golden shows the june checkpoint as Ilyas sees it; any other view is checked against design/approved/
+      expect([state.user, state.checkpoint]).toEqual(['ilyas', 'sync_june_0']);
+      await page.unrouteAll();
+      await page.goto(`${GOLDEN}#${state.screen}`);
+      await settle(page);
+      const goldenMoves = await click(page, state.clicks);
+      await page.mouse.move(0, 899);
+      await settle(page);
+      const golden = await shot(page);
+      const path = test.info().snapshotPath(`${state.id}.png`);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, golden.png);
+
+      const db = freshCopy(state.checkpoint, state.id);
+      const [email, password] = USERS[state.user];
+      await serveBooks(page, db, email, password);
+      await page.goto(`/${state.screen}`);
+      await page.locator('[role="tablist"], main h1').first().waitFor();
+      await page.getByRole('tab').first().waitFor();
+      await settle(page);
+      // P9.6: a click starts the moments the mockup starts, and no other
+      expect(await click(page, state.clicks), 'animations started by the clicks').toEqual(goldenMoves);
+      await page.mouse.move(0, 899);
+      await settle(page);
+      const app = await shot(page);
+      writeFileSync(test.info().snapshotPath(`${state.id}-app.png`), app.png);
+      expect(app.masked, 'masked times').toBe(golden.masked);
+      const diff = await differingPixels(context, golden.png, app.png);
+      if (diff !== 0) expect(app.png).toMatchSnapshot(`${state.id}.png`, { maxDiffPixels: 0, threshold: 0 });
+      expect(diff, `${state.id}: differing pixels (-1: not the same size)`).toBe(0);
+    });
+  }
+});

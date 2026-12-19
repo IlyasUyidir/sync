@@ -13,6 +13,7 @@ describe('amounts', () => {
   test('an amount keeps the text the database wrote, counts stay numbers', () => {
     expect(parseJson('{"total": 6790.20, "zero": 0.00, "count": 2, "big": 12345678901234.56}'))
       .toEqual({ total: '6790.20', zero: '0.00', count: 2, big: '12345678901234.56' });
+    expect(parseJson('{"whole": 9007199254740993}')).toEqual({ whole: '9007199254740993' });
   });
 
   test('G2.1 an amount shows as 2 700,00, a negative as −2 700,00', () => {

@@ -19,7 +19,9 @@ FILES = {
                 '<template id="tpl-home"><b style="color:{{k.fg}}">{{k.t}}</b><a href="{{c.href}}">{{c.go}}</a>'
                 '<i style="color:#55534E">{{a.when}}</i><i style="color:#55534E">{{a.cash}}</i></template>'
                 '<script>const T = { metric: \'3\', msub: \'8,494.20\', href: \'Journal.dc.html\', go: \'Open\' };\n'
-                'SCREENS["home"] = class { v() { const O = 1; setTimeout(add, 520); return { fg: s ? \'ink\' : \'paper\', '
+                'SCREENS["home"] = class { v() { const O = 1; setTimeout(add, 520); const jf = st.jf || \'ALL\'; '
+                'const track = [[\'drafts\', \'Drafts\'], [\'bank\', \'Bank\']].map((k) => done[k[0]]); '
+                'const ok = done.drafts && done.bank && jf === \'ALL\'; return { fg: s ? \'ink\' : \'paper\', '
                 't: \'Jun\', status: M[t.k][0], rows: [row(\'A\', \'\', \'1,00\'), row(\'B\', O, \'2,00\')] }; } }</script>',
     "login.html": "<p>Sign in</p>",
 }
@@ -93,21 +95,33 @@ class Golden(unittest.TestCase):
                                                              rule="P7.10"), "changes only prefers-reduced-motion rules"),
             "a badge before its look is approved": (patch(old="</rect></svg>", new="</rect></svg><i>29/06</i>",
                                                           add="demo-badge", rule="G3.6"), "does not exist yet"),
-            "a list row of a new shape": (patch(old=rows, new="[row('A', 'red', '1,00')]", list=True),
-                                          "has the shape of none"),
+            "a list row of a new shape": (patch(old=rows, new="[row('A', x, '1,00')]", list=True), "has the shape of none"),
+            "a list row with a colour": (patch(old=rows, new="[row('A', 'RGB(0 128 0)', '1,00')]", list=True),
+                                         "holds a colour"),
+            "a list row with markup": (patch(old=rows, new="[row('<b>A</b>', '', '1,00')]", list=True), "holds markup"),
+            "a screen's registration key": (patch(old='"home"', new='"other"', **{"in": 'SCREENS["home"]'}), code),
+            "a default the code compares": (patch(old="'ALL'", new="'BQ'", **{"in": "|| 'ALL'"}), code),
+            "a list that moves a key to another row": (patch(old="[['drafts', 'Drafts'], ['bank', 'Bank']]",
+                                                             new="[['bank', 'Drafts'], ['bank', 'Bank']]", list=True),
+                                                       "keeps each key in its row"),
+            "an upper-case length": (patch(old="4 weeks", new="1PX"), "holds a colour or a CSS length"),
+            "a container length": (patch(old="4 weeks", new="2cqw"), "holds a colour or a CSS length"),
             "a list row with new code": (patch(old=rows, new="[row('A', '', '1,00'), go()]", list=True),
                                          "has the shape of none"),
             "a list row with a CSS keyword": (patch(old=rows, new="[row('A', 'inherit', '1,00')]", list=True),
-                                              "has the shape of none"),
+                                              "holds a colour"),
             "an empty list": (patch(old=rows, new="[]", list=True), "keeps at least one row"),
             "a list with a hole": (patch(old=rows, new="[row('A', '', '1,00'),, row('B', O, '2,00')]", list=True),
                                    "has a hole"),
             "a list whose comment eats its bracket": (patch(old=rows, new="[row('A', '', '1,00') // ]", list=True),
                                                       "no comment"),
-            "a property access as a list": (patch(old="[0]", new="[1, 2]", list=True), "not a property access"),
+            "a property access as a list": (patch(old="[0]", new="[1, 2]", list=True, **{"in": "M[t.k][0]"}),
+                                            "not a property access"),
             "a chart's colour": (patch(old='stroke="#4535A6"', new='stroke="#B33A0B"', add="chart", rule="P7.6"), chart),
             "a chart's curve": (patch(old="M2 40 H62 V20", new="M2 40 C9 9 9 9 62 20", add="chart", rule="P7.6"), chart),
             "a chart with no line": (patch(old="M2 40 H62 V20", new="", add="chart", rule="P7.6"), chart),
+            "a chart that only moves": (patch(old="M2 40 H62 V20", new="M2 42", add="chart", rule="P7.6"), chart),
+            "a circle at no number": (patch(old='cy="40"', new='cy="Z"', add="chart", rule="P7.6"), chart),
             "a chart outside an svg of role img": (patch(old='<rect fill="#18181B">', new='<rect fill="#18181B" d="M1 1">',
                                                          add="chart", rule="P7.6"), "stays inside one svg"),
             "a chart patch that runs past its svg": (patch(old='r="4"></circle></svg><p>next 4', add="chart", rule="P7.6",
@@ -118,10 +132,11 @@ class Golden(unittest.TestCase):
                 ui.apply_patches(FILES, [p], RULES)
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "tva-link.html").write_text('<a class="tva">TVA</a>\n')
-            with mock.patch.object(ui, "ADDITIONS_DIR", Path(d)), self.assertRaisesRegex(  # a TVA link that replaces markup
-                    ui.UIError, "tva-link inserts exactly design/additions/tva-link.html"):
-                ui.apply_patches(FILES, [patch(old="<p style", new='<a class="tva">TVA</a><a style', add="tva-link",
-                                               rule="F1.6")], RULES)
+            with mock.patch.object(ui, "ADDITIONS_DIR", Path(d)):
+                for why, p in {"a TVA link that replaces markup": patch(old="<p style", new='<a class="tva">TVA</a><a style'),
+                               "a TVA link inside a word": patch(old="June", new='Ju<a class="tva">TVA</a>ne')}.items():
+                    with self.subTest(why), self.assertRaisesRegex(ui.UIError, "tva-link inserts exactly"):
+                        ui.apply_patches(FILES, [dict(p, add="tva-link", rule="F1.6")], RULES)
         ok = ui.apply_patches(FILES, [
             patch(),
             patch(old="IB", new="KB", **{"in": "<span title=\"Ilyas, Finance manager\">IB</span><svg>"}),
@@ -176,11 +191,15 @@ class Tokens(unittest.TestCase):
         self.assertTrue(any("literal colour" in e for e in literal), literal)
         for css in (".r{border-radius:24px}", ".r{animation:x .35s ease}", ".r{box-shadow:0 1px 2px var(--c-c)}",
                     ".r{background:white}", ".r{color:red}", ".r{background:hsl(120 50% 50%)}", ".r{font:700 14px Archivo}",
-                    ".r{border-top-left-radius:14px}", ".r{color:var(--c-nope)}"):
+                    ".r{border-top-left-radius:14px}", ".r{color:var(--c-nope)}", ".r{--brand:red;color:var(--brand)}",
+                    ".r{color:var( --ghost)}", ".r{font-weight:bold}", ".r{color:RGB(0 128 0)}"):
             self.assertTrue(ui.check(self.APP, self.TOKENS, [("x.css", css)]), css)
-        for ts in ("const a = '#18181B';", "// a comment\nconst a = '#18181B';", "const u = 'https://x.ma'; const a = '#18181B';"):
+        for ts in ("const a = '#18181B';", "// a comment\nconst a = '#18181B';", "const u = 'https://x.ma'; const a = '#18181B';",
+                   '<svg><path fill="red" /></svg>'):
             self.assertTrue(ui.check(self.APP, self.TOKENS, [], scripts=[("x.tsx", ts)]), ts)
         self.assertEqual(ui.check(self.APP, self.TOKENS, [], scripts=[("x.tsx", "// was #18181B\nconst a = 1;")]), [])
+        self.assertEqual(ui.check(self.APP, self.TOKENS, [("x.css", ".r{color:var( --c-c );background:transparent}")],
+                                  scripts=[("x.tsx", '<path fill="none" stroke="currentColor" />')]), [])
         extra = ui.check(self.APP, self.TOKENS.replace("}", ";--fs-16:16px}"), [])
         self.assertEqual(extra, ["tokens.css holds the font size 16px the golden does not use"])
         missing = ui.check(self.APP, self.TOKENS.replace("--c-b:#FAFAF8;", ""), [])

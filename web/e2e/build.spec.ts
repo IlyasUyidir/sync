@@ -5,13 +5,15 @@ import { expect, test } from '@playwright/test';
 
 const DIST = resolve(import.meta.dirname, '../dist');
 
-/** Every way the app's own code could write a style attribute or a style object, as it appears once built. */
+/** Every way the app's own code could write a style attribute, a style object or a style property, as it appears once built;
+ * a CSS custom property set at run time is the one way allowed (P8.10). */
 const STYLE = [
   /<style\b/i,
   /\sstyle\s*=\s*["'`]?/i,
   /\.setAttribute\(\s*["'`]style["'`]/,
   /[{,]\s*["'`]?style["'`]?\s*:/,
-  /\.style(?:\.cssText)?\s*=(?!=)/,
+  /\.style(?:\.[\w$]+|\[[^\]]+\])?\s*=(?!=)/,
+  /\.setProperty\(\s*["'`](?!--)/,
 ];
 
 function inlineStyles(code: string): string[] {
@@ -21,7 +23,8 @@ function inlineStyles(code: string): string[] {
 test('P8-4 the built app has no style attribute in its HTML or JavaScript output', () => {
   // the check itself finds each way of writing one, and not a class or a CSS custom property set at run time
   for (const bad of ['<div style = "display:none">', 'el.setAttribute("style", "width:97px")', 'jsx("div",{style:s})',
-    'jsx("div",{className:a,style:{color:"red"}})', 'h("div",{"style":s})', 'el.style.cssText="color:red"', '<style>a{}</style>']) {
+    'jsx("div",{className:a,style:{color:"red"}})', 'h("div",{"style":s})', 'el.style.cssText="color:red"', '<style>a{}</style>',
+    'el.style.width="44px"', 'el.style["color"]="red"', 'el.style.setProperty("color","red")']) {
     expect(inlineStyles(bad), bad).not.toEqual([]);
   }
   expect(inlineStyles('jsx("div",{className:"tile",children:a}); el.style.setProperty("--w","97px"); s.style===t')).toEqual([]);

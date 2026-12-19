@@ -12,14 +12,18 @@ const pluginImports = {
   create(context) {
     const [top, own] = relative(SRC, context.filename).split(sep);
     if (top !== 'plugins' || !own) return {};
+    // a string, or a template with no expression in it (`../inv/a`)
+    const text = (n) => (typeof n?.value === 'string' ? n.value
+      : n?.type === 'TemplateLiteral' && n.expressions.length === 0 ? n.quasis[0]?.value.cooked : undefined);
     const check = (source) => {
-      if (typeof source?.value !== 'string' || !/^[./]/.test(source.value)) return;
-      const [t, p] = relative(SRC, resolve(dirname(context.filename), source.value)).split(sep);
+      const path = text(source);
+      if (path === undefined || !/^[./]/.test(path)) return;
+      const [t, p] = relative(SRC, resolve(dirname(context.filename), path)).split(sep);
       if (t !== 'core' && !(t === 'plugins' && p === own)) context.report({ node: source, messageId: 'other' });
     };
     const fromSource = (node) => check(node.source);
     return { ImportDeclaration: fromSource, ExportNamedDeclaration: fromSource, ExportAllDeclaration: fromSource,
-      ImportExpression: fromSource };
+      ImportExpression: fromSource, TSImportType: (node) => check(node.argument?.literal ?? node.argument) };
   },
 };
 

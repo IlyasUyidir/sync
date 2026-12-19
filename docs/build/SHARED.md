@@ -48,7 +48,7 @@ SQL: `roles_extensions`, `core_base`, `core_caller_checks`, `core_integrity_call
 - G3.3: `core.today()` = `coalesce(core.company.demo_today, (now() at time zone 'Africa/Casablanca')::date)`.
 - G3.4: Timestamps (`validated_at`, audit `at`, sessions, token expiry) always use the real clock, never `core.today()`.
 - G3.5: The demo date is set only by the demo loader, only in demo mode, never through the API.
-- G3.6: While a demo date is set, every screen shows the badge "Demo date dd/mm/yyyy" with that date.
+- G3.6: While a demo date is set, every screen after sign-in shows the badge "Demo date dd/mm/yyyy" with that date; the sign-in page has no session to read it from and shows none.
 - G4.1: UI text is English.
 - G4.2: CGNC account labels and statement rubrics are in official French.
 - G5.1: Every rule is enforced in PostgreSQL; UI checks are comfort only.

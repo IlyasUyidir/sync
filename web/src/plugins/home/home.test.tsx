@@ -74,6 +74,16 @@ describe('Home', () => {
     expect(html).not.toContain('<svg viewBox="0 0 220 54"');
   });
 
+  test('P8.3 a whole amount of 0,00 is an amount: the cash line still draws', () => {
+    const zero = (parseJson('{"a": 0}') as { a: IsoDate }).a as unknown as Parameters<typeof cashPath>[0];
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <SoFar b={board()} session={ilyas} cash={zero} weeks={[{ last_day: '2025-07-05' as IsoDate, ending_cash: zero }]} />
+      </MemoryRouter>,
+    );
+    expect(html).toContain('aria-label="Cash goes from 0,00 today to 0,00 by 05/07/2025"');
+  });
+
   test('G1.2 the cash line is scaled in whole cents, rounded half up', () => {
     const a = (s: string) => parseJson(s) as Parameters<typeof cashPath>[0];
     const chart = cashPath(a('115352.60'), ['115352.61', '115352.62', '115352.63', '115352.64'].map(a));

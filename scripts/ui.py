@@ -78,12 +78,20 @@ ADDITIONS = {  # P7.5: the only additions, each with the rule that allows it
 }
 CHART_ATTRS = ("d", "cx", "cy", "points")
 CHART_VALUE = re.compile(r"[MLHVZmlhvz0-9 .,-]*")
+_N = r"-?\d+(?:\.\d+)?"
+CHART_GRAMMAR = {  # P7.5: a move, then at least one straight segment; a circle at a number
+    "d": re.compile(rf"M\s*{_N}[\s,]+{_N}(?:\s*(?:[LlMm]\s*{_N}[\s,]+{_N}|[HhVv]\s*{_N}))+(?:\s*[Zz])?"),
+    "points": re.compile(rf"{_N}[\s,]+{_N}(?:\s+{_N}[\s,]+{_N})+"),
+    "cx": re.compile(_N), "cy": re.compile(_N),
+}
 ADDITIONS_DIR = ROOT / "design/additions"
 CONTENT_ATTRS = ("title", "aria-label", "alt", "placeholder")
 # Bound to the template's structure or its handlers, not to the look. An href is code: it decides where a link goes (P7.4).
 DATA_ATTRS = CONTENT_ATTRS + ("list", "value", "data-key", "hint-placeholder-val")
-COLOUR = re.compile(r"#[0-9A-Fa-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(")
-UNIT = re.compile(r"\d(?:px|em|rem|%|s|ms|deg|turn|rad|grad|fr|vh|vw|vmin|vmax|dvh|svh|lvh|cm|mm|in|pt|pc|ch|ex|lh)\b")
+COLOUR = re.compile(r"#[0-9A-Fa-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(", re.I)
+UNIT = re.compile(r"\d(?:px|em|rem|%|s|ms|deg|turn|rad|grad|fr|vh|vw|vmin|vmax|dvh|svh|lvh|cqw|cqh|cqi|cqb|cqmin|cqmax|cm|mm|"
+                  r"in|pt|pc|ch|ex|lh)\b", re.I)
+JS_STRING = re.compile(r"'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"|`(?:\\.|[^`\\])*`")
 CSS_KEYWORDS = {"inherit", "initial", "unset", "revert", "revert-layer", "currentcolor", "transparent"}
 REAL_CLOCK = {"when"}  # G3.4: the template keys whose values follow the real clock, the only ones P7.9 masks
 REDUCED = re.compile(r"@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{")
@@ -148,12 +156,30 @@ def class_names(html):
     return frozenset(re.findall(r"\.([A-Za-z_][\w-]*)", " ".join(css_texts(html))))
 
 
-def js_shape(src, locked_keys, classes=frozenset(), row=False):
+def code_strings(src):
+    """String values the script uses as code: compared (`===`, `case`), used as an index (`X["home"]`), or a name the
+    script also writes bare, in lower case (`'drafts'` where `done.drafts` or `{ drafts: … }` exists; initials such as
+    `'S'` stay data). Every literal of such a value
+    is code, so a default (`|| 'ALL'`) cannot drift from the comparisons it feeds."""
+    src = re.sub(r"/\*.*?\*/|(?<![:\w'\"])//[^\n]*", "", src, flags=re.S)
+    names = set(WORD.findall(JS_STRING.sub(" ", src)))
+    out = set()
+    for m in JS_STRING.finditer(src):
+        body, before, after = m.group(0)[1:-1], src[max(0, m.start() - 40):m.start()].rstrip(), src[m.end():m.end() + 40].lstrip()
+        if (re.search(r"(?:[!=]==?|\bcase)$", before) or re.match(r"[!=]==?", after)
+                or (before.endswith("[") and re.search(r"[\w$\])]$", before[:-1].rstrip()) and after.startswith("]"))
+                or (re.fullmatch(r"[a-z][a-z0-9_]{2,}", body) and body in names)):
+            out.add(body)
+    return out
+
+
+def js_shape(src, locked_keys, classes=frozenset(), row=False, code=None):
     """The script with its data abstracted: string literals become placeholders, except the per-screen CSS (STYLES),
     the literals of keys bound into markup, and any literal that reads as CSS. A number is code (a delay, an index),
     except inside a row of sample data (`row`)."""
     out, i, n = [], 0, len(src)
     depth, lock_depth, prev = 0, None, ""
+    code = code_strings(src) if code is None else code
     m = re.search(r"const STYLES = \{", src)
     styles = (m.start(), block_end(src, m.end() - 1)) if m else (-1, -1)
     while i < n:
@@ -175,7 +201,7 @@ def js_shape(src, locked_keys, classes=frozenset(), row=False):
             while j < n and src[j] != ch:
                 j += 2 if src[j] == "\\" else 1
             lit = src[i:j + 1]
-            out.append(lit if lock_depth is not None or css_like(lit, classes) else "'·'")
+            out.append(lit if lock_depth is not None or css_like(lit, classes) or lit[1:-1] in code else "'·'")
             i, prev = j + 1, "lit"
             continue
         if ch == "/" and prev in ("", "(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "return"):
@@ -291,18 +317,28 @@ def in_script(html, at):
 def check_list(text, at, old, new):
     """P7.4: a list of the script's sample data, replaced as a whole by rows each shaped like one of its rows."""
     rows, items = array_items(old), array_items(new)
+    kept = {m.group(0) for m in JS_STRING.finditer(old)}
+    for m in JS_STRING.finditer(new):  # each new string of the rows is content (P7.4); a row's own colours stay legal
+        if m.group(0) not in kept:
+            check_content(m.group(0)[1:-1], m.group(0)[1:-1])
     if not in_script(text, at) or re.search(r"const STYLES = \{", text[:at]) and at < block_end(text, text.index("const STYLES = {") + 15):
         raise UIError("a list patch is a list of the screens' script")
     # an array literal starts where a value starts; after a name or a bracket, `[` reads a property
     if not re.search(r"(?:[=:(,\[?]|\breturn)\s*$", text[:at]):
         raise UIError("a list patch replaces an array literal, not a property access")
     keys, classes = style_keys(text), class_names(text)
-    shapes = {js_shape(x, keys, classes=classes, row=True) for x in rows}
+    script = text[text.rfind("<script", 0, at):text.find("</script>", at)]
+    code = code_strings(script)
+    shapes = {js_shape(x, keys, classes=classes, row=True, code=code) for x in rows}
     if not items:
         raise UIError("a list keeps at least one row")
     for x in items:
-        if js_shape(x, keys, classes=classes, row=True) not in shapes:
+        if js_shape(x, keys, classes=classes, row=True, code=code) not in shapes:
             raise UIError(f"row {x[:40]!r} has the shape of none of the list's rows")
+    # rows that carry keys of the code (a screen's tabs, steps) keep them, each in its place
+    key_rows = lambda xs: [tuple(m.group(0)[1:-1] for m in JS_STRING.finditer(x) if m.group(0)[1:-1] in code) for x in xs]
+    if any(key_rows(rows)) and key_rows(items) != key_rows(rows):
+        raise UIError("a list whose rows carry the script's keys keeps each key in its row")
 
 
 def inside_tag(text, at):
@@ -362,9 +398,9 @@ def check_addition(kind, before, after, at):
         if (start < 0 or 'role="img"' not in before[start:before.find(">", start)] or end < hi
                 or before.rfind("</svg>", 0, lo) > start or lo < before.find(">", start)):
             raise UIError("a chart patch stays inside one svg with role=\"img\"")
-        drawn = re.findall(r'(?<![\w-])(d|points)="([^"]*)"', after[start:end + (hi_after - hi)])
+        drawn = re.findall(r'(?<![\w-])(d|points|cx|cy)="([^"]*)"', after[start:end + (hi_after - hi)])
         if fingerprint(before, chart=True) != fingerprint(after, chart=True) or any(
-                not re.fullmatch(r"M\s*-?\d.*" if a == "d" else r".*\d.*", v.strip()) for a, v in drawn):
+                not CHART_GRAMMAR[a].fullmatch(v.strip()) for a, v in drawn):
             raise UIError("a chart patch changes only the numbers of d, cx, cy and points (straight lines)")
     elif kind in ("demo-badge", "tva-link"):
         f = ADDITIONS_DIR / f"{kind}.html"
@@ -372,7 +408,8 @@ def check_addition(kind, before, after, at):
             raise UIError(f"design/additions/{kind}.html does not exist yet: its look is approved first (P7.12)")
         markup = f.read_text().strip()
         k = after.find(markup, at)
-        if k < 0 or after[:k] + after[k + len(markup):] != before or inside_tag(after, k):
+        if (k < 0 or after[:k] + after[k + len(markup):] != before or inside_tag(after, k)
+                or not before[:k].endswith(">") or not before[k:].startswith("<")):
             raise UIError(f"{kind} inserts exactly design/additions/{kind}.html, between tags")
     else:
         raise UIError(f"unknown addition {kind}")
@@ -411,7 +448,9 @@ def apply_patches(files, patches, known_rules=None):
             if "add" in p:
                 check_addition(p["add"], text, after, at)
             elif p.get("list"):
-                check_list(text, at, p["old"], p["new"])
+                base = text.index(ctx)
+                for m in re.finditer(re.escape(p["old"]), ctx):
+                    check_list(text, base + m.start(), p["old"], p["new"])
             elif fingerprint(after) != fingerprint(text):
                 raise UIError("changes markup, an attribute other than content, CSS or the script's code (P7.4)")
             out[p["file"]] = after
@@ -459,7 +498,7 @@ PLAIN = {"font-size": "fs", "font-weight": "fw", "font-stretch": "fx", "line-hei
 TIME_PROPS = {"animation", "animation-duration", "animation-delay", "transition", "transition-duration",
               "transition-delay"}
 COLOUR_FN = r"\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^)]*\)"
-COLOUR_VALUE = re.compile(r"#[0-9A-Fa-f]{3,8}\b|" + COLOUR_FN)
+COLOUR_VALUE = re.compile(r"#[0-9A-Fa-f]{3,8}\b|(?i:" + COLOUR_FN + ")")
 NAMED_COLOURS = set("""aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown
 burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray
 darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue
@@ -664,16 +703,17 @@ def literal_problems(css, where):
     probs = []
     css = re.sub(r"@font-face\s*\{[^}]*\}", "", re.sub(r"/\*.*?\*/", "", css, flags=re.S))
     for prop, value in declarations(css):
-        bare = re.sub(r"var\(--[\w-]+\)", "", value)
-        if prop.startswith("--"):
-            continue
-        if COLOUR_VALUE.search(bare) or NAMED.search(bare):
+        bare = re.sub(r"var\(\s*--[\w-]+\s*\)", "", value)
+        if COLOUR_VALUE.search(bare) or NAMED.search(bare):  # a local custom property too: it would carry it in
             probs.append(f"{where}: literal colour in {prop}: {value}")
         elif prop == "font" and bare.strip() not in ("", "inherit"):
             probs.append(f"{where}: the font shorthand: use its longhands through var(): {value}")
         elif prop in SHADOW_PROPS and bare.strip() not in ("", "none"):
             probs.append(f"{where}: literal shadow: {value}")
-        elif (prop in PLAIN or prop.endswith("-radius")) and re.search(r"\d", bare):
+        elif prop.startswith("--"):
+            continue
+        elif (prop in PLAIN or prop.endswith("-radius")) and (re.search(r"\d", bare)
+                                                              or re.search(r"\b(?:bold|bolder|lighter)\b", bare)):
             probs.append(f"{where}: literal {prop}: {value}")
         elif prop in TIME_PROPS and TIME_VALUE.search(bare):
             probs.append(f"{where}: literal duration in {prop}: {value}")
@@ -681,10 +721,12 @@ def literal_problems(css, where):
 
 
 def script_colours(text):
-    """Colours written in TypeScript (comments removed, not URLs)."""
+    """Colours written in TypeScript (comments removed, not URLs), named ones in a JSX colour attribute too."""
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     text = re.sub(r"(?<![:\w'\"])//[^\n]*", "", text)
-    return COLOUR_VALUE.findall(text)
+    named = [v for v in re.findall(r"\b(?:fill|stroke|color|stopColor|floodColor|lightingColor)\s*=\s*\{?\s*[\"'`]([^\"'`]*)",
+                                   text) if NAMED.fullmatch(v.strip())]
+    return COLOUR_VALUE.findall(text) + named
 
 
 def golden_files():
@@ -713,7 +755,7 @@ def check(goldens, tokens_text, css_files, font=None, mockup_font=None, scripts=
     for where, css in css_files:
         errs += literal_problems(css, where)
         local = set(re.findall(r"(--[\w-]+)\s*:", css))
-        errs += [f"{where}: var({n}) is no token of tokens.css" for n in sorted(set(re.findall(r"var\((--[\w-]+)", css)) - names - local)]
+        errs += [f"{where}: var({n}) is no token of tokens.css" for n in sorted(set(re.findall(r"var\(\s*(--[\w-]+)", css)) - names - local)]
     for where, text in scripts:
         errs += [f"{where}: literal colour {c}: colours live in CSS through tokens.css (P9.2)" for c in script_colours(text)]
     if font is not None and hashlib.sha256(font).digest() != hashlib.sha256(mockup_font).digest():
