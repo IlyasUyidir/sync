@@ -121,7 +121,10 @@ ADDITIONS = {  # P7.5: the only additions, each with the rule that allows it
     "mask": "P7.9",
     "reduced-motion": "P7.10",
     "chart": "P7.6",
+    "cash-label": "F9.4",
+    "tva-alert": "F9.12",
 }
+FILE_ADDITIONS = ("demo-badge", "tva-link", "cash-label", "tva-alert")  # each inserts design/additions/<kind>.html
 CHART_ATTRS = ("d", "cx", "cy", "points")
 CHART_VALUE = re.compile(r"[MLHVZmlhvz0-9 .,-]*")
 _N = r"-?\d+(?:\.\d+)?"
@@ -451,14 +454,14 @@ def check_addition(kind, before, after, at):
         if fingerprint(before, chart=True) != fingerprint(after, chart=True) or any(
                 not CHART_GRAMMAR[a].fullmatch(v.strip()) for a, v in drawn):
             raise UIError("a chart patch changes only the numbers of d, cx, cy and points (straight lines)")
-    elif kind in ("demo-badge", "tva-link"):
+    elif kind in FILE_ADDITIONS:
         f = ADDITIONS_DIR / f"{kind}.html"
         if not f.exists():
             raise UIError(f"design/additions/{kind}.html does not exist yet: its look is approved first (P7.12)")
         markup = f.read_text().strip()
         k = after.find(markup, at)
         if (k < 0 or after[:k] + after[k + len(markup):] != before or inside_tag(after, k)
-                or not before[:k].endswith(">") or not before[k:].startswith("<")):
+                or not before[:k].rstrip().endswith(">") or not before[k:].lstrip().startswith("<")):
             raise UIError(f"{kind} inserts exactly design/additions/{kind}.html, between tags")
     else:
         raise UIError(f"unknown addition {kind}")

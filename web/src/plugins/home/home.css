@@ -380,6 +380,28 @@ a.tile:hover {
   fill: var(--c-violet);
 }
 
+/* F9.4, F9.12, G9.4: what the books say needs attention, orange and in words (P7.12: to approve) */
+.tile-chart circle.negative {
+  fill: var(--c-orange);
+}
+
+.tile-head .tile-alert {
+  margin-left: auto;
+  color: var(--c-orange);
+}
+
+.tile-foot .negative,
+.tile-note.negative {
+  color: var(--c-orange);
+}
+
+/* F9.4: the projection's label (P7.5 addition cash-label) */
+.tile-note {
+  font-size: var(--fs-13);
+  color: var(--c-85837d);
+  padding-top: 8px;
+}
+
 /* Latest activity */
 .latest {
   margin-top: 16px;

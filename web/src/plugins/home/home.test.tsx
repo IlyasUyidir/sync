@@ -65,7 +65,7 @@ describe('Home', () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
         <SoFar b={board({ close: null })} session={ilyas} cash={null}
-          weeks={[{ last_day: '2025-07-05' as IsoDate, ending_cash: null }]} />
+          weeks={[{ last_day: '2025-07-05' as IsoDate, ending_cash: null, negative: false }]} />
       </MemoryRouter>,
     );
     expect(html).toContain('<span>Closing June</span><span>—</span>');
@@ -78,7 +78,7 @@ describe('Home', () => {
     const zero = (parseJson('{"a": 0}') as { a: IsoDate }).a as unknown as Parameters<typeof cashPath>[0];
     const html = renderToStaticMarkup(
       <MemoryRouter>
-        <SoFar b={board()} session={ilyas} cash={zero} weeks={[{ last_day: '2025-07-05' as IsoDate, ending_cash: zero }]} />
+        <SoFar b={board()} session={ilyas} cash={zero} weeks={[{ last_day: '2025-07-05' as IsoDate, ending_cash: zero, negative: false }]} />
       </MemoryRouter>,
     );
     expect(html).toContain('aria-label="Cash goes from 0,00 today to 0,00 by 05/07/2025"');
@@ -90,5 +90,36 @@ describe('Home', () => {
     expect(chart.d).toBe('M2 42 H56 V35 H110 V27 H164 V20 H218 V12');
     const june = cashPath(a('115352.60'), ['126752.60', '124232.60', '122912.60', '130112.60'].map(a));
     expect(june.d).toBe('M2 42 H56 V19 H110 V24 H164 V27 H218 V12');
+  });
+
+  test('F9.4 a week ending below 0 is orange and said in words; the projection is labelled as not official', () => {
+    // F9-2's fixture on 24/06/2025: 100,00 today, weeks ending 0,00, −80,00, −30,00, 50,00
+    const a = (s: string) => parseJson(s) as Parameters<typeof cashPath>[0];
+    const ends = ['0.00', '-80.00', '-30.00', '50.00'];
+    const weeks = ends.map((e, i) => ({ last_day: `2025-07-0${i + 1}` as IsoDate, ending_cash: a(e), negative: e.startsWith('-') }));
+    const html = renderToStaticMarkup(
+      <MemoryRouter><SoFar b={board()} session={ilyas} cash={a('100.00')} weeks={weeks} /></MemoryRouter>,
+    );
+    expect(html.match(/<circle class="negative"/g)).toHaveLength(2);
+    expect(html).toContain('<div class="tile-note negative">Below 0 in weeks 2, 3</div>');
+    expect(html).toContain('<div class="tile-note">Projection from due dates — not official</div>');
+    expect(html).toContain('<span>→ 50,00</span>');
+    const last = renderToStaticMarkup(
+      <MemoryRouter><SoFar b={board()} session={ilyas} cash={a('100.00')}
+        weeks={[{ last_day: '2025-07-01' as IsoDate, ending_cash: a('-1.00'), negative: true }]} /></MemoryRouter>,
+    );
+    expect(last).toContain('<span class="negative">→ −1,00</span>');
+    expect(last).toContain('Below 0 in week 1');
+  });
+
+  test('F9.12 the next TVA deadline is orange, with a word, when its alert is set', () => {
+    const tva = (alert: boolean, days: number) => ({ period_from: '2025-05-01', period_to: '2025-05-31', deadline: '2025-06-30',
+      days_left: days, alert, return_id: null, collected: null, deductible: null, due: null });
+    const html = (alert: boolean, days: number) => renderToStaticMarkup(
+      <MemoryRouter><SoFar b={board({ tva: tva(alert, days) })} session={ilyas} cash={null} weeks={[]} /></MemoryRouter>,
+    );
+    expect(html(true, 6)).toContain('<span>TVA return</span><span class="tile-alert">Due soon</span><span>6 days</span>');
+    expect(html(true, -2)).toContain('<span class="tile-alert">Late</span>');
+    expect(html(false, 8)).not.toContain('tile-alert');
   });
 });

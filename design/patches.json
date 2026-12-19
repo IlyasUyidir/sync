@@ -254,5 +254,21 @@
     "new": "@media(prefers-reduced-motion:reduce){*{transition:none!important}#wall canvas,#wall video{display:none!important}#still{display:block!important}}",
     "rule": "P7.10",
     "add": "reduced-motion"
+  },
+  {
+    "file": "app.html",
+    "in": "TVA return</span><span>1 day</span>",
+    "old": "TVA return</span>",
+    "new": "TVA return</span><span style=\"margin-left:auto;color:#B33A0B\">Due soon</span>",
+    "rule": "F9.12",
+    "add": "tva-alert"
+  },
+  {
+    "file": "app.html",
+    "in": "<span>→ 130 112,60</span></div>",
+    "old": "</div>",
+    "new": "</div><div style=\"font-size:13px;color:#85837D;padding-top:8px\">Projection from due dates — not official</div>",
+    "rule": "F9.4",
+    "add": "cash-label"
   }
 ]

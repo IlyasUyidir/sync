@@ -33,14 +33,14 @@ export type Board = {
   late: { count: number; total: Amount; customers: number; max_days: number | null; rows: LateRow[] };
   close: { starts_on: IsoDate; drafts: boolean; bank: boolean; tva: boolean; checklist: boolean; done: number } | null;
   tva: {
-    period_from: IsoDate; deadline: IsoDate; days_left: number; collected: Amount | null; deductible: Amount | null;
-    due: Amount | null;
+    period_from: IsoDate; deadline: IsoDate; days_left: number; alert: boolean; collected: Amount | null;
+    deductible: Amount | null; due: Amount | null;
   } | null;
   latest: Activity[];
 };
 // F9.11: no cash before the first fiscal year, so no projection either.
 type Kpis = { cash: Amount | null };
-type Week = { last_day: IsoDate; ending_cash: Amount | null };
+type Week = { last_day: IsoDate; ending_cash: Amount | null; negative: boolean };
 
 type Kind = 'drafts' | 'bank' | 'inbox' | 'late';
 type Tone = 'orange' | 'violet' | 'muted';
@@ -122,7 +122,9 @@ export function headline(open: Task[]): string {
 
 /** The cash line: today's cash, then each week's ending cash, as steps across the tile (scaled for drawing only). G1.2:
  * scaled in whole cents, rounded half up, never through floating point. */
-export function cashPath(today: Amount, weeks: Amount[]): { d: string; end: [number, number]; start: [number, number] } {
+export function cashPath(today: Amount, weeks: Amount[]): {
+  d: string; end: [number, number]; start: [number, number]; ends: [number, number][];
+} {
   const values = [today, ...weeks].map(centsForDrawing);
   const lo = values.reduce((a, v) => (v < a ? v : a));
   const hi = values.reduce((a, v) => (v > a ? v : a));
@@ -130,7 +132,10 @@ export function cashPath(today: Amount, weeks: Amount[]): { d: string; end: [num
   const x = (i: number) => 2 + (216 * i) / (values.length - 1);
   let d = `M2 ${y(values[0] ?? lo)}`;
   values.slice(1).forEach((v, i) => { d += ` H${x(i + 1)} V${y(v)}`; });
-  return { d, start: [2, y(values[0] ?? lo)], end: [218, y(values.at(-1) ?? lo)] };
+  return {
+    d, start: [2, y(values[0] ?? lo)], end: [218, y(values.at(-1) ?? lo)],
+    ends: values.slice(1).map((v, i): [number, number] => [x(i + 1), y(v)]),
+  };
 }
 
 function TaskCard({ t, selected, just, onPick }: { t: Task; selected: boolean; just: boolean; onPick: () => void }) {
@@ -200,6 +205,7 @@ export function SoFar({ b, session, cash, weeks }: { b: Board; session: Session;
   const end = last?.ending_cash ?? null;
   const ends = weeks.flatMap((w) => (w.ending_cash === null ? [] : [w.ending_cash]));
   const chart = cash === null || ends.length !== weeks.length ? null : cashPath(cash, ends);
+  const below = weeks.flatMap((w, i) => (w.negative ? [String(i + 1)] : []));
   return (
     <section aria-label={`${month} so far`} className="sofar">
       <Link to="/close" className="tile">
@@ -222,7 +228,12 @@ export function SoFar({ b, session, cash, weeks }: { b: Board; session: Session;
         </div>
       </Link>
       <div className="tile">
-        <div className="tile-head"><span>TVA return</span><span>{tva ? plural(tva.days_left, 'day', 'days') : ''}</span></div>
+        <div className="tile-head">
+          <span>TVA return</span>
+          {/* F9.12, F6.49, G9.4: the deadline alert, orange and in words (P7.12: to approve) */}
+          {tva?.alert ? <span className="tile-alert">{tva.days_left < 0 ? 'Late' : 'Due soon'}</span> : null}
+          <span>{tva ? plural(tva.days_left, 'day', 'days') : ''}</span>
+        </div>
         <div className="tile-figure">{tva?.due ? formatAmount(tva.due) : tva ? 'To prepare' : '—'}</div>
         <div className="tile-foot mono">
           <span>{tva?.collected && tva.deductible ? `+${formatAmount(tva.collected)} −${formatAmount(tva.deductible)}` : tva ? monthYear(tva.period_from) : ''}</span>
@@ -241,9 +252,17 @@ export function SoFar({ b, session, cash, weeks }: { b: Board; session: Session;
                 <path d={chart.d} strokeWidth="2.5" strokeLinejoin="round"></path>
                 <circle cx={chart.start[0]} cy={chart.start[1]} r="4"></circle>
                 <circle cx={chart.end[0]} cy={chart.end[1]} r="4"></circle>
+                {/* F9.4, G9.4: a week that ends below 0, orange, and said under the line */}
+                {chart.ends.map(([cx, cy], i) => (weeks[i]?.negative
+                  ? <circle key={weeks[i]?.last_day} className="negative" cx={cx} cy={cy} r="4"></circle> : null))}
               </svg>
             </div>
-            <div className="tile-foot mono"><span>{formatAmount(cash)}</span><span>{`→ ${formatAmount(end)}`}</span></div>
+            <div className="tile-foot mono">
+              <span>{formatAmount(cash)}</span>
+              <span className={last.negative ? 'negative' : undefined}>{`→ ${formatAmount(end)}`}</span>
+            </div>
+            {below.length > 0 ? <div className="tile-note negative">{`Below 0 in ${below.length === 1 ? 'week' : 'weeks'} ${below.join(', ')}`}</div> : null}
+            <div className="tile-note">Projection from due dates — not official</div>
           </>
         )}
       </div>

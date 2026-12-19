@@ -172,6 +172,34 @@ class Golden(unittest.TestCase):
         self.assertEqual(ok["app.html"].count(">KB<"), 1)
         self.assertIn("metric: '2'", ok["app.html"])
 
+    def test_P7_2_home_additions(self):
+        """Home's TVA alert word and cash label (F9.12, F9.4): each inserts exactly its file between two tags, a line break
+        between them allowed; other markup, or the wrong rule → refused."""
+        files = {"app.html": '<div><span>TVA return</span><span>1 day</span></div>\n<div><span>→ 1,00</span></div>\n</div>'}
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tva-alert.html").write_text('<span class="alert">Due soon</span>\n')
+            (Path(d) / "cash-label.html").write_text('<div class="note">Projection</div>\n')
+            with mock.patch.object(ui, "ADDITIONS_DIR", Path(d)):
+                out = ui.apply_patches(files, [
+                    patch(old="TVA return</span>", new='TVA return</span><span class="alert">Due soon</span>', add="tva-alert",
+                          rule="F9.12"),
+                    patch(old="</div>", new='</div><div class="note">Projection</div>', add="cash-label", rule="F9.4",
+                          **{"in": "1,00</span></div>"}),
+                ], RULES | {"F9.12", "F9.4"})
+                self.assertIn('<span>TVA return</span><span class="alert">Due soon</span><span>1 day</span>', out["app.html"])
+                self.assertIn('<span>→ 1,00</span></div><div class="note">Projection</div>\n</div>', out["app.html"])
+                refused = {
+                    "other markup": (patch(old="TVA return</span>", new='TVA return</span><span class="alert" hidden>Due soon</span>',
+                                           add="tva-alert", rule="F9.12"), "tva-alert inserts exactly"),
+                    "inside a word": (patch(old="TVA return", new='TVA <div class="note">Projection</div>return', add="cash-label",
+                                            rule="F9.4"), "cash-label inserts exactly"),
+                    "another rule": (patch(old="TVA return</span>", new='TVA return</span><span class="alert">Due soon</span>',
+                                           add="tva-alert", rule="F9.4"), "needs rule F9.12"),
+                }
+                for why, (p, reason) in refused.items():
+                    with self.subTest(why), self.assertRaisesRegex(ui.UIError, reason):
+                        ui.apply_patches(files, [p], RULES | {"F9.12", "F9.4"})
+
     def test_P7_2_text_field(self):
         """P7.4: the text a text field shows is content; any other value attribute stays code."""
         files = {"app.html": FILES["app.html"],

@@ -107,6 +107,8 @@ test('C8.2 Validate approves each draft the board shows with the version it show
     expect(callAs(db, AYA, 'core', 'draft_submit', { id: ids[1] }).status).toBe(200);
     await page.getByRole('button', { name: 'Validate 2', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText(`${ECR_09}SYNC-ECR-09`);
+    // the refusal shows at once; the board read again shows the edited draft, with its new version
+    await expect(page.getByRole('button', { name: 'Validate 1', exact: true })).toBeEnabled();
     expect(approvals(api)).toEqual(shown);
     expect(boardRows(api)).toEqual([`${ids[1]}:${seen + 1}`]);
     expect(statuses(db, ids)).toBe(`posted:${shown[0]?.split(':')[1]},submitted:${seen + 1}`);
