@@ -58,19 +58,26 @@ test('P8-3 an expired access token → one refresh and the call repeated once; a
   await expect(page.getByRole('alert')).toHaveText('Refresh refused (expired, idle, reused)' + 'SYNC-AUTH-04');
 });
 
-test('F1-3 30 minutes without activity → signed out with the reason shown', async ({ page }) => {
+test('F1-3 30 minutes without activity → signed out with the reason shown, and a reload does not resume the session', async ({ page }) => {
   await serveApi(page, freshCopy('sync_june_0', 'f1_3'));
   await page.clock.install();
   await page.goto('/');
   await signIn(page, ILYAS);
   await home(page);
-  // the user acted at sign-in: refreshes at 9, 18 and 27 minutes; at 36 the last action is too old
-  for (let m = 0; m < 9; m++) {
+  // the user acted at sign-in: refreshes at 9, 18 and 27 minutes; at 30 the last action is too old, though the token runs to 37
+  for (let m = 0; m < 5; m++) {
     await page.clock.fastForward('05:00');
     await page.waitForLoadState('networkidle');
   }
+  await page.clock.fastForward('04:00');
+  await page.waitForLoadState('networkidle');
+  await home(page); // 29 minutes
+  await page.clock.fastForward('01:00');
   await signInPage(page);
   await expect(page.getByRole('alert')).toHaveText('Signed out after 30 minutes without activity');
+  await page.waitForLoadState('networkidle');
+  await page.reload();
+  await signInPage(page); // C1.34: the session ended on the server too
 });
 
 test('F1-8 signing in as another user in tab B → tab A shows "Signed in as someone else in this browser"', async ({ page, context }) => {
@@ -111,8 +118,32 @@ test('F1.1 a temporary password is changed first, then the screen opens', async 
   await page.getByLabel('Current password').fill(AYA[1]);
   await page.getByLabel(/^New password/).fill('short');
   await page.getByRole('button', { name: 'Change password' }).click();
-  await expect(change).toBeVisible(); // the browser refuses fewer than 12 characters before the database sees it
-  await page.getByLabel(/^New password/).fill('Aya-changed-2025');
+  // C1.2: the database decides, and its sentence shows
+  await expect(page.getByRole('alert')).toHaveText('Password must be 12 to 72 bytes and differ from the email' + 'SYNC-AUTH-06');
+  await expect(change).toBeVisible();
+  // 11 characters, 18 bytes: a length the database accepts
+  await page.getByLabel(/^New password/).fill('Ééééé-été-1');
   await page.getByRole('button', { name: 'Change password' }).click();
   await home(page);
+});
+
+test('C1.22 the api stand-in passes the request as sent: no Sync-Client header → refresh refused; a function the role lacks → 403', async ({ page }) => {
+  await serveApi(page, freshCopy('sync_june_0', 'c1_22'));
+  await page.goto('/');
+  await signIn(page, ILYAS);
+  await home(page);
+  const [bare, granted, denied] = await page.evaluate(async () => {
+    const post = (name: string, headers: Record<string, string>, args = {}) => fetch(`/api/rpc/${name}`, {
+      method: 'POST', body: JSON.stringify(args), headers: { 'Content-Type': 'application/json', 'Content-Profile': 'core', ...headers },
+    });
+    const bare = await post('refresh', {});
+    const granted = await post('refresh', { 'Sync-Client': 'web' });
+    const { access_token: t } = await granted.json() as { access_token: string };
+    const denied = await post('user_create', { Authorization: `Bearer ${t}` },
+      { email: 'new@sync-demo.ma', full_name: 'New User', role: 'accountant', temp_password: 'Temporary-pass-1' });
+    return [[bare.status, (await bare.json() as { hint: string }).hint], granted.status, denied.status];
+  });
+  expect(bare).toEqual([401, 'SYNC-AUTH-04']);
+  expect(granted).toBe(200);
+  expect(denied).toBe(403); // F9.8: 42501 is 403 for a signed-in role
 });

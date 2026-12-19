@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { ApiError, call, onAuth, rpc, setToken } from '../api/client';
+import { ApiError, call, currentEpoch, onAuth, rpc, setToken } from '../api/client';
 import { invalidate } from '../api/useRpc';
 import type { IsoDate } from '../format';
 
@@ -19,8 +19,13 @@ export type AuthState =
 type Whoami = { user: { id: string; full_name: string }; role: Role; today: IsoDate; demo: boolean };
 type Token = { access_token: string; expires_in: number };
 type Login = Token & { user: { id: string; role: Role; must_change_password: boolean } };
-type Claims = { sub: string; role: Role; exp: number };
-type Message = { kind: 'token'; token: string } | { kind: 'signout' };
+type Claims = { sub: string; role: Role; sid: string; exp: number };
+/** F1.5: a new token; a session ended (`sid` null: the user signed out, every tab; else that session's tabs only); an action
+ * in another tab of the session (F1.4). */
+type Message =
+  | { kind: 'token'; token: string }
+  | { kind: 'signout'; sid: string | null; reason: Reason | null }
+  | { kind: 'acted' };
 
 // F1.1: the reasons the UI knows itself; a refusal of the database comes with its own sentence and code.
 export const REASONS = {
@@ -32,6 +37,7 @@ export const REASONS = {
 
 const IDLE_MS = 30 * 60_000; // F1.4
 const EARLY_MS = 60_000; // F1.4: about 1 minute before expiry
+const TOLD_MS = 10_000; // F1.4: the other tabs hear of this tab's actions at most this often
 
 const ROLE_NAMES: Record<Role, string> = {
   accountant: 'Accountant', finance_manager: 'Finance manager', auditor: 'Auditor', sysadmin: 'System admin',
@@ -95,7 +101,9 @@ export function createAuth(env: Env) {
   let claims: Claims | null = null;
   let expiresAt = 0;
   let acted = env.now();
+  let told = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
   const subs = new Set<() => void>();
 
   function set(next: AuthState) {
@@ -106,12 +114,61 @@ export function createAuth(env: Env) {
     subs.forEach((f) => f());
   }
 
+  /** This tab only; also starts a new epoch, so the answers still on their way change nothing (F1.5). */
   function drop(reason: Reason | null) {
     clearTimeout(timer);
+    clearTimeout(idleTimer);
     token = null;
     claims = null;
     setToken(null);
     set({ kind: 'out', reason });
+  }
+
+  /** F1.5: the database ended this session: its other tabs drop too, with the same reason, and tell no one. */
+  function ended(reason: Reason) {
+    const sid = claims?.sid ?? null;
+    drop(reason);
+    if (sid) env.channel?.post({ kind: 'signout', sid, reason });
+  }
+
+  /** C1.34, C1.47: the session ends on the server. A token PostgREST refuses, or a session already ended, leaves the
+   * cookie: the call is made again without the token. Never rejects; the tab is signed out either way. */
+  async function logout(): Promise<void> {
+    try {
+      await call('core', 'logout');
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) await call('core', 'logout', {}, true).catch(() => undefined);
+    }
+  }
+
+  const idle = () => env.now() - acted >= IDLE_MS;
+
+  // F1.4: 30 minutes after the last action in any tab of the session, it ends here and on the server.
+  function signOutIdle() {
+    const done = logout(); // sent with the token before the token is dropped
+    const sid = claims?.sid ?? null;
+    drop(REASONS.idle);
+    env.channel?.post({ kind: 'signout', sid, reason: REASONS.idle });
+    void done;
+  }
+
+  function watchIdle() {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (idle()) signOutIdle(); else watchIdle(); }, Math.max(0, acted + IDLE_MS - env.now()));
+  }
+
+  /** An action here (`mine`) or in another tab; after 30 minutes without one (a computer that slept) it comes too late. */
+  function act(mine: boolean) {
+    const signedIn = state.kind === 'in' || state.kind === 'change';
+    if (signedIn && idle()) {
+      signOutIdle();
+      return;
+    }
+    acted = env.now();
+    if (mine && signedIn && acted - told >= TOLD_MS) {
+      told = acted;
+      env.channel?.post({ kind: 'acted' });
+    }
   }
 
   function adopt(t: string, expiresIn: number) {
@@ -120,43 +177,49 @@ export function createAuth(env: Env) {
     expiresAt = env.now() + expiresIn * 1000;
     setToken(t);
     schedule();
+    watchIdle();
   }
 
-  // F1.4: refresh about a minute before expiry while the user is active; else let it lapse and sign out as idle.
+  // F1.4: refresh about a minute before expiry while the user is active; else the idle deadline ends the session.
   function schedule() {
     clearTimeout(timer);
-    const held = token;
-    timer = setTimeout(() => {
-      if (env.now() - acted < IDLE_MS) {
-        void refresh();
-        return;
-      }
-      timer = setTimeout(() => { if (token === held) drop(REASONS.idle); }, Math.max(0, expiresAt - env.now()));
-    }, Math.max(0, expiresAt - EARLY_MS - env.now()));
+    timer = setTimeout(() => { if (!idle()) void refresh(); }, Math.max(0, expiresAt - EARLY_MS - env.now()));
   }
 
   /** P8.5, F1.5: a new access token, unless another tab got one while this one waited for the lock. */
   async function refresh(): Promise<boolean> {
+    if (state.kind !== 'loading' && idle()) {
+      signOutIdle();
+      return false;
+    }
     const before = token;
+    const epoch = currentEpoch();
     return env.lock(async () => {
+      if (epoch !== currentEpoch()) return false;
       if (token !== before) return token !== null;
       try {
         const r = await call<Token>('core', 'refresh', {}, true);
+        if (epoch !== currentEpoch()) return false;
         adopt(r.access_token, r.expires_in);
         env.channel?.post({ kind: 'token', token: r.access_token });
         return true;
       } catch (e) {
-        if (state.kind !== 'loading') drop(reasonOf(e));
+        if (epoch !== currentEpoch() || state.kind === 'loading') return false;
+        if (e instanceof ApiError && e.status === 401) ended(reasonOf(e));
+        else drop(reasonOf(e));
         return false;
       }
     });
   }
 
   async function enter(): Promise<void> {
+    const epoch = currentEpoch();
     try {
       const w = await rpc<Whoami>('core', 'whoami');
+      if (epoch !== currentEpoch()) return;
       set({ kind: 'in', session: { userId: w.user.id, fullName: w.user.full_name, role: w.role, today: w.today, demo: w.demo } });
     } catch (e) {
+      if (epoch !== currentEpoch()) return;
       if (e instanceof ApiError && e.code === 'SYNC-AUTH-05') set({ kind: 'change', reason: null });
       else drop(reasonOf(e));
     }
@@ -164,7 +227,11 @@ export function createAuth(env: Env) {
 
   function heard(m: Message) {
     if (m.kind === 'signout') {
-      if (state.kind !== 'out') drop(null);
+      if (state.kind !== 'out' && (m.sid === null || m.sid === claims?.sid)) drop(m.reason);
+      return;
+    }
+    if (m.kind === 'acted') {
+      if (state.kind === 'in' || state.kind === 'change') act(false);
       return;
     }
     // a tab that is signed out stays so until its user signs in
@@ -185,16 +252,15 @@ export function createAuth(env: Env) {
     /** F1.3: on page load, a token from the refresh cookie. */
     async start(): Promise<void> {
       env.channel?.listen(heard);
-      env.onActivity(() => { acted = env.now(); });
+      env.onActivity(() => act(true));
       onAuth({
         refresh,
-        signedOut: (e) => { if (state.kind !== 'out') drop(reasonOf(e)); },
+        signedOut: (e) => { if (state.kind !== 'out') ended(reasonOf(e)); },
       });
-      if (!(await refresh())) {
-        drop(env.cookies() ? null : REASONS.cookies);
-        return;
-      }
-      await enter();
+      const resumed = await refresh();
+      if (state.kind !== 'loading') return; // a sign-out heard meanwhile (F1.5)
+      if (!resumed) drop(env.cookies() ? null : REASONS.cookies);
+      else await enter();
     },
 
     /** F1.1: throws the refusal (sentence and code) for the form to show. */
@@ -207,19 +273,18 @@ export function createAuth(env: Env) {
       else await enter();
     },
 
-    /** C1.42: then the session goes on (C1.32 no longer holds it). */
+    /** C1.42: then the session goes on (C1.32 no longer holds it). A wrong current password stays on the form (P8.5). */
     async changePassword(old: string, next: string): Promise<void> {
-      await call('core', 'change_password', { old, new: next });
+      await rpc('core', 'change_password', { old, new: next });
       await enter();
     },
 
+    /** F1.5: every tab signs out; never rejects. */
     async signOut(): Promise<void> {
-      try {
-        await call('core', 'logout');
-      } finally {
-        drop(null);
-        env.channel?.post({ kind: 'signout' });
-      }
+      const done = logout(); // sent with the token before the token is dropped
+      drop(null);
+      env.channel?.post({ kind: 'signout', sid: null, reason: null });
+      await done;
     },
   };
 }

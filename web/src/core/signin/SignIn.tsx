@@ -96,7 +96,7 @@ function ChangeForm({ reason }: { reason: Reason | null }) {
           onChange={(e) => setOld(e.target.value)} />
       </div>
       <div className="row"><label htmlFor="new">New password, 12 to 72 characters</label>
-        <input id="new" type="password" autoComplete="new-password" required minLength={12} maxLength={100} value={next}
+        <input id="new" type="password" autoComplete="new-password" required maxLength={100} value={next}
           onChange={(e) => setNext(e.target.value)} />
       </div>
       <Said reason={said ?? reason} />

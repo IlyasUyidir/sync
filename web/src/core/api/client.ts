@@ -12,9 +12,17 @@ export class ApiError extends Error {
 }
 
 let token: string | null = null;
+// F1.5: a new session (from no token) or a dropped one starts a new epoch; an answer to a call of an earlier epoch never
+// signs out, refreshes or repeats in the session of today.
+let epoch = 0;
 
 export function setToken(t: string | null): void {
+  if (t === null || token === null) epoch++;
   token = t;
+}
+
+export function currentEpoch(): number {
+  return epoch;
 }
 
 export function hasToken(): boolean {
@@ -31,8 +39,10 @@ export function onAuth(h: Hooks): void {
 }
 
 // PostgREST refuses a token it cannot accept (PGRST301: a bad signature, e.g. after `make rotate-jwt`, C1.52; PGRST303:
-// expired) before the database sees it: those are refreshed. Any other 401 comes from the database (SYNC-AUTH-03).
+// expired) before the database sees it: those are refreshed. Any other 401 comes from the database (SYNC-AUTH-03), but for
+// a wrong current password, which is the form's refusal and leaves the session as it is (C1.42).
 const TOKEN_REFUSED = new Set(['PGRST301', 'PGRST303']);
+const FORM_REFUSED = 'SYNC-AUTH-01';
 
 async function send(schema: Schema, name: string, args: Record<string, unknown>, anon = false): Promise<Response> {
   const headers: Record<string, string> = {
@@ -55,23 +65,26 @@ async function read<T>(res: Response): Promise<T> {
   return body as T;
 }
 
-/** One call, as it is: no refresh, no sign-out. For login, refresh, logout and change_password. `anon` sends no token:
- * `core.login` and `core.refresh` are called as `anon` (C1.45, C1.46), and PostgREST would run them as the token's role. */
+/** One call, as it is: no refresh, no sign-out. For login, refresh and logout. `anon` sends no token: `core.login` and
+ * `core.refresh` are called as `anon` (C1.45, C1.46), and PostgREST would run them as the token's role. The request, with
+ * the token it carries, is sent before this returns its promise. */
 export async function call<T>(schema: Schema, name: string, args: Record<string, unknown> = {}, anon = false): Promise<T> {
   return read<T>(await send(schema, name, args, anon));
 }
 
-/** P8.5: on a refused token, one refresh and the call repeated once; any other 401 signs out with its reason. */
+/** P8.5: on a refused token, one refresh and the call repeated once; any other 401 signs out with its reason. An answer
+ * that comes after the session it was sent in ended (F1.5) is only returned. */
 export async function rpc<T>(schema: Schema, name: string, args: Record<string, unknown> = {}): Promise<T> {
+  const sent = epoch;
   let res = await send(schema, name, args);
-  if (res.status === 401 && token !== null) {
+  if (res.status === 401 && token !== null && sent === epoch) {
     const state = await res.clone().json().then((b: { code?: string }) => b.code ?? '', () => '');
-    if (TOKEN_REFUSED.has(state) && await hooks.refresh()) res = await send(schema, name, args);
+    if (TOKEN_REFUSED.has(state) && await hooks.refresh() && sent === epoch) res = await send(schema, name, args);
   }
   try {
     return await read<T>(res);
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) hooks.signedOut(e);
+    if (e instanceof ApiError && e.status === 401 && e.code !== FORM_REFUSED && sent === epoch) hooks.signedOut(e);
     throw e;
   }
 }

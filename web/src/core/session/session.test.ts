@@ -1,34 +1,45 @@
 // F1.2 to F1.5, P8.5, G6.2: the session against a fake server, one tab or two.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, rpc } from '../api/client';
+import { ApiError, hasToken, rpc } from '../api/client';
 import { createAuth, REASONS, type Env } from './session';
 
 const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
-const jwt = (sub: string, role: string, n: number) =>
-  `${b64({ alg: 'HS256' })}.${b64({ sub, role, sid: 's', exp: Math.floor(Date.now() / 1000) + 600 })}.sig${n}`;
+const jwt = (sub: string, role: string, n: number, sid = 's') =>
+  `${b64({ alg: 'HS256' })}.${b64({ sub, role, sid, exp: Math.floor(Date.now() / 1000) + 600 })}.sig${n}`;
 
 type Answer = { status: number; body: unknown };
 const ok = (body: unknown): Answer => ({ status: 200, body });
 const refused = (status: number, code: string, message: string, hint: string | null = null): Answer =>
   ({ status, body: { code, message, details: null, hint } });
 
+/** An answer the test gives later: the call waits for it. */
+function held() {
+  let give: (a: Answer) => void = () => undefined;
+  const answer = new Promise<Answer>((resolve) => { give = resolve; });
+  return { answer, give };
+}
+
 /** A server whose answers are queued per function; every call is recorded with its token. */
-function server(answers: Record<string, Answer[]>) {
+function server(answers: Record<string, (Answer | Promise<Answer>)[]>) {
   const calls: { fn: string; token: string | null }[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const fn = url.split('/').at(-1) ?? '';
     const auth = (init.headers as Record<string, string>).Authorization ?? null;
     calls.push({ fn, token: auth?.replace('Bearer ', '') ?? null });
-    const a = answers[fn]?.shift() ?? refused(404, 'PGRST202', `no answer for ${fn}`);
+    const a = await (answers[fn]?.shift() ?? refused(404, 'PGRST202', `no answer for ${fn}`));
     return new Response(JSON.stringify(a.body), { status: a.status });
   });
   return calls;
 }
 
 const WHO = { user: { id: 'u-ilyas', full_name: 'Ilyas Bouazza' }, role: 'finance_manager', today: '2025-06-29', demo: true };
-const token = (n: number, sub = 'u-ilyas', role = 'finance_manager') => ({ access_token: jwt(sub, role, n), expires_in: 600 });
+const token = (n: number, sub = 'u-ilyas', role = 'finance_manager', sid = 's') =>
+  ({ access_token: jwt(sub, role, n, sid), expires_in: 600 });
+const AYA = { user: { id: 'u-aya', full_name: 'Aya Alami' }, role: 'accountant', today: '2025-06-29', demo: true };
+const SAID_03 = { sentence: 'Session ended, sign in again', code: 'SYNC-AUTH-03' };
+const SAID_04 = { sentence: 'Refresh refused (expired, idle, reused)', code: 'SYNC-AUTH-04' };
 
-type Heard = (m: { kind: 'token'; token: string } | { kind: 'signout' }) => void;
+type Heard = Parameters<NonNullable<Env['channel']>['listen']>[0];
 
 function env(over: Partial<Env> = {}) {
   let listener: Heard = () => undefined;
@@ -114,8 +125,9 @@ describe('P8-3', () => {
 
 describe('F1.4, F1-3', () => {
   it('refreshes about a minute before expiry while the user acts; 30 minutes without action → signed out as idle', async () => {
-    const calls = server({ refresh: [ok(token(1)), ok(token(2)), ok(token(3)), ok(token(4))], whoami: [ok(WHO)] });
-    const a = createAuth(env().env);
+    const calls = server({ refresh: [ok(token(1)), ok(token(2)), ok(token(3)), ok(token(4))], whoami: [ok(WHO)], logout: [ok(null)] });
+    const e = env();
+    const a = createAuth(e.env);
     await a.start();
     await vi.advanceTimersByTimeAsync(8 * 60_000);
     expect(calls.filter((c) => c.fn === 'refresh')).toHaveLength(1);
@@ -123,11 +135,47 @@ describe('F1.4, F1-3', () => {
     expect(calls.filter((c) => c.fn === 'refresh')).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(18 * 60_000); // 27 minutes, the action at 0 still counts
     expect(calls.filter((c) => c.fn === 'refresh')).toHaveLength(4);
-    await vi.advanceTimersByTimeAsync(9 * 60_000); // 36: no action for 36 minutes → no refresh
-    expect(calls.filter((c) => c.fn === 'refresh')).toHaveLength(4);
+    await vi.advanceTimersByTimeAsync(3 * 60_000 - 1000); // 29:59
     expect(a.get().kind).toBe('in');
-    await vi.advanceTimersByTimeAsync(60_000); // the token runs out
+    await vi.advanceTimersByTimeAsync(1000); // 30:00, though the token runs to 37
     expect(a.get()).toEqual({ kind: 'out', reason: REASONS.idle });
+    // the session ends on the server too, so a reload cannot resume it; the other tabs of the session are told
+    expect(calls.at(-1)).toMatchObject({ fn: 'logout', token: expect.stringMatching(/\.sig4$/) as unknown });
+    expect(e.posted.at(-1)).toEqual({ kind: 'signout', sid: 's', reason: REASONS.idle });
+  });
+
+  it('an action in another tab of the session keeps this one going; its own actions are told to the others', async () => {
+    let act: () => void = () => undefined;
+    server({ refresh: [1, 2, 3, 4, 5, 6].map((n) => ok(token(n))), whoami: [ok(WHO)] });
+    const e = env({ onActivity: (f) => { act = f; } });
+    const a = createAuth(e.env);
+    await a.start();
+    act();
+    expect(e.posted.at(-1)).toEqual({ kind: 'acted' });
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    e.tell({ kind: 'acted' });
+    await vi.advanceTimersByTimeAsync(29 * 60_000); // 49: the other tab's action at 20 still counts
+    expect(a.get().kind).toBe('in');
+  });
+
+  it('back after a sleep of 31 minutes: the first action, or a refused call, signs out as idle and refreshes nothing', async () => {
+    let act: () => void = () => undefined;
+    const calls = server({
+      refresh: [ok(token(1)), ok(token(2))], whoami: [ok(WHO), ok(WHO)], logout: [ok(null), ok(null)],
+      board: [refused(401, 'PGRST303', 'JWT expired')],
+    });
+    const a = createAuth(env({ onActivity: (f) => { act = f; } }).env);
+    await a.start();
+    vi.setSystemTime(Date.now() + 31 * 60_000); // timers held while the computer slept
+    act();
+    expect(a.get()).toEqual({ kind: 'out', reason: REASONS.idle });
+
+    const b = createAuth(env().env);
+    await b.start();
+    vi.setSystemTime(Date.now() + 31 * 60_000);
+    await expect(rpc('home', 'board')).rejects.toBeInstanceOf(ApiError);
+    expect(b.get()).toEqual({ kind: 'out', reason: REASONS.idle });
+    expect(calls.filter((c) => c.fn === 'refresh')).toHaveLength(2);
   });
 
   it('an action keeps the session going', async () => {
@@ -190,8 +238,86 @@ describe('F1.5, F1-8', () => {
     expect(a.get()).toEqual({ kind: 'out', reason: REASONS.role });
     const f = env();
     const c = await signedIn(f);
-    f.tell({ kind: 'signout' });
+    f.tell({ kind: 'signout', sid: null, reason: null });
     expect(c.get()).toEqual({ kind: 'out', reason: null });
+  });
+
+  it('a session the database ended signs out the other tabs of that session, with its reason; another session ignores it', async () => {
+    const e = env();
+    const a = await signedIn(e);
+    server({ board: [refused(401, 'PT401', 'Session ended, sign in again', 'SYNC-AUTH-03')] });
+    await expect(rpc('home', 'board')).rejects.toBeInstanceOf(ApiError);
+    expect(a.get()).toEqual({ kind: 'out', reason: SAID_03 });
+    const said = e.posted.at(-1);
+    expect(said).toEqual({ kind: 'signout', sid: 's', reason: SAID_03 });
+
+    const f = env();
+    const b = await signedIn(f);
+    f.tell(said as Parameters<Heard>[0]);
+    expect(b.get()).toEqual({ kind: 'out', reason: SAID_03 });
+    expect(f.posted.filter((m) => (m as { kind: string }).kind === 'signout')).toHaveLength(0); // told once, not again
+
+    const g = env();
+    const c = await signedIn(g);
+    g.tell({ kind: 'signout', sid: 'another', reason: SAID_03 });
+    expect(c.get().kind).toBe('in');
+  });
+
+  it('a refresh the database refuses signs out the other tabs too', async () => {
+    server({ refresh: [ok(token(1)), refused(401, 'PT401', 'Refresh refused (expired, idle, reused)', 'SYNC-AUTH-04')], whoami: [ok(WHO)] });
+    const e = env();
+    const a = createAuth(e.env);
+    await a.start();
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    expect(a.get()).toEqual({ kind: 'out', reason: SAID_04 });
+    expect(e.posted.at(-1)).toEqual({ kind: 'signout', sid: 's', reason: SAID_04 });
+  });
+
+  it('a whoami answered after a sign-out heard meanwhile leaves the tab signed out', async () => {
+    const who = held();
+    server({ refresh: [ok(token(1))], whoami: [who.answer] });
+    const e = env();
+    const a = createAuth(e.env);
+    const started = a.start();
+    await vi.advanceTimersByTimeAsync(0);
+    e.tell({ kind: 'signout', sid: null, reason: null });
+    who.give(ok(WHO));
+    await started;
+    expect(a.get()).toEqual({ kind: 'out', reason: null });
+    expect(hasToken()).toBe(false);
+  });
+
+  it('a refresh answered after a sign-out heard meanwhile keeps no token and tells no tab', async () => {
+    const next = held();
+    server({ refresh: [ok(token(1)), next.answer], whoami: [ok(WHO)] });
+    const e = env();
+    const a = createAuth(e.env);
+    await a.start();
+    await vi.advanceTimersByTimeAsync(9 * 60_000); // the refresh is on its way
+    e.tell({ kind: 'signout', sid: null, reason: null });
+    next.give(ok(token(2)));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.get()).toEqual({ kind: 'out', reason: null });
+    expect(hasToken()).toBe(false);
+    expect(e.posted).not.toContainEqual({ kind: 'token', token: jwt('u-ilyas', 'finance_manager', 2) });
+  });
+
+  it('a 401 answering a call of an earlier sign-in does not sign out the user who signed in since', async () => {
+    const board = held();
+    server({
+      refresh: [ok(token(1))], whoami: [ok(WHO), ok(AYA)], board: [board.answer], logout: [ok(null)],
+      login: [ok({ ...token(2, 'u-aya', 'accountant', 't'), user: { id: 'u-aya', role: 'accountant', must_change_password: false } })],
+    });
+    const a = createAuth(env().env);
+    await a.start();
+    const pending = rpc('home', 'board');
+    await vi.advanceTimersByTimeAsync(0);
+    await a.signOut();
+    await a.signIn('aya@sync-demo.ma', 'Aya-demo-2025');
+    board.give(refused(401, 'PT401', 'Session ended, sign in again', 'SYNC-AUTH-03'));
+    await expect(pending).rejects.toBeInstanceOf(ApiError);
+    expect(a.get()).toMatchObject({ kind: 'in', session: { userId: 'u-aya' } });
+    expect(hasToken()).toBe(true);
   });
 
   it('a signed-out tab stays signed out when another tab signs in', async () => {
@@ -222,6 +348,47 @@ describe('F1.1', () => {
     expect(a.get().kind).toBe('in');
   });
 
+  it('change_password: a refused token is refreshed and the change sent again; a wrong current password stays on the form', async () => {
+    const calls = server({
+      refresh: [refused(401, 'PT401', 'Refresh refused (expired, idle, reused)', 'SYNC-AUTH-04'), ok(token(2))],
+      login: [ok({ ...token(1), user: { id: 'u-ilyas', role: 'finance_manager', must_change_password: true } })],
+      change_password: [refused(401, 'PT401', 'Email or password is wrong', 'SYNC-AUTH-01'), refused(401, 'PGRST303', 'JWT expired'), ok(null)],
+      whoami: [ok(WHO)],
+    });
+    const a = createAuth(env().env);
+    await a.start();
+    await a.signIn('ilyas@sync-demo.ma', 'Temporary-pass-1');
+    await expect(a.changePassword('wrong-current-1', 'A-new-password-2')).rejects.toMatchObject({ code: 'SYNC-AUTH-01' });
+    expect(a.get()).toEqual({ kind: 'change', reason: null });
+    await a.changePassword('Temporary-pass-1', 'A-new-password-2');
+    expect(a.get().kind).toBe('in');
+    expect(calls.map((c) => c.fn)).toEqual(['refresh', 'login', 'change_password', 'change_password', 'refresh', 'change_password', 'whoami']);
+  });
+
+  it('change_password in an ended session → the sign-in page with its reason', async () => {
+    server({
+      refresh: [refused(401, 'PT401', 'Refresh refused (expired, idle, reused)', 'SYNC-AUTH-04')],
+      login: [ok({ ...token(1), user: { id: 'u-ilyas', role: 'finance_manager', must_change_password: true } })],
+      change_password: [refused(401, 'PT401', 'Session ended, sign in again', 'SYNC-AUTH-03')],
+    });
+    const a = createAuth(env().env);
+    await a.start();
+    await a.signIn('ilyas@sync-demo.ma', 'Temporary-pass-1');
+    await expect(a.changePassword('Temporary-pass-1', 'A-new-password-2')).rejects.toBeInstanceOf(ApiError);
+    expect(a.get()).toEqual({ kind: 'out', reason: SAID_03 });
+  });
+
+  it('sign-out with a token the API refuses ends the session through the cookie, and never rejects', async () => {
+    const calls = server({ refresh: [ok(token(1))], whoami: [ok(WHO)], logout: [refused(401, 'PGRST301', 'JWSInvalidSignature'), ok(null)] });
+    const e = env();
+    const a = createAuth(e.env);
+    await a.start();
+    await expect(a.signOut()).resolves.toBeUndefined();
+    expect(calls.slice(-2)).toEqual([{ fn: 'logout', token: jwt('u-ilyas', 'finance_manager', 1) }, { fn: 'logout', token: null }]);
+    expect(a.get()).toEqual({ kind: 'out', reason: null });
+    expect(e.posted.at(-1)).toEqual({ kind: 'signout', sid: null, reason: null });
+  });
+
   it('sign-out calls core.logout, drops the token and tells the other tabs', async () => {
     const calls = server({ refresh: [ok(token(1))], whoami: [ok(WHO)], logout: [ok(null)] });
     const e = env();
@@ -230,7 +397,7 @@ describe('F1.1', () => {
     await a.signOut();
     expect(calls.at(-1)).toEqual({ fn: 'logout', token: jwt('u-ilyas', 'finance_manager', 1) });
     expect(a.get()).toEqual({ kind: 'out', reason: null });
-    expect(e.posted.at(-1)).toEqual({ kind: 'signout' });
+    expect(e.posted.at(-1)).toEqual({ kind: 'signout', sid: null, reason: null });
     server({ board: [refused(401, 'PT401', 'Session ended, sign in again', 'SYNC-AUTH-03')] });
     await expect(rpc('home', 'board')).rejects.toBeInstanceOf(ApiError);
   });

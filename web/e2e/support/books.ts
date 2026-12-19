@@ -45,12 +45,13 @@ type Reply = { status: number; body: string; cookie: string | null };
 
 /** One request, as PostgREST runs it: a transaction with the request's settings, the pre-request check, the call. */
 function run(db: string, schema: string, fn: string, args: Record<string, unknown>, claims: Claims | null,
-  cookies: Record<string, string>): Reply {
+  cookies: Record<string, string>, client: string | undefined): Reply {
   // PostgREST answers a set-returning function with a JSON array, any other with its value.
   const set = psql(db, `SELECT proretset FROM pg_proc WHERE oid = ${q(`${schema}.${fn}`)}::regproc;`) === 't';
   const named = Object.entries(args).map(([k, v]) => `${k} => ${v === null ? 'NULL' : q(String(v))}`).join(', ');
   const value = set ? `(SELECT coalesce(json_agg(x), '[]') FROM ${schema}.${fn}(${named}) x)` : `to_json(${schema}.${fn}(${named}))`;
-  const headers = { 'x-forwarded-for': '10.77.0.20', 'user-agent': 'sync-e2e', 'sync-client': 'web' };
+  // C1.22: the request's own Sync-Client, absent when the app left it out
+  const headers = { 'x-forwarded-for': '10.77.0.20', 'user-agent': 'sync-e2e', ...(client === undefined ? {} : { 'sync-client': client }) };
   // json_agg breaks lines between rows; a newline is never inside a JSON string (it is escaped there), so join them.
   const { out, err } = psqlRun(db, `\\set VERBOSITY verbose
 \\o /dev/null
@@ -73,7 +74,9 @@ COMMIT;`, false);
   if (error) {
     const [, state = '', message = ''] = error;
     const hint = /\nHINT:\s+(.*)/.exec(first)?.[1] ?? null;
-    const status = /^PT\d{3}$/.test(state) ? Number(state.slice(2)) : state === 'P0002' ? 404 : 400;
+    // PostgREST's statuses: PTnnn as written; 42501 is 403 for a signed-in role, 401 for anon (F9.8)
+    const status = /^PT\d{3}$/.test(state) ? Number(state.slice(2)) : state === 'P0002' ? 404
+      : state === '42501' ? (claims ? 403 : 401) : 400;
     return { status, body: JSON.stringify({ code: state, message, details: null, hint }), cookie: null };
   }
   const [body = 'null', hdrs = '', status = ''] = out.split('\n').slice(-3);
@@ -117,11 +120,11 @@ export async function serveApi(page: Page, db: string, as?: readonly [string, st
     }
     let first: string | null = null;
     if (as && fn === 'refresh' && !cookies['__Host-sync_rt']) {
-      const login = run(db, 'core', 'login', { email: as[0], password: as[1] }, null, {});
+      const login = run(db, 'core', 'login', { email: as[0], password: as[1] }, null, {}, 'web');
       first = login.cookie;
       cookies = { '__Host-sync_rt': /__Host-sync_rt=([^;]*)/.exec(first ?? '')?.[1] ?? '' };
     }
-    const r = run(db, schema, fn, args, claims, cookies);
+    const r = run(db, schema, fn, args, claims, cookies, req.headers()['sync-client']);
     const cookie = r.cookie ?? first;
     await route.fulfill({
       status: r.status, contentType: 'application/json', body: r.body, headers: cookie ? { 'set-cookie': cookie } : {},
