@@ -1,7 +1,8 @@
 import { CalendarIcon, ChevronIcon, SearchIcon } from '../icons';
 import './header.css';
 
-type Props = { title: string; headline: string; period: string };
+/** Without `period`, no period button: a page that reads no books (F1.23). */
+type Props = { title: string; headline: string; period?: string | undefined };
 
 export function Header({ title, headline, period }: Props) {
   return (
@@ -10,7 +11,7 @@ export function Header({ title, headline, period }: Props) {
       <p className="header-headline">{headline}</p>
       <span className="header-space"></span>
       <div className="header-tools">
-        <button type="button" className="period"><CalendarIcon />{period}<ChevronIcon /></button>
+        {period === undefined ? null : <button type="button" className="period"><CalendarIcon />{period}<ChevronIcon /></button>}
         <button type="button" className="search" title="Search or do anything" aria-label="Search or do anything">
           <SearchIcon /><span className="search-label">Search</span><kbd>⌘K</kbd>
         </button>

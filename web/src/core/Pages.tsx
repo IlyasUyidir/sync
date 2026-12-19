@@ -17,7 +17,7 @@ export function Refusal({ sentence, code }: { sentence: string; code: string }) 
 function Titled({ session, title, children }: { session: Session; title: string; children?: ReactNode }) {
   return (
     <>
-      <Header title={title} headline="" period={monthYear(session.today)} />
+      <Header title={title} headline="" period={session.role === 'sysadmin' ? undefined : monthYear(session.today)} />
       {children}
     </>
   );

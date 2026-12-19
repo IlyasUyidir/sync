@@ -88,12 +88,12 @@ function jobTile(head: string, j: Job) {
 export function AdminHome({ session }: { session: Session }) {
   const s = useRpc<AdminSummary>('home', 'admin_summary');
   const title = monthName(session.today);
-  if (!s) return <Header title={title} headline="" period={monthYear(session.today)} />;
+  if (!s) return <Header title={title} headline="" />;
   return (
     <>
       <Header title={title}
         headline={s.suspicious === 0 ? 'Nothing suspicious in 24 hours' : `${plural(s.suspicious, 'suspicious event', 'suspicious events')} in 24 hours`}
-        period={monthYear(session.today)} />
+      />
       <section aria-label="Last 24 hours" className="summary">
         <Tile head="Failed sign-ins" side="24 hours" figure={String(s.failed_sign_ins)} foot="" />
         <Tile head="Locks" side="24 hours" figure={String(s.locks)} foot="" />

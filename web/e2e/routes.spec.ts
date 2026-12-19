@@ -50,6 +50,8 @@ test('F1-4 sysadmin pages never call a books endpoint; the auditor\'s Home reads
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('June');
   for (const item of ['Users', 'Security', 'Technical logs', 'Home']) {
     await page.getByRole('navigation', { name: 'Screens' }).getByRole('link', { name: item }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.locator('.period')).toHaveCount(0); // F1.23: no period of the books on a sysadmin page
   }
   await page.goto('/audit');
   await page.waitForLoadState('networkidle');
