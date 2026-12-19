@@ -4,7 +4,7 @@ import { createBrowserRouter, Navigate, RouterProvider, type RouteObject } from 
 import './core/tokens.css';
 import './core/base.css';
 import { Failed, Settings, Unbuilt } from './core/Pages';
-import { SCREENS, type Screen } from './core/routes';
+import { PAGES, type Screen } from './core/routes';
 import { Shell, useSession } from './core/Shell';
 import { auth } from './core/session/session';
 import { SignIn } from './core/signin/SignIn';
@@ -20,12 +20,8 @@ const BUILT: Partial<Record<Screen, RouteObject>> = {
   settings: { element: <Settings /> },
 };
 
-const pages: RouteObject[] = (Object.keys(SCREENS) as Screen[]).flatMap((s) => {
-  const route = { errorElement: <Failed />, element: <Unbuilt screen={s} />, ...BUILT[s] };
-  return s === 'settings'
-    ? [{ ...route, path: '/settings' }, { ...route, path: '/settings/:part' }]
-    : [{ ...route, path: SCREENS[s].path }];
-});
+const pages: RouteObject[] = PAGES.map(({ path, screen }) =>
+  ({ path, errorElement: <Failed />, element: <Unbuilt screen={screen} />, ...BUILT[screen] }));
 
 const router = createBrowserRouter([
   { path: '/', element: <SignIn />, errorElement: <Failed /> },

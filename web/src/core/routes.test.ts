@@ -1,7 +1,7 @@
 // @vitest-environment node
 // P8.6, F1.6 to F1.10: the rails and the route rights, role by role.
 import { describe, expect, it } from 'vitest';
-import { allowed, rail, SCREENS } from './routes';
+import { allowed, rail, SCREENS, screenOf } from './routes';
 import type { Role } from './session/session';
 
 const labels = (r: Role) => rail(r).map((s) => SCREENS[s].label);
@@ -33,5 +33,17 @@ describe('F1.10, F1.23', () => {
     expect(allowed('accountant', '/settings/company')).toBe(false); // F1.14
     expect(allowed('finance_manager', '/settings/company')).toBe(true); // F1.15
     expect(allowed('finance_manager', '/nowhere')).toBe(false);
+  });
+});
+
+describe('P8.6', () => {
+  it('the guard reads a path as the router does: any case, decoded, whole', () => {
+    expect(screenOf('/Journal')).toBe('journal'); // the router matches without case
+    expect(allowed('sysadmin', '/Journal')).toBe(false);
+    expect(allowed('accountant', '/Settings/company')).toBe(false);
+    expect(allowed('accountant', '/settings/%70arties')).toBe(true); // the router decodes the part
+    expect(screenOf('/users/other')).toBeNull(); // no page has it: the router's wildcard opens Home
+    expect(screenOf('/settings/parties/other')).toBeNull();
+    expect(screenOf('/settings')).toBe('settings');
   });
 });

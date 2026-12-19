@@ -491,3 +491,22 @@ a.tile:hover {
   color: var(--c-muted);
   text-align: right;
 }
+
+/* P7.11: narrower, kind and time, then the user, then the whole object on its own line */
+@media (max-width: 1100px) {
+  .event {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--gap-4) var(--gap-16);
+  }
+
+  .event-object {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .event-when {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}

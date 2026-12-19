@@ -1,4 +1,5 @@
 // P8.6, F1.6 to F1.10: every route, the roles that may open it, and each role's rail in its order.
+import { matchRoutes } from 'react-router';
 import type { Role } from './session/session';
 
 export type Screen =
@@ -46,17 +47,26 @@ export function rail(role: Role): Screen[] {
   return RAILS[role];
 }
 
-/** The screen a path opens, or null when no route has it. */
-export function screenOf(path: string): Screen | null {
-  const first = `/${path.split('/')[1] ?? ''}`;
-  return (Object.keys(SCREENS) as Screen[]).find((s) => SCREENS[s].path === first) ?? null;
+/** P8.6: the pages, as the router has them; the guard and the sign-in page match paths through the same list, so all
+ * three read a path alike (any case, decoded, whole). */
+export const PAGES: { path: string; screen: Screen }[] = (Object.keys(SCREENS) as Screen[]).flatMap((s): { path: string; screen: Screen }[] =>
+  s === 'settings'
+    ? [{ path: '/settings', screen: s }, { path: '/settings/:part', screen: s }]
+    : [{ path: SCREENS[s].path, screen: s }]);
+
+function match(path: string): { screen: Screen; part: string | undefined } | null {
+  const m = matchRoutes(PAGES, path)?.[0];
+  return m ? { screen: m.route.screen, part: m.params.part } : null;
 }
 
-/** F1.10: may this role open this path? A path no route has is nobody's. */
+/** The screen a path opens, or null when no page has it (the router then opens Home). */
+export function screenOf(path: string): Screen | null {
+  return match(path)?.screen ?? null;
+}
+
+/** F1.10: may this role open this path? A path no page has is nobody's. */
 export function allowed(role: Role, path: string): boolean {
-  const s = screenOf(path);
-  if (!s || !SCREENS[s].roles.includes(role)) return false;
-  if (s !== 'settings') return true;
-  const part = path.split('/')[2];
-  return part === undefined || part === '' || (SETTINGS[role] ?? []).includes(part);
+  const m = match(path);
+  if (!m || !SCREENS[m.screen].roles.includes(role)) return false;
+  return m.screen !== 'settings' || m.part === undefined || (SETTINGS[role] ?? []).includes(m.part);
 }
