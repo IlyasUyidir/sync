@@ -251,6 +251,7 @@
 
 .act:hover {
   background: var(--c-372a8c);
+  color: var(--c-ffffff); /* a link act keeps its white, which the mockup writes inline */
 }
 
 /* June so far */

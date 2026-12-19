@@ -47,6 +47,8 @@ type Row = { key: string; a: string; b: string; note: string; tone: Tone; amount
 type Task = {
   kind: Kind; title: string; metric: string; sub: string; open: boolean; status: string; tone: Tone; from: string;
   to: string; left: string; right: string; same: boolean; unit: string; act: string | null; href: string; go: string;
+  /** the act opens its screen, as the mockup's link branch does (a Bank or Inbox task is done there) */
+  link: boolean;
   rows: Row[];
 };
 
@@ -64,7 +66,7 @@ export function tasks(b: Board, session: Session): Task[] {
     from: d.makers.map(firstName).join(', '), to: firstName(session.fullName), left: formatAmount(d.total), right: ZERO,
     same: false, unit: plural(d.count, 'draft', 'drafts'),
     // R.6, P8.4: only a finance manager validates, and never their own drafts, which their list does not hold
-    act: session.role === 'finance_manager' ? `Validate ${d.count}` : null, href: '/journal', go: 'Open in Journal',
+    act: session.role === 'finance_manager' ? `Validate ${d.count}` : null, href: '/journal', go: 'Open in Journal', link: false,
     rows: d.rows.map((r) => {
       const receipt = r.document || r.invoice_id !== null;
       return {
@@ -81,7 +83,7 @@ export function tasks(b: Board, session: Session): Task[] {
     open: k.open > 0 || !isZero(k.gap),
     status: bankBlocks ? `Blocks ${month}` : 'Ready', tone: bankBlocks ? 'orange' : 'violet', from: 'statement',
     to: 'books', left: formatAmount(k.statement), right: formatAmount(k.ledger), same: isZero(k.gap),
-    unit: plural(k.open, 'line', 'lines'), act: 'Reconcile', href: '/bank', go: 'Open Bank',
+    unit: plural(k.open, 'line', 'lines'), act: 'Reconcile', href: '/bank', go: 'Open Bank', link: true,
     rows: k.rows.map((r, i) => ({
       key: `${r.side}${i}`, a: r.label, b: formatDate(r.date), note: r.side === 'statement' ? 'not booked' : 'on its way',
       tone: r.side === 'statement' ? 'orange' : 'muted', amount: formatAmount(r.amount, true),
@@ -92,7 +94,7 @@ export function tasks(b: Board, session: Session): Task[] {
     kind: 'inbox', title: 'Inbox', metric: String(n.count), sub: `${n.count} new`, open: n.count > 0, status: 'Ready',
     tone: 'violet', from: 'paper', to: 'drafts', left: String(n.count), right: '0', same: false,
     unit: plural(n.count, 'document', 'documents'),
-    act: 'Open Inbox', href: '/inbox', go: 'Open Inbox',
+    act: 'Open Inbox', href: '/inbox', go: 'Open Inbox', link: true,
     rows: n.rows.map((r) => ({
       key: r.document_id, a: r.filename, b: firstName(r.received_by_name), note: '', tone: 'muted', amount: '',
     })),
@@ -102,7 +104,7 @@ export function tasks(b: Board, session: Session): Task[] {
     kind: 'late', title: 'Late customers', metric: formatAmount(l.total),
     sub: `${plural(l.customers, 'customer', 'customers')}, ${l.max_days ?? 0}d max`, open: l.count > 0, status: 'Late',
     tone: 'orange', from: 'owed', to: 'collected', left: formatAmount(l.total), right: ZERO, same: false,
-    unit: plural(l.customers, 'customer', 'customers'), act: `Remind ${l.customers}`, href: '/invoices', go: 'Open Invoices',
+    unit: plural(l.customers, 'customer', 'customers'), act: `Remind ${l.customers}`, href: '/invoices', go: 'Open Invoices', link: false,
     rows: l.rows.map((r) => ({
       key: r.invoice_id, a: r.party_name, b: r.number, note: plural(r.days_late, 'day', 'days'), tone: 'orange',
       amount: formatAmount(r.amount),
@@ -178,7 +180,7 @@ function TaskPanel({ t, act }: { t: Task; act: Act | null }) {
       </div>
       <div className="task-actions">
         <Link className="out" to={t.href}>{t.go}</Link>
-        {t.act === null ? null : (
+        {t.act === null ? null : t.link ? <Link className="act" to={t.href}>{t.act}</Link> : (
           <button type="button" className="act" disabled={act?.busy ?? false} onClick={act?.run}>{t.act}</button>
         )}
       </div>

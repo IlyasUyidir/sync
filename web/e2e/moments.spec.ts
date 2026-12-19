@@ -63,3 +63,17 @@ test('C8.2 Validate approves each draft the board shows with the version it show
   expect(psql(db2, `SELECT string_agg(status::text, ',' ORDER BY array_position('{${shown.join(',')}}'::uuid[], id))
     FROM core.draft_entry WHERE id = ANY('{${shown.join(',')}}'::uuid[]);`)).toBe('posted,draft');
 });
+
+test('F9.23 Reconcile opens Bank and Open Inbox opens Inbox, where their tasks are done', async ({ page }) => {
+  await openHome(page, freshCopy('sync_june_0', 'f9_23'));
+  const panel = (name: string) => page.getByRole('region', { name });
+  await page.getByRole('tab', { name: /^Bank(?:\s|$)/ }).click();
+  await panel('Bank').locator('.act').click();
+  await expect(page).toHaveURL(/\/bank$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bank');
+  await page.goBack();
+  await page.getByRole('tab', { name: /^Inbox(?:\s|$)/ }).click();
+  await panel('Inbox').locator('.act').click();
+  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Inbox');
+});
