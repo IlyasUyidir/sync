@@ -3,7 +3,7 @@
 
   python3 scripts/ui.py golden     take design/Sync.html apart into design/golden/, then apply design/patches.json
   python3 scripts/ui.py font       copy the mockup's Archivo font and its licence into web/public/fonts/
-  python3 scripts/ui.py tokens     print the tokens.css the golden needs (to start or refresh web/src/core/tokens.css)
+  python3 scripts/ui.py tokens     print the tokens.css both golden files need (to start or refresh web/src/core/tokens.css)
   python3 scripts/ui.py check      tokens.css against the golden, literal values in web/src, the font file; exit 1 on a failure
 """
 import base64
@@ -75,8 +75,14 @@ ADDITIONS = {  # P7.5: the only additions, each with the rule that allows it
     "mask": "P7.9",
     "reduced-motion": "P7.10",
 }
-COLOUR = re.compile(r"#[0-9A-Fa-f]{3,8}\b|rgba?\(")
-UNIT = re.compile(r"\d(?:px|em|rem|%|s|ms|deg|fr)\b")
+ADDITIONS_DIR = ROOT / "design/additions"
+CONTENT_ATTRS = ("title", "aria-label", "alt", "placeholder")
+DATA_ATTRS = CONTENT_ATTRS + ("list", "value", "href", "data-key", "hint-placeholder-val")  # bound to data or handlers
+COLOUR = re.compile(r"#[0-9A-Fa-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(")
+UNIT = re.compile(r"\d(?:px|em|rem|%|s|ms|deg|fr|vh|vw)\b")
+REDUCED = re.compile(r"@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{")
+NUMBER = re.compile(r"\d+(?:\.\d+)?")
+WORD = re.compile(r"[A-Za-z_$][\w$]*")
 
 
 def rule_ids():
@@ -86,20 +92,140 @@ def rule_ids():
     return ids
 
 
-def css_property_names(files):
-    names = set()
-    for text in files.values():
-        names.update(re.findall(r"(?<![\w-])([a-z][a-z-]+)\s*:\s*[^;{}'\"]", " ".join(css_texts(text))))
-    return {n for n in names if "-" in n or n in CSS_WORDS}
+def strip_reduced(css):
+    """CSS without its prefers-reduced-motion rules."""
+    out, pos = [], 0
+    for m in REDUCED.finditer(css):
+        if m.start() < pos:
+            continue
+        depth, i = 1, m.end()
+        while i < len(css) and depth:
+            depth += {"{": 1, "}": -1}.get(css[i], 0)
+            i += 1
+        out.append(css[pos:m.start()])
+        pos = i
+    return "".join(out) + css[pos:]
 
 
-CSS_WORDS = {"color", "background", "border", "margin", "padding", "width", "height", "top", "left", "right",
-             "bottom", "display", "flex", "gap", "inset", "opacity", "outline", "overflow", "position", "transform",
-             "transition", "animation", "filter", "cursor", "fill", "stroke", "translate", "content"}
+def style_keys(html):
+    """Keys a template binds into markup other than text and content attributes: their literals set the look."""
+    keys = set()
+    for tag in re.findall(r"<[^>]*\{\{[^>]*>", html):
+        for name, value in re.findall(r'([\w:-]+)="([^"]*)"', tag):
+            if name not in DATA_ATTRS and not name.lower().startswith("on"):
+                keys.update(re.findall(r"\{\{(?:[\w$]+\.)*(\w+)\}\}", value))
+    return keys
 
 
-def check_content(old, new, css_names):
-    """P7.4: a patch changes content only."""
+def block_end(src, open_at):
+    """Index just past the bracket that closes the one at `open_at`."""
+    depth, i = 0, open_at
+    while i < len(src):
+        depth += {"{": 1, "}": -1}.get(src[i], 0)
+        i += 1
+        if depth == 0:
+            break
+    return i
+
+
+def css_like(lit):
+    body = lit[1:-1]
+    return bool(COLOUR.search(body) or UNIT.search(body) or re.search(r"[a-z-]+\s*:\s*[^;:]+;", body))
+
+
+def js_shape(src, locked_keys, reduced=False):
+    """The script with its data abstracted: string and number literals become placeholders, except the per-screen
+    CSS (STYLES), the literals of keys bound into markup, and any literal that reads as CSS."""
+    out, i, n = [], 0, len(src)
+    depth, lock_depth, prev = 0, None, ""
+    m = re.search(r"const STYLES = \{", src)
+    styles = (m.start(), block_end(src, m.end() - 1)) if m else (-1, -1)
+    while i < n:
+        ch = src[i]
+        if i == styles[0]:
+            css = src[styles[0]:styles[1]]
+            out.append(strip_reduced(css) if reduced else css)
+            i = styles[1]
+            continue
+        if src.startswith("//", i):
+            j = src.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        if ch in "'\"`":
+            j = i + 1
+            while j < n and src[j] != ch:
+                j += 2 if src[j] == "\\" else 1
+            lit = src[i:j + 1]
+            out.append(lit if lock_depth is not None or css_like(lit) else "'·'")
+            i, prev = j + 1, "lit"
+            continue
+        if ch == "/" and prev in ("", "(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "return"):
+            j = i + 1
+            while j < n and src[j] not in "/\n":
+                j += 2 if src[j] == "\\" else 1
+            out.append(src[i:j + 1])
+            i, prev = j + 1, "lit"
+            continue
+        w = WORD.match(src, i)
+        if w:
+            word = w.group(0)
+            if lock_depth is None and word in locked_keys and re.match(r"\s*:(?!:)", src[w.end():w.end() + 20]):
+                lock_depth = depth
+            out.append(word)
+            i, prev = w.end(), word
+            continue
+        d = NUMBER.match(src, i)
+        if d:
+            out.append(d.group(0) if lock_depth is not None else "#")
+            i, prev = d.end(), "lit"
+            continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if lock_depth is not None and depth < lock_depth:
+                lock_depth = None
+        elif ch in ",;" and lock_depth is not None and depth == lock_depth:
+            lock_depth = None
+        if not ch.isspace():
+            out.append(ch)
+            prev = ch
+        i += 1
+    return " ".join(out)
+
+
+def tags_of(segment):
+    attrs = "|".join(CONTENT_ATTRS)
+    return "".join(re.sub(r'(?<![\w-])(%s)="[^"]*"' % attrs, r"\1=·", t) for t in re.findall(r"<[^>]*>", segment))
+
+
+def fingerprint(html, reduced=False):
+    """What a content patch may not change (P7.4): tags and their attributes (not the content attributes), CSS,
+    and the script's code."""
+    keys = style_keys(html)
+    parts, pos = [], 0
+    for m in re.finditer(r"(<script\b[^>]*>)(.*?)</script>|(<style\b[^>]*>)(.*?)</style>", html, re.S):
+        parts.append(tags_of(html[pos:m.start()]))
+        if m.group(1):
+            raw = "application/octet-stream" in m.group(1)
+            parts.append(m.group(1) + (m.group(2) if raw else js_shape(m.group(2), keys, reduced)))
+        else:
+            parts.append(m.group(3) + (strip_reduced(m.group(4)) if reduced else m.group(4)))
+        pos = m.end()
+    parts.append(tags_of(html[pos:]))
+    return "\n".join(parts)
+
+
+def inside_tag(text, at):
+    return text.rfind("<", 0, at) > text.rfind(">", 0, at)
+
+
+def check_content(old, new):
+    """P7.4: early, readable refusals; the fingerprint decides."""
     for side in (old, new):
         if re.search(r"[<>]", side):
             raise UIError("holds markup")
@@ -107,30 +233,33 @@ def check_content(old, new, css_names):
             raise UIError("holds a style attribute")
         if COLOUR.search(side) or UNIT.search(side):
             raise UIError("holds a colour or a CSS length or time")
-        for name in re.findall(r"(?<![\w-])([a-z][a-z-]*)\s*:", side):
-            if name in css_names:
-                raise UIError(f"holds the CSS property {name}")
 
 
-def check_addition(kind, old, new):
-    """P7.5: what each kind of addition may change."""
+def check_addition(kind, before, after, at):
+    """P7.5: what each kind of addition may change; `at` is where the patch wrote in `after`."""
     if kind == "mask":
-        i = new.find(" data-mask")
-        if i < 0 or new[:i] + new[i + len(" data-mask"):] != old:
-            raise UIError("a mask adds only data-mask")
+        k = after.find(" data-mask", at)
+        if k < 0 or after[:k] + after[k + len(" data-mask"):] != before or not inside_tag(after, k):
+            raise UIError("a mask adds only data-mask, inside one tag")
     elif kind == "reduced-motion":
-        if "prefers-reduced-motion" not in old or new.count("prefers-reduced-motion") != old.count("prefers-reduced-motion"):
-            raise UIError("a reduced-motion fix changes only a prefers-reduced-motion rule")
-    elif kind not in ADDITIONS:
+        if fingerprint(before, reduced=True) != fingerprint(after, reduced=True):
+            raise UIError("a reduced-motion fix changes only prefers-reduced-motion rules")
+    elif kind in ("demo-badge", "tva-link"):
+        f = ADDITIONS_DIR / f"{kind}.html"
+        if not f.exists():
+            raise UIError(f"design/additions/{kind}.html does not exist yet: its look is approved first (P7.12)")
+        markup = f.read_text().strip()
+        k = after.find(markup, at)
+        if k < 0 or after[:k] + after[k + len(markup):] != before or inside_tag(after, k):
+            raise UIError(f"{kind} inserts exactly design/additions/{kind}.html, between tags")
+    else:
         raise UIError(f"unknown addition {kind}")
 
 
 def apply_patches(files, patches, known_rules=None):
     known_rules = rule_ids() if known_rules is None else known_rules
-    css_names = css_property_names(files)
     out = dict(files)
     for n, p in enumerate(patches, 1):
-        where = f"patch {n}"
         try:
             for key in ("file", "old", "new", "rule"):
                 if not isinstance(p.get(key), str) or (key != "new" and not p[key]):
@@ -147,18 +276,23 @@ def apply_patches(files, patches, known_rules=None):
             if "add" in p:
                 if ADDITIONS.get(p["add"]) != p["rule"]:
                     raise UIError(f"addition {p['add']} needs rule {ADDITIONS.get(p['add'])}")
-                check_addition(p["add"], p["old"], p["new"])
             else:
-                check_content(p["old"], p["new"], css_names)
+                check_content(p["old"], p["new"])
             text = out[p["file"]]
             ctx = p.get("in", p["old"])
             if text.count(ctx) != 1:
                 raise UIError(f"{'in' if 'in' in p else 'old'} occurs {text.count(ctx)} times, not once")
             if p["old"] not in ctx:
                 raise UIError("old does not occur in its in")
-            out[p["file"]] = text.replace(ctx, ctx.replace(p["old"], p["new"]))
+            after = text.replace(ctx, ctx.replace(p["old"], p["new"]))
+            at = text.index(ctx) + ctx.index(p["old"])
+            if "add" in p:
+                check_addition(p["add"], text, after, at)
+            elif fingerprint(after) != fingerprint(text):
+                raise UIError("changes markup, an attribute other than content, CSS or the script's code (P7.4)")
+            out[p["file"]] = after
         except UIError as e:
-            raise UIError(f"{where} ({p.get('file')}: {p.get('old', '')[:40]!r}): {e}") from None
+            raise UIError(f"patch {n} ({p.get('file')}: {p.get('old', '')[:40]!r}): {e}") from None
     return out
 
 
@@ -200,11 +334,26 @@ PLAIN = {"font-size": "fs", "font-weight": "fw", "font-stretch": "fx", "line-hei
          "letter-spacing": "ls", "border-radius": "r", "gap": "gap", "row-gap": "gap", "column-gap": "gap"}
 TIME_PROPS = {"animation", "animation-duration", "animation-delay", "transition", "transition-duration",
               "transition-delay"}
-COLOUR_VALUE = re.compile(r"#[0-9A-Fa-f]{3,8}\b|rgba?\([^)]*\)")
+COLOUR_FN = r"\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^)]*\)"
+COLOUR_VALUE = re.compile(r"#[0-9A-Fa-f]{3,8}\b|" + COLOUR_FN)
+NAMED_COLOURS = set("""aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown
+burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray
+darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue
+darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite
+forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory
+khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen
+lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime
+limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue
+mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive
+olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum
+powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue
+slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke
+yellow yellowgreen""".split())
+NAMED = re.compile(r"(?<![\w-])(%s)(?![\w-])" % "|".join(sorted(NAMED_COLOURS, key=len, reverse=True)), re.I)
 TIME_VALUE = re.compile(r"(?<![\w.-])(\d*\.?\d+)(ms|s)\b")
 LENGTH_VALUE = re.compile(r"-?\d*\.?\d+(?:px|em|rem|%)?")
 NAMES = {"#18181B": "ink", "#ECEBE7": "paper", "#FAFAF8": "card", "#4535A6": "violet", "#B33A0B": "orange",
-         "#55534E": "muted", "#D6D4CE": "line", "#FFFFFF": "white"}
+         "#55534E": "muted", "#D6D4CE": "line"}
 
 
 def num(v):
@@ -334,6 +483,8 @@ def golden_values(html):
                 if prop in COLOUR_PROPS or prop in TIME_PROPS or prop.startswith("--"):
                     for c in COLOUR_VALUE.findall(value):
                         vals["c"].add(norm("c", c))
+                    if prop in COLOUR_PROPS:
+                        vals["c"].update(c.lower() for c in NAMED.findall(value))
     for c in re.findall(r'\s(?:fill|stroke|stop-color|color)="(#[0-9A-Fa-f]{3,8})"',
                         re.sub(r"<template.*?</template>", "", html, flags=re.S)):
         vals["c"].add(norm("c", c))
@@ -342,7 +493,7 @@ def golden_values(html):
 
 def token_name(cat, value, taken):
     if cat == "c":
-        base = NAMES.get(value) or (value[1:].lower() if value.startswith("#") else
+        base = NAMES.get(value) or (value[1:].lower() if value.startswith("#") else value if value.isalpha() else
                                     "a" + "-".join(re.findall(r"[\d]+", value.replace(".", "p"))))
     elif cat == "sh":
         base = str(len([n for n in taken if n.startswith("--sh-")]) + 1)
@@ -363,7 +514,7 @@ def golden_app():
 
 
 def cmd_tokens():
-    vals = golden_values(golden_app())
+    vals = union_values(golden_files())
     taken = set()
     lines = ["/* P9.1: every value the golden uses, by kind. Checked by `python3 scripts/ui.py check`. */", ":root {"]
     for cat, label in CATEGORIES.items():
@@ -390,20 +541,43 @@ def literal_problems(css, where):
     css = re.sub(r"@font-face\s*\{[^}]*\}", "", re.sub(r"/\*.*?\*/", "", css, flags=re.S))
     for prop, value in declarations(css):
         bare = re.sub(r"var\(--[\w-]+\)", "", value)
-        if COLOUR_VALUE.search(bare) or re.search(r"(?<![\w-])(?:white|black)(?![\w-])", bare):
+        if prop.startswith("--"):
+            continue
+        if COLOUR_VALUE.search(bare) or NAMED.search(bare):
             probs.append(f"{where}: literal colour in {prop}: {value}")
+        elif prop == "font" and bare.strip() not in ("", "inherit"):
+            probs.append(f"{where}: the font shorthand: use its longhands through var(): {value}")
         elif prop in SHADOW_PROPS and bare.strip() not in ("", "none"):
             probs.append(f"{where}: literal shadow: {value}")
-        elif prop in PLAIN and re.search(r"\d", bare):
+        elif (prop in PLAIN or prop.endswith("-radius")) and re.search(r"\d", bare):
             probs.append(f"{where}: literal {prop}: {value}")
         elif prop in TIME_PROPS and TIME_VALUE.search(bare):
             probs.append(f"{where}: literal duration in {prop}: {value}")
     return probs
 
 
-def check(app_html, tokens_text, css_files, font=None, mockup_font=None):
+def script_colours(text):
+    """Colours written in TypeScript (comments removed, not URLs)."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    text = re.sub(r"(?<![:\w'\"])//[^\n]*", "", text)
+    return COLOUR_VALUE.findall(text)
+
+
+def golden_files():
+    return [(GOLDEN / n).read_text(encoding="utf-8") for n in ("app.html", "login.html") if (GOLDEN / n).exists()] or [golden_app()]
+
+
+def union_values(htmls):
+    vals = {k: set() for k in CATEGORIES}
+    for h in htmls:
+        for k, v in golden_values(h).items():
+            vals[k] |= v
+    return vals
+
+
+def check(goldens, tokens_text, css_files, font=None, mockup_font=None, scripts=()):
     errs = []
-    want = golden_values(app_html)
+    want = union_values([goldens] if isinstance(goldens, str) else goldens)
     have = read_tokens(tokens_text)
     for cat, label in CATEGORIES.items():
         got = set(have[cat].values())
@@ -411,8 +585,13 @@ def check(app_html, tokens_text, css_files, font=None, mockup_font=None):
             errs.append(f"tokens.css misses the {label} {v} the golden uses")
         for v in sorted(got - want[cat]):
             errs.append(f"tokens.css holds the {label} {v} the golden does not use")
+    names = {n for cat in have.values() for n in cat}
     for where, css in css_files:
         errs += literal_problems(css, where)
+        local = set(re.findall(r"(--[\w-]+)\s*:", css))
+        errs += [f"{where}: var({n}) is no token of tokens.css" for n in sorted(set(re.findall(r"var\((--[\w-]+)", css)) - names - local)]
+    for where, text in scripts:
+        errs += [f"{where}: literal colour {c}: colours live in CSS through tokens.css (P9.2)" for c in script_colours(text)]
     if font is not None and hashlib.sha256(font).digest() != hashlib.sha256(mockup_font).digest():
         errs.append("web/public/fonts/archivo.woff2 is not the mockup's font, byte for byte (P9.3)")
     return errs
@@ -425,13 +604,12 @@ def cmd_check():
         tokens = ""
     else:
         tokens = TOKENS.read_text()
-    css_files = [(str(p.relative_to(ROOT)), p.read_text()) for p in sorted((WEB / "src").rglob("*.css")) if p != TOKENS]
-    for p in sorted((WEB / "src").rglob("*.ts*")):
-        for c in COLOUR_VALUE.findall(re.sub(r"//.*|/\*.*?\*/", "", p.read_text(), flags=re.S)):
-            errs.append(f"{p.relative_to(ROOT)}: literal colour {c}: colours live in CSS through tokens.css (P9.2)")
+    src = WEB / "src"
+    css_files = [(str(p.relative_to(ROOT)), p.read_text()) for p in sorted(src.rglob("*.css")) if p != TOKENS]
+    scripts = [(str(p.relative_to(ROOT)), p.read_text()) for p in sorted(src.rglob("*.ts*"))]
     font_path = FONTS / "archivo.woff2"
     font = font_path.read_bytes() if font_path.exists() else b""
-    errs += check(golden_app(), tokens, css_files, font, font_bytes(mockup_text()))
+    errs += check(golden_files(), tokens, css_files, font, font_bytes(mockup_text()), scripts)
     for e in errs:
         print(e)
     print("ok" if not errs else f"{len(errs)} problems")

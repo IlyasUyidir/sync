@@ -11,8 +11,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import ui  # noqa: E402
 
 FILES = {
-    "app.html": '<p style="color:#18181B">June</p><span title="Ilyas, Finance manager">IB</span>'
-                '<span title="Ilyas, Finance manager">IB</span><script>const T = { metric: \'3\', msub: \'8,494.20\' };</script>',
+    "app.html": '<style>.a{color:#18181B}@media (prefers-reduced-motion:reduce){.a{animation:none}}</style>'
+                '<p style="color:#18181B">June</p><span title="Ilyas, Finance manager">IB</span>'
+                '<span title="Ilyas, Finance manager">IB</span><svg><rect fill="#18181B"></rect></svg>'
+                '<template id="tpl-home"><b style="color:{{k.fg}}">{{k.t}}</b></template>'
+                '<script>const T = { metric: \'3\', msub: \'8,494.20\' };\n'
+                'SCREENS["home"] = class { v() { return { fg: s ? \'ink\' : \'paper\', t: \'Jun\' }; } }</script>',
     "login.html": "<p>Sign in</p>",
 }
 RULES = {"G0.3", "P7.6", "P7.9", "P7.10", "G3.6", "F1.6"}
@@ -43,7 +47,7 @@ class Golden(unittest.TestCase):
         refused = {
             "markup": patch(old="June", new="<b>June</b>"),
             "style attribute": patch(old="IB", new='IB" style="x', **{"in": "Finance manager\">IB"}),
-            "CSS property": patch(old="June", new="color: red"),
+            "CSS property": patch(old="color", new="border", **{"in": "<p style=\"color"}),
             "colour": patch(old="June", new="#4535A6"),
             "twice": patch(old="IB", new="KB"),
             "not at all": patch(old="Juni", new="July"),
@@ -53,17 +57,38 @@ class Golden(unittest.TestCase):
             "unknown rule": patch(rule="P7.99"),
             "markup addition without its rule": patch(old="<p", new="<p data-mask", add="mask", rule="P7.6"),
             "mask that adds more": patch(old="<p", new="<p data-mask hidden", add="mask", rule="P7.9"),
+            "a colour inside an attribute": patch(old="18181B", new="FFFFFF", **{"in": "fill=\"#18181B\""}),
+            "a literal bound into a style": patch(old="ink", new="red", **{"in": "s ? 'ink'"}),
+            "a style rule's text": patch(old=".a{", new=".b{"),
+            "a reduced-motion fix outside its rule": patch(old="color:#18181B}@", new="color:#FFFFFF}@", add="reduced-motion",
+                                                           rule="P7.10"),
+            "a badge before its look is approved": patch(old="</svg>", new="</svg><i>29/06</i>", add="demo-badge", rule="G3.6"),
+            "a TVA link that replaces markup": patch(old="<p", new="<a>", add="tva-link", rule="F1.6"),
         }
         for why, p in refused.items():
             with self.subTest(why), self.assertRaises(ui.UIError):
                 ui.apply_patches(FILES, [p], RULES)
         ok = ui.apply_patches(FILES, [
             patch(),
-            patch(old="IB", new="KB", **{"in": "<span title=\"Ilyas, Finance manager\">IB</span><script>"}),
+            patch(old="IB", new="KB", **{"in": "<span title=\"Ilyas, Finance manager\">IB</span><svg>"}),
             patch(old="'3'", new="'2'", **{"in": "metric: '3'"}),
+            patch(old="Jun", new="Jul", **{"in": "t: 'Jun'"}),
+            patch(old="Ilyas", new="Aya", **{"in": "<span title=\"Ilyas, Finance manager\">KB"}),
             patch(old="<p", new="<p data-mask", add="mask", rule="P7.9"),
+            patch(old="animation:none", new="animation:none;transition:none", add="reduced-motion", rule="P7.10"),
         ], RULES)
         self.assertIn('<p data-mask style="color:#18181B">July</p>', ok["app.html"])
+        self.assertIn("t: 'Jul'", ok["app.html"])
+        self.assertIn('<span title="Aya, Finance manager">KB', ok["app.html"])
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "demo-badge.html").write_text('<i class="badge">29/06</i>\n')
+            with mock.patch.object(ui, "ADDITIONS_DIR", Path(d)):
+                badge = ui.apply_patches(FILES, [patch(old="</svg>", new='</svg><i class="badge">29/06</i>', add="demo-badge",
+                                                       rule="G3.6")], RULES)
+                self.assertIn('</svg><i class="badge">29/06</i>', badge["app.html"])
+                with self.assertRaises(ui.UIError):
+                    ui.apply_patches(FILES, [patch(old="</svg>", new='</svg><i class="badge" hidden>29/06</i>', add="demo-badge",
+                                                   rule="G3.6")], RULES)
         self.assertEqual(ok["app.html"].count(">KB<"), 1)
         self.assertIn("metric: '2'", ok["app.html"])
 
@@ -85,12 +110,22 @@ class Tokens(unittest.TestCase):
         literal = ui.check(self.APP, self.TOKENS, [("rail.css", ".r{color:#18181B}")])
         self.assertTrue(any("literal colour" in e for e in literal), literal)
         for css in (".r{border-radius:24px}", ".r{animation:x .35s ease}", ".r{box-shadow:0 1px 2px var(--c-c)}",
-                    ".r{background:white}"):
+                    ".r{background:white}", ".r{color:red}", ".r{background:hsl(120 50% 50%)}", ".r{font:700 14px Archivo}",
+                    ".r{border-top-left-radius:14px}", ".r{color:var(--c-nope)}"):
             self.assertTrue(ui.check(self.APP, self.TOKENS, [("x.css", css)]), css)
+        for ts in ("const a = '#18181B';", "// a comment\nconst a = '#18181B';", "const u = 'https://x.ma'; const a = '#18181B';"):
+            self.assertTrue(ui.check(self.APP, self.TOKENS, [], scripts=[("x.tsx", ts)]), ts)
+        self.assertEqual(ui.check(self.APP, self.TOKENS, [], scripts=[("x.tsx", "// was #18181B\nconst a = 1;")]), [])
         extra = ui.check(self.APP, self.TOKENS.replace("}", ";--fs-16:16px}"), [])
         self.assertEqual(extra, ["tokens.css holds the font size 16px the golden does not use"])
         missing = ui.check(self.APP, self.TOKENS.replace("--c-b:#FAFAF8;", ""), [])
         self.assertEqual(missing, ["tokens.css misses the colour #FAFAF8 the golden uses"])
+
+    def test_login_tokens(self):
+        login = '<style>.ink{color:#FAFAF9;font-size:42px;transition:opacity .22s}</style>'
+        errs = ui.check([self.APP, login], self.TOKENS, [])
+        self.assertIn("tokens.css misses the colour #FAFAF9 the golden uses", errs)
+        self.assertIn("tokens.css misses the duration 220ms the golden uses", errs)
 
     def test_P9_2(self):
         """the font file's SHA-256 equals that of the font embedded in the mockup."""
@@ -100,9 +135,8 @@ class Tokens(unittest.TestCase):
         self.assertTrue(ui.check(self.APP, self.TOKENS, [], mockup[:-1] + bytes([mockup[-1] ^ 1]), mockup))
 
     def test_tokens_match_golden(self):
-        app = ui.apply_patches({"app.html": ui.screens_html(ui.mockup_text()), "login.html": ""},
-                               [p for p in json.loads(ui.PATCHES.read_text()) if p["file"] == "app.html"])["app.html"]
-        self.assertEqual(ui.check(app, ui.TOKENS.read_text(), []), [])
+        golden = ui.build_golden()
+        self.assertEqual(ui.check([golden["app.html"], golden["login.html"]], ui.TOKENS.read_text(), []), [])
 
 
 if __name__ == "__main__":

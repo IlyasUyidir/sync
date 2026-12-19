@@ -1,7 +1,11 @@
 /* P9.1: every value the golden uses, by kind. Checked by `python3 scripts/ui.py check`. */
 :root {
   /* colour */
+  --c-fff: #FFF;
+  --c-white: white;
   --c-ink: #18181B;
+  --c-191919: #191919;
+  --c-232326: #232326;
   --c-2b2b2e: #2B2B2E;
   --c-2e2378: #2E2378;
   --c-372a8c: #372A8C;
@@ -9,12 +13,14 @@
   --c-violet: #4535A6;
   --c-46464b: #46464B;
   --c-muted: #55534E;
+  --c-5646bc: #5646BC;
   --c-6b6a65: #6B6A65;
   --c-7e7c76: #7E7C76;
   --c-85837d: #85837D;
   --c-8a8882: #8A8882;
   --c-8f84e0: #8F84E0;
   --c-a9a7a0: #A9A7A0;
+  --c-aaa9a2: #AAA9A2;
   --c-orange: #B33A0B;
   --c-c6bfef: #C6BFEF;
   --c-c9c7c1: #C9C7C1;
@@ -28,7 +34,13 @@
   --c-f1f0ec: #F1F0EC;
   --c-f3f1fc: #F3F1FC;
   --c-card: #FAFAF8;
-  --c-white: #FFFFFF;
+  --c-fafaf9: #FAFAF9;
+  --c-ffffff: #FFFFFF;
+  --c-a10-10-11-6: rgba(10,10,11,.6);
+  --c-a10-10-11-45: rgba(10,10,11,.45);
+  --c-a24-24-27-86: rgba(24,24,27,.86);
+  --c-a255-255-255-08: rgba(255,255,255,.08);
+  --c-a255-255-255-14: rgba(255,255,255,.14);
   /* font size */
   --fs-10: 10px;
   --fs-12: 12px;
@@ -46,6 +58,7 @@
   --fs-34: 34px;
   --fs-36: 36px;
   --fs-40: 40px;
+  --fs-42: 42px;
   --fs-44: 44px;
   --fs-48: 48px;
   --fs-56: 56px;
@@ -68,9 +81,12 @@
   --lh-p9: .9;
   --lh-1p2: 1.2;
   --lh-1p3: 1.3;
+  --lh-1p25: 1.25;
   /* letter spacing */
   --ls-p02em: .02em;
+  --ls-p14em: .14em;
   --ls-mp01em: -.01em;
+  --ls-mp015em: -.015em;
   /* radius */
   --r-0: 0;
   --r-1: 1px;
@@ -99,20 +115,22 @@
   --sh-4: 0 0 0 4px #FAFAF8;
   --sh-5: 0 0 0 5px #FAFAF8;
   --sh-6: 0 0 0 6px #FAFAF8;
-  --sh-7: inset 0 0 0 2px #B33A0B;
-  --sh-8: inset 0 0 0 2px transparent;
-  --sh-9: 0 1px 2px rgba(24,24,27,.05);
-  --sh-10: 0 1px 2px rgba(24,24,27,.08);
-  --sh-11: 0 1px 3px rgba(24,24,27,.18);
-  --sh-12: inset 0 0 0 1.5px transparent;
-  --sh-13: inset 0 -4px 0 rgba(0,0,0,.25);
-  --sh-14: 0 0 18px 6px rgba(69,53,166,.25);
-  --sh-15: 0 8px 20px -8px rgba(69,53,166,.6);
-  --sh-16: 0 24px 40px -24px rgba(24,24,27,.6);
-  --sh-17: 0 30px 60px -34px rgba(24,24,27,.55);
-  --sh-18: inset 0 0 0 2px #FAFAF8,inset 0 0 0 4px #4535A6;
-  --sh-19: 0 1px 2px rgba(24,24,27,.05),0 24px 48px -28px rgba(24,24,27,.22);
-  --sh-20: 0 2px 6px rgba(24,24,27,.12),0 24px 40px -24px rgba(24,24,27,.35);
+  --sh-7: 0 0 0 3px #4535A640;
+  --sh-8: inset 0 0 0 2px #B33A0B;
+  --sh-9: inset 0 0 0 2px transparent;
+  --sh-10: 0 1px 2px rgba(24,24,27,.05);
+  --sh-11: 0 1px 2px rgba(24,24,27,.08);
+  --sh-12: 0 1px 3px rgba(24,24,27,.18);
+  --sh-13: inset 0 0 0 1.5px transparent;
+  --sh-14: inset 0 -4px 0 rgba(0,0,0,.25);
+  --sh-15: 0 0 18px 6px rgba(69,53,166,.25);
+  --sh-16: 0 8px 20px -8px rgba(69,53,166,.6);
+  --sh-17: 0 24px 40px -24px rgba(24,24,27,.6);
+  --sh-18: 0 30px 60px -30px rgba(24,24,27,.5);
+  --sh-19: 0 30px 60px -34px rgba(24,24,27,.55);
+  --sh-20: inset 0 0 0 2px #FAFAF8,inset 0 0 0 4px #4535A6;
+  --sh-21: 0 1px 2px rgba(24,24,27,.05),0 24px 48px -28px rgba(24,24,27,.22);
+  --sh-22: 0 2px 6px rgba(24,24,27,.12),0 24px 40px -24px rgba(24,24,27,.35);
   /* gap */
   --gap-0: 0;
   --gap-2: 2px;
@@ -135,9 +153,12 @@
   --t-100: 100ms;
   --t-150: 150ms;
   --t-200: 200ms;
+  --t-220: 220ms;
   --t-250: 250ms;
   --t-260: 260ms;
+  --t-290: 290ms;
   --t-300: 300ms;
+  --t-340: 340ms;
   --t-350: 350ms;
   --t-400: 400ms;
   --t-450: 450ms;

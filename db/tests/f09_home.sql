@@ -618,12 +618,16 @@ CREATE FUNCTION test."F9-16 the board's drafts are the caller's to-do, with thei
 DECLARE
   d1 uuid := t.submitted('2025-06-10', 'aya', 100);
   d2 uuid := t.draft('2025-06-12', 'youssef', 250);
+  d3 uuid;
+  d4 uuid;
   b jsonb;
 BEGIN
   PERFORM t.must('youssef', format('UPDATE core.draft_entry SET document_id = %L WHERE id = %L', t.doc('d2'), d2));
   PERFORM t.must('youssef', format('SELECT core.draft_submit(%L)', d2));
   PERFORM t.submitted('2025-05-20', 'aya', 40);
-  PERFORM t.draft('2025-06-15', 'aya', 7);
+  d3 := t.draft('2025-06-15', 'aya', 7);
+  d4 := t.submitted('2025-06-11', 'aya', 3);
+  PERFORM t.must('ilyas', format('SELECT core.draft_reject(%L, %s, %L)', d4, (SELECT version FROM core.draft_entry WHERE id = d4), 'No receipt'));
   PERFORM t.today('2025-06-20');
   b := t.board('ilyas') -> 'drafts';
   RETURN NEXT is((SELECT jsonb_agg(jsonb_build_array(r -> 'draft_id', (r ->> 'amount')::numeric, r -> 'document', r -> 'maker_name'))
@@ -633,11 +637,16 @@ BEGIN
                  'others'' submitted drafts, oldest first, with their debit total and document');
   RETURN NEXT is(((b ->> 'count')::int, (b ->> 'total')::numeric, b -> 'makers'), (3, 390::numeric, '["Aya", "Youssef"]'::jsonb),
                  'count, total, each maker once');
-  RETURN NEXT is((b ->> 'in_month')::int, 3, 'June''s live drafts of anyone, not May''s');
+  RETURN NEXT is((b ->> 'in_period')::int, 4, 'live drafts of anyone dated in today''s period, rejected included; not May''s');
   b := t.board('aya') -> 'drafts';
-  RETURN NEXT is((SELECT jsonb_agg(r -> 'status') FROM jsonb_array_elements(b -> 'rows') r), '["draft", "submitted", "submitted"]'::jsonb,
+  RETURN NEXT is((SELECT jsonb_agg(jsonb_build_array(r -> 'status', r -> 'draft_id')) FROM jsonb_array_elements(b -> 'rows') r),
+                 t.must('aya', $q$SELECT json_agg(json_build_array(list, draft_id)) FROM home.todo() WHERE list <> 'to_close'$q$)::jsonb,
                  'an accountant''s own live drafts, in the to-do''s order');
-  RETURN NEXT is((b ->> 'total')::numeric, 147::numeric, 'their total');
+  RETURN NEXT is((SELECT jsonb_agg(r -> 'status' ORDER BY r ->> 'status') FROM jsonb_array_elements(b -> 'rows') r),
+                 '["draft", "rejected", "submitted", "submitted"]'::jsonb, 'rejected, draft and submitted ones');
+  RETURN NEXT is((b ->> 'total')::numeric, 150::numeric, 'their total');
+  PERFORM t.today('2026-03-01');
+  RETURN NEXT is(t.board('ilyas') #>> '{drafts,in_period}', '0', 'no period holds today: none');
 END $$;
 
 CREATE FUNCTION test."F9-17 the board's bank is the reconciliation of each active account"() RETURNS SETOF text
@@ -709,21 +718,34 @@ BEGIN
   PERFORM t.must('ilyas', $q$SELECT close.item_set('cash_counted', 'Cash counted', 'month', true)$q$);
   b := t.board() -> 'close';
   RETURN NEXT is((b ->> 'starts_on', (b ->> 'drafts')::boolean, (b ->> 'checklist')::boolean, (b ->> 'done')::int),
-                 ('2025-06-01'::text, false, false, 2), 'June: a live draft and an unticked item; bank and TVA have no row');
+                 ('2025-06-01'::text, false, false, 2), 'June: a live draft and an unticked item; bank and TVA pass');
   PERFORM t.must('ilyas', t.approve(d));
   PERFORM t.must('aya', format('SELECT close.tick_set(%L, %s, true, NULL)', 'cash_counted', (b ->> 'period_id')));
   b := t.board() -> 'close';
   RETURN NEXT is(((b ->> 'drafts')::boolean, (b ->> 'bank')::boolean, (b ->> 'checklist')::boolean, (b ->> 'done')::int),
                  (true, true, true, 4), 'posted and ticked: all four done');
+  PERFORM t.must('ilyas', $q$SELECT close.item_set('drafts', 'Drafts filed in the binder', 'month', true)$q$);
+  b := t.board() -> 'close';
+  RETURN NEXT is(((b ->> 'drafts')::boolean, (b ->> 'checklist')::boolean, (b ->> 'done')::int), (true, false, 3),
+                 'a checklist item named drafts is a checklist step, not the drafts step');
   b := t.board() -> 'tva';
-  RETURN NEXT is((b ->> 'deadline', b -> 'return_id', b -> 'collected', b -> 'due'), ('2025-06-30'::text, 'null'::jsonb, 'null'::jsonb, 'null'::jsonb),
-                 'May''s return not prepared: no amounts');
-  r := t.may_return();
+  RETURN NEXT is((b ->> 'deadline', b -> 'return_id', b -> 'collected', b -> 'deductible', b -> 'due'),
+                 ('2025-06-30'::text, 'null'::jsonb, 'null'::jsonb, 'null'::jsonb, 'null'::jsonb), 'May''s return not prepared: no amounts');
+  PERFORM t.hand('2025-05-15', '[["5141", 1800, 0], ["7111", 0, 1500, null, "T20"], ["4455", 0, 300, null, "T20"]]', 'BQ');
+  PERFORM t.hand('2025-05-16', '[["6131", 1800, 0], ["5141", 0, 1800]]');
+  r := (t.must('aya', $q$SELECT tva.prepare('2025-05-01', '2025-05-31')$q$)::json ->> 'return_id')::uuid;
   b := t.board() -> 'tva';
   RETURN NEXT is(jsonb_build_object('return_id', b -> 'return_id', 'collected', b -> 'collected', 'deductible', b -> 'deductible', 'due', b -> 'due'),
                  t.must('aya', format($q$SELECT json_build_object('return_id', id, 'collected', collected,
                           'deductible', deductible_goods + deductible_assets, 'due', due) FROM tva.returns() WHERE id = %L$q$, r))::jsonb,
-                 'then the return''s own amounts');
+                 'prepared: the return''s own amounts');
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', (SELECT draft_id FROM tva.return WHERE id = r)));
+  PERFORM t.must('ilyas', t.approve((SELECT draft_id FROM tva.return WHERE id = r)));
+  b := t.board() -> 'tva';
+  RETURN NEXT is(jsonb_build_object('return_id', b -> 'return_id', 'collected', b -> 'collected', 'deductible', b -> 'deductible', 'due', b -> 'due'),
+                 t.must('aya', format($q$SELECT json_build_object('return_id', id, 'collected', collected,
+                          'deductible', deductible_goods + deductible_assets, 'due', due) FROM tva.returns() WHERE id = %L$q$, r))::jsonb,
+                 'validated: still the return''s own amounts');
 END $$;
 
 CREATE FUNCTION test."F9-20 the board's latest activity"() RETURNS SETOF text
@@ -744,4 +766,11 @@ BEGIN
   RETURN NEXT is((SELECT jsonb_agg(jsonb_build_array(r -> 'kind', r -> 'user_name')) FROM jsonb_array_elements(b -> 'latest') r),
                  '[["validated", "Ilyas"], ["drafted", "Aya"], ["rejected", "Ilyas"]]'::jsonb, 'the 3 newest, newest first');
   RETURN NEXT is(t.board('aya') -> 'latest', b -> 'latest', 'an accountant reads the same');
+  RETURN NEXT is(b #> '{latest,0,entry_id}', to_jsonb(e), 'an event names its entry');
+  PERFORM setval('core.entry_id_seq', greatest(97, (SELECT max(id) FROM core.entry)));
+  PERFORM t.posted('2025-06-12', 1), t.posted('2025-06-12', 2), t.posted('2025-06-12', 3), t.posted('2025-06-12', 4);
+  PERFORM t.times('UPDATE core.entry SET validated_at = now() + interval ''1 minute'' WHERE id > 97');
+  RETURN NEXT is((SELECT jsonb_agg(r -> 'entry_id') FROM jsonb_array_elements(t.board() -> 'latest') r),
+                 (SELECT jsonb_agg(x.id ORDER BY x.id DESC) FROM (SELECT id FROM core.entry ORDER BY id DESC LIMIT 3) x),
+                 'validations at the same time: highest entry id first, as numbers');
 END $$;

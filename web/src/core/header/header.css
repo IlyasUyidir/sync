@@ -64,7 +64,7 @@
   font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
   font-size: var(--fs-15);
   cursor: pointer;
-  box-shadow: var(--sh-10);
+  box-shadow: var(--sh-11);
 }
 
 .period:hover,
