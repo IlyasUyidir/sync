@@ -64,12 +64,27 @@ async function shot(page: Page) {
 const tabOf = (page: Page, name: string) =>
   page.getByRole('tab', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s|$)`) });
 
-/** P9.6: the moment starts on its control (in the app, once the database has accepted the action); its animations. */
-async function moment(page: Page, name: string): Promise<string[]> {
+/** P9.6: the moment starts on its control (in the app, once the database has accepted the action); each animation with
+ * whether it moves the control or an element inside it, its keyframes and its timing, so a changed keyframe, easing or delay differs even where the sampled
+ * frames would not. */
+async function moment(page: Page, name: string): Promise<Motion[]> {
   const tab = tabOf(page, name);
   await expect.poll(() => tab.evaluate((el) => el.getAnimations({ subtree: true }).length), { timeout: 30_000 }).toBeGreaterThan(0);
-  return tab.evaluate((el) => el.getAnimations({ subtree: true }).map((a) => ('animationName' in a ? String(a.animationName) : 'transition')));
+  return tab.evaluate((el) => el.getAnimations({ subtree: true }).map((a) => {
+    const effect = a.effect as KeyframeEffect | null;
+    const target = effect?.target ?? null;
+    const t = effect?.getTiming();
+    return {
+      name: 'animationName' in a ? String(a.animationName) : 'transition',
+      target: target === el ? 'control' : 'inside',
+      keyframes: effect?.getKeyframes() ?? [],
+      timing: { duration: Number(t?.duration ?? 0), delay: t?.delay ?? 0, endDelay: t?.endDelay ?? 0, easing: t?.easing ?? '',
+        fill: t?.fill ?? '', iterations: t?.iterations ?? 1, direction: t?.direction ?? '' },
+    };
+  }));
 }
+type Motion = { name: string; target: string; keyframes: ComputedKeyframe[];
+  timing: { duration: number; delay: number; endDelay: number; easing: string; fill: string; iterations: number; direction: string } };
 
 /** P7.8: the control at one frame time, every animation paused there. */
 async function frame(page: Page, name: string, ms: number): Promise<Buffer> {
@@ -173,6 +188,9 @@ test('P7-3 every state of design/states.json: the app and the golden at 1440×90
       await click(page, state.clicks);
       await page.mouse.move(0, 899);
       const goldenMoves = await moment(page, m.tab);
+      // P7.7: the frames are the first, the middle and the last of the moment
+      const end = Math.max(...goldenMoves.map((g) => g.timing.delay + g.timing.duration));
+      expect(m.frames, `${state.id}: frames`).toEqual([0, end / 2, end]);
       const golden: Buffer[] = [];
       for (const t of m.frames) golden.push(await frame(page, m.tab, t));
 

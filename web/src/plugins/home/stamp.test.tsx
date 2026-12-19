@@ -1,0 +1,226 @@
+// P9.6, C8.2, P8.7, F1.5, F1.13: Home's stamp against a fake server, answers held and released by the test.
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { setToken } from '../../core/api/client';
+import { invalidate } from '../../core/api/useRpc';
+import type { IsoDate } from '../../core/format';
+import { Failed } from '../../core/Pages';
+import type { Session } from '../../core/session/session';
+import { HomeScreen } from './HomeScreen';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const ilyas: Session = { userId: 'u1', fullName: 'Ilyas Bouazza', role: 'finance_manager', today: '2025-06-29' as IsoDate, demo: true };
+const ECR_10 = { code: 'P0001', message: 'Wrong state for this action (e.g. already validated)', hint: 'SYNC-ECR-10', details: null };
+
+type Answer = { status: number; body: string } | 'unreachable';
+/** An amount as the database writes it: a JSON number with its decimals. */
+const A = (s: string) => `__A${s}`;
+const json = (v: unknown): Answer => ({ status: 200, body: JSON.stringify(v).replace(/"__A(-?\d+\.\d\d)"/g, '$1') });
+const refused = (e: object): Answer => ({ status: 400, body: JSON.stringify(e) });
+
+function held() {
+  let give: (a: Answer) => void = () => undefined;
+  const answer = new Promise<Answer>((resolve) => { give = resolve; });
+  return { answer, give };
+}
+
+const row = (id: string, version: number, amount: string) => ({
+  draft_id: id, version, status: 'submitted', piece_ref: id.toUpperCase(), label: `Label ${id}`, amount: A(amount),
+  document: true, invoice_id: null, maker_name: 'Aya Baha',
+});
+function board(rows: ReturnType<typeof row>[], total: string) {
+  return json({
+    as_of: '2025-06-29',
+    drafts: { count: rows.length, total: A(total), makers: rows.length ? ['Aya Baha'] : [], in_period: 0, rows },
+    bank: { statement: A('1.00'), ledger: A('1.00'), gap: A('0.00'), open: 0, rows: [] },
+    inbox: { count: 0, rows: [] },
+    late: { count: 0, total: A('0.00'), customers: 0, max_days: null, rows: [] },
+    close: null, tva: null, latest: [],
+  });
+}
+const kpis = (cash: string) => json({ cash: A(cash) });
+const weeks = (end: string) => json([{ last_day: '2025-07-26', ending_cash: A(end) }]);
+
+/** Answers queued per function; every call recorded with its arguments. */
+function server() {
+  const queues: Record<string, (Answer | Promise<Answer>)[]> = {};
+  const calls: { fn: string; args: Record<string, unknown> }[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    const fn = url.split('/').at(-1) ?? '';
+    calls.push({ fn, args: JSON.parse(String(init.body)) as Record<string, unknown> });
+    const a = await (queues[fn]?.shift() ?? refused({ code: 'PGRST202', message: `no answer for ${fn}`, hint: null }));
+    if (a === 'unreachable') throw new TypeError('Failed to fetch');
+    return new Response(a.body, { status: a.status });
+  });
+  return {
+    calls,
+    approvals: () => calls.filter((c) => c.fn === 'draft_approve').map((c) => `${String(c.args.id)}/${String(c.args.version)}`),
+    on: (fn: string, ...answers: (Answer | Promise<Answer>)[]) => { (queues[fn] ??= []).push(...answers); },
+    /** the three reads of Home, once */
+    home: (b: Answer | Promise<Answer>, k: Answer | Promise<Answer>, w: Answer | Promise<Answer>) => {
+      (queues.board ??= []).push(b);
+      (queues.kpis ??= []).push(k);
+      (queues.cash_projection ??= []).push(w);
+    },
+  };
+}
+
+const flush = () => act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0)); });
+
+async function open() {
+  const router = createMemoryRouter([
+    { path: '/home', element: <HomeScreen session={ilyas} />, errorElement: <Failed /> },
+    { path: '/journal', element: <p>Journal</p> },
+  ], { initialEntries: ['/home'] });
+  const el = document.createElement('div');
+  document.body.append(el);
+  const root = createRoot(el);
+  await act(async () => { root.render(<RouterProvider router={router} />); });
+  await flush();
+  const card = () => el.querySelector('.tcard');
+  return {
+    el, router,
+    card,
+    metric: () => card()?.querySelector('.tcard-metric')?.textContent,
+    validate: () => el.querySelector<HTMLButtonElement>('section[aria-label="Drafts"] button.act'),
+    alert: () => el.querySelector('[role="alert"]')?.textContent ?? null,
+    moved: () => [card()?.classList.contains('flip'), el.querySelector('.tcard-node')?.classList.contains('snapq')],
+    click: async () => { await act(async () => { el.querySelector<HTMLButtonElement>('section[aria-label="Drafts"] button.act')?.click(); }); await flush(); },
+    go: async (to: string) => { await act(async () => { await router.navigate(to); }); await flush(); },
+    close: () => { act(() => { root.unmount(); }); el.remove(); },
+  };
+}
+
+let close: (() => void) | undefined;
+beforeEach(() => { setToken(null); setToken('token'); invalidate(); });
+afterEach(() => { close?.(); close = undefined; vi.unstubAllGlobals(); });
+
+describe('Home stamp', () => {
+  test('P9.6 a success of one batch never plays on the refusal of the next', async () => {
+    const s = server();
+    s.home(board([row('a', 3, '6360.00')], '6360.00'), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    // Validate 1: accepted, but B and C arrived meanwhile: the card stays open, nothing moves
+    s.on('draft_approve', json(null));
+    s.home(board([row('b', 2, '430.20'), row('c', 1, '100.00')], '530.20'), kpis('100.00'), weeks('100.00'));
+    await h.click();
+    expect(h.metric()).toBe('2');
+    expect(h.moved()).toEqual([false, false]);
+    // Validate 2: B accepted, C refused; the queue is empty after, but the batch was refused
+    s.on('draft_approve', json(null), refused(ECR_10));
+    s.home(board([], '0.00'), kpis('100.00'), weeks('100.00'));
+    await h.click();
+    expect(s.approvals()).toEqual(['a/3', 'b/2', 'c/1']);
+    expect(h.metric()).toBe('Done');
+    expect(h.alert()).toBe('Wrong state for this action (e.g. already validated)SYNC-ECR-10');
+    expect(h.moved()).toEqual([false, false]);
+  });
+
+  test('P8.7 Validate stays busy until the new board shows: a second click cannot act on the board read before', async () => {
+    const s = server();
+    s.home(board([row('a', 3, '6360.00'), row('b', 2, '430.20')], '6790.20'), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    const next = held();
+    s.on('draft_approve', json(null), json(null));
+    s.home(next.answer, kpis('100.00'), weeks('100.00'));
+    await h.click();
+    expect(s.approvals()).toEqual(['a/3', 'b/2']);
+    expect(h.validate()?.disabled).toBe(true);
+    await h.click();
+    expect(s.approvals()).toEqual(['a/3', 'b/2']);
+    await act(async () => { next.give(board([], '0.00') as { status: number; body: string }); });
+    await flush();
+    expect(h.metric()).toBe('Done');
+    expect(h.moved()).toEqual([true, true]);
+    expect(h.alert()).toBeNull();
+    // shown once: coming back to Home does not play it again
+    await h.go('/journal');
+    await h.go('/home');
+    expect(h.moved()).toEqual([false, false]);
+  });
+
+  test('C8.6 F9.3 a refusal on the first draft (nothing accepted) still reads the board again, without approving more', async () => {
+    const s = server();
+    s.home(board([row('a', 3, '6360.00'), row('b', 2, '430.20')], '6790.20'), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    s.on('draft_approve', refused(ECR_10));
+    s.home(board([row('b', 2, '430.20')], '430.20'), kpis('100.00'), weeks('100.00'));
+    await h.click();
+    expect(s.approvals()).toEqual(['a/3']);
+    expect(h.metric()).toBe('1');
+    expect(h.el.querySelector('section[aria-label="Drafts"]')?.textContent).toContain('430,20 ≠ 0,00');
+    expect(h.alert()).toBe('Wrong state for this action (e.g. already validated)SYNC-ECR-10');
+  });
+
+  test('P8.3 the cash tile never shows today\'s cash of the new read beside the week\'s end of the old', async () => {
+    const s = server();
+    s.home(board([row('a', 3, '430.20')], '430.20'), kpis('115352.60'), weeks('130112.60'));
+    const h = await open();
+    close = h.close;
+    const projection = held();
+    s.on('draft_approve', json(null));
+    s.home(board([], '0.00'), kpis('114922.40'), projection.answer);
+    await h.click();
+    const foot = () => h.el.querySelectorAll('.sofar .tile')[2]?.querySelector('.tile-foot')?.textContent;
+    expect(foot()).toBe('115 352,60→ 130 112,60');
+    await act(async () => { projection.give(weeks('129682.40') as { status: number; body: string }); });
+    await flush();
+    expect(foot()).toBe('114 922,40→ 129 682,40');
+  });
+
+  test('F1.13 a refusal that comes after Home closed is shown when Home opens again', async () => {
+    const s = server();
+    s.home(board([row('a', 3, '6360.00'), row('b', 2, '430.20')], '6790.20'), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    const first = held();
+    s.on('draft_approve', first.answer, refused(ECR_10));
+    s.home(board([], '0.00'), kpis('100.00'), weeks('100.00'));
+    await h.click();
+    await h.go('/journal');
+    await act(async () => { first.give(json(null) as { status: number; body: string }); });
+    await flush();
+    expect(s.approvals()).toEqual(['a/3', 'b/2']);
+    await h.go('/home');
+    expect(h.alert()).toBe('Wrong state for this action (e.g. already validated)SYNC-ECR-10');
+    expect(h.moved()).toEqual([false, false]);
+    // said once: it is gone the next time Home opens
+    await h.go('/journal');
+    await h.go('/home');
+    expect(h.alert()).toBeNull();
+  });
+
+  test('F1.13 a refusal stays in view when the board cannot be read again', async () => {
+    const s = server();
+    s.home(board([row('a', 3, '6360.00'), row('b', 2, '430.20')], '6790.20'), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    s.on('draft_approve', json(null), refused(ECR_10));
+    s.home('unreachable', kpis('100.00'), weeks('100.00'));
+    await h.click();
+    expect(h.el.textContent).toContain('Something went wrong. Reload the page.');
+    expect(h.alert()).toBe('Wrong state for this action (e.g. already validated)SYNC-ECR-10');
+  });
+
+  test('F1.5 a session that ends during Validate: the answer that comes after sends no further approval', async () => {
+    const s = server();
+    s.home(board([row('a', 3, '6360.00'), row('b', 2, '430.20')], '6790.20'), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    const first = held();
+    s.on('draft_approve', first.answer, json(null));
+    await h.click();
+    await act(async () => { setToken(null); invalidate(); setToken('token of the next session'); });
+    const before = s.calls.length;
+    await act(async () => { first.give(json(null) as { status: number; body: string }); });
+    await flush();
+    expect(s.approvals()).toEqual(['a/3']);
+    expect(s.calls.slice(before).map((c) => c.fn).filter((f) => f !== 'board' && f !== 'kpis' && f !== 'cash_projection')).toEqual([]);
+  });
+});

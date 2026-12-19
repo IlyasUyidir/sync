@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ApiError, rpc, type Schema } from './client';
+import { ApiError, currentEpoch, rpc, type Schema } from './client';
 
-// P8.7: one fetch per query while the screen shows it; an action that changes the books calls `invalidate`, and so does
-// a change of session.
+// P8.7: one fetch per query while the screen shows it; an action that changes the books calls `refetch`, a change of
+// session `invalidate`.
 type Entry = { promise: Promise<unknown>; value?: unknown; error?: unknown };
 const cache = new Map<string, Entry>();
 const listeners = new Set<() => void>();
@@ -22,20 +22,50 @@ function load(schema: Schema, name: string): Entry {
 
 /** P8.7: a change of session; nothing read before it shows again. */
 export function invalidate(): void {
+  cleared += 1;
   cache.clear();
   listeners.forEach((l) => l());
 }
 
-/** P8.7: after an action that changed the books, every query is read again; the screen keeps what it shows until the new
- * answer comes, so a moment plays on the new data rather than on a blank page. */
-export function refetch(): void {
-  for (const [key, old] of cache) {
+let cleared = 0;
+let reading: Promise<void> | null = null;
+
+/** P8.7: after an action that changed the books, every query is read again. The screen keeps what it shows until all the
+ * new answers have come, then shows them together, so no figure of the old read sits beside one of the new (P8.3); an
+ * answer for a session that has ended, or for a cache cleared meanwhile, is dropped (F1.5). Resolves once the new answers
+ * show, or are dropped; never rejects (a failed read shows as the screen's error). */
+export function refetch(): Promise<void> {
+  const keys = [...cache.keys()];
+  const sent = currentEpoch();
+  const at = cleared;
+  const settled = Promise.allSettled(keys.map((key) => {
     const [schema = 'core', name = ''] = key.split('.') as [Schema, string];
-    const entry: Entry = { promise: rpc(schema, name), value: old.value };
-    entry.promise.then((v) => { entry.value = v; entry.error = undefined; }, (err: unknown) => { entry.error = err; })
-      .finally(() => listeners.forEach((l) => l()));
-    cache.set(key, entry);
-  }
+    return rpc(schema, name);
+  }));
+  const mine: Promise<void> = settled.then((answers) => {
+    // a later read began meanwhile: its answers are newer than these, and show when it ends
+    if (reading !== mine) return reading ?? undefined;
+    reading = null;
+    if (at !== cleared || sent !== currentEpoch()) return;
+    answers.forEach((a, i) => {
+      const key = keys[i];
+      if (key === undefined) return;
+      const entry: Entry = a.status === 'fulfilled'
+        ? { promise: Promise.resolve(a.value), value: a.value }
+        : { promise: Promise.reject(a.reason as Error), error: a.reason };
+      entry.promise.catch(() => undefined);
+      cache.set(key, entry);
+    });
+    listeners.forEach((l) => l());
+  });
+  reading = mine;
+  return mine;
+}
+
+/** The value a query shows now, outside a component (undefined while it loads or after an error). */
+export function peek<T>(schema: Schema, name: string): T | undefined {
+  const e = cache.get(`${schema}.${name}`);
+  return e && !e.error ? e.value as T : undefined;
 }
 
 /** The result of a database function without arguments, or undefined while it loads. */

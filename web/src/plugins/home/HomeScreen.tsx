@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ApiError, rpc } from '../../core/api/client';
-import { refetch, useRpc } from '../../core/api/useRpc';
+import { act, useOutcome } from '../../core/api/action';
+import { rpc } from '../../core/api/client';
+import { peek, useRpc } from '../../core/api/useRpc';
 import { Refusal } from '../../core/Pages';
 import { SyncMark } from '../../core/components/SyncMark';
 import { BankStroke, ClockIcon, DraftsStroke, InboxStroke, LateStroke, LockSmall } from '../../core/icons';
@@ -272,28 +273,14 @@ export function HomeScreen({ session }: { session: Session }) {
   const kpis = useRpc<Kpis>('home', 'kpis');
   const weeks = useRpc<Week[]>('home', 'cash_projection');
   const [picked, setPicked] = useState<Kind | null>(null);
-  const [just, setJust] = useState<Kind | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [refused, setRefused] = useState<{ sentence: string; code: string } | null>(null);
+  const outcome = useOutcome('drafts');
   const month = monthName(session.today);
   // C8.2, P8.4: each draft the board shows, with the version it shows, one approval each, in the board's order; the first
-  // refusal stops the rest and shows as the database says it (F1.13). The moment plays only when all are accepted (P9.6).
-  async function validate(rows: DraftRow[]) {
-    setBusy(true);
-    setRefused(null);
-    let accepted = 0;
-    try {
-      for (const r of rows) {
-        await rpc('core', 'draft_approve', { id: r.draft_id, version: r.version });
-        accepted += 1;
-      }
-      setJust('drafts');
-    } catch (e) {
-      setRefused(e instanceof ApiError ? { sentence: e.message, code: e.code } : { sentence: 'The server cannot be reached, try again', code: '' });
-    } finally {
-      if (accepted > 0) refetch();
-      setBusy(false);
-    }
+  // refusal stops the rest and shows as the database says it (F1.13). The moment plays only when all are accepted and the
+  // new board shows the drafts in sync (P9.6).
+  function validate(rows: DraftRow[]) {
+    void act('drafts', rows.map((r) => () => rpc('core', 'draft_approve', { id: r.draft_id, version: r.version })),
+      () => peek<Board>('home', 'board')?.drafts.count === 0);
   }
   if (!board || !kpis || !weeks) return <Header title={month} headline="" period={monthYear(session.today)} />;
   const all = tasks(board, session);
@@ -304,15 +291,15 @@ export function HomeScreen({ session }: { session: Session }) {
       <Header title={month} headline={headline(open)} period={monthYear(session.today)} />
       <div role="tablist" aria-label="What is out of sync" className="tasks">
         {all.map((t) => (
-          <TaskCard key={t.kind} t={t} selected={t === selected} just={just === t.kind} onPick={() => setPicked(t.kind)} />
+          <TaskCard key={t.kind} t={t} selected={t === selected} just={outcome.moment && t.kind === 'drafts'} onPick={() => setPicked(t.kind)} />
         ))}
       </div>
       {/* F1.13: a refused validation stays in view, whatever panel the books open next */}
-      {refused ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
+      {outcome.refused ? <Refusal sentence={outcome.refused.sentence} code={outcome.refused.code} /> : null}
       {/* one panel, kept across tabs: the mockup morphs it, so cardin plays once, on the first view (P9.6) */}
       {selected ? (
         <TaskPanel t={selected}
-          act={selected.kind === 'drafts' ? { run: () => void validate(board.drafts.rows), busy } : null} />
+          act={selected.kind === 'drafts' ? { run: () => validate(board.drafts.rows), busy: outcome.busy } : null} />
       ) : null}
       <SoFar b={board} session={session} cash={kpis.cash} weeks={weeks} />
       <Latest events={board.latest} me={session.userId} />

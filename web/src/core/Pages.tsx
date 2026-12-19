@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate, useParams, useRouteError } from 'react-router';
+import { useOutcome } from './api/action';
 import { ApiError } from './api/client';
 import { monthYear } from './format';
 import { Header } from './header/Header';
@@ -46,9 +47,15 @@ export function Settings() {
   return <Unbuilt screen="settings" />;
 }
 
-/** F1.13: a refusal of the database shows as it is; anything else asks for a reload. */
+/** F1.13: a refusal of the database shows as it is; anything else asks for a reload. A refused action whose screen could
+ * not read the books again stays in view above it. */
 export function Failed() {
   const e = useRouteError();
-  if (e instanceof ApiError) return <Refusal sentence={e.message} code={e.code} />;
-  return <p className="failed">Something went wrong. Reload the page.</p>;
+  const { refused } = useOutcome();
+  return (
+    <>
+      {refused ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
+      {e instanceof ApiError ? <Refusal sentence={e.message} code={e.code} /> : <p className="failed">Something went wrong. Reload the page.</p>}
+    </>
+  );
 }

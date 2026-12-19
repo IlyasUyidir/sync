@@ -1,0 +1,75 @@
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { ApiError, currentEpoch } from './client';
+import { refetch } from './useRpc';
+
+export type Said = { sentence: string; code: string };
+/** The last action of the session: running, or ended on its first refusal, or with every call accepted. `moment`: every
+ * call was accepted and the new answers show the action's part in sync (P9.6). */
+export type Outcome = { action: string; busy: boolean; refused: Said | null; moment: boolean };
+
+// C8.6, C8.7: what the screen showed has changed since it was read (another status, another version)
+const STALE = new Set(['SYNC-ECR-09', 'SYNC-ECR-10']);
+const IDLE: Outcome = { action: '', busy: false, refused: null, moment: false };
+
+// The outcome belongs to the session (its epoch, F1.5), not to the screen that started it: it outlives that screen and the
+// route's error page, and a new session starts without it. `shownBy`: the screen that showed it once it had ended.
+let state: { epoch: number; outcome: Outcome; shownBy: object | null } = { epoch: -1, outcome: IDLE, shownBy: null };
+const subs = new Set<() => void>();
+
+function current(): Outcome {
+  return state.epoch === currentEpoch() ? state.outcome : IDLE;
+}
+
+function publish(epoch: number, outcome: Outcome): void {
+  if (epoch !== currentEpoch()) return;
+  state = { epoch, outcome, shownBy: null };
+  subs.forEach((f) => f());
+}
+
+function subscribe(f: () => void): () => void {
+  subs.add(f);
+  return () => { subs.delete(f); };
+}
+
+/** P8.4, C8.2: an action made of calls, one after the other; the first refusal stops the rest and is kept as the database
+ * said it (F1.13). P8.7: the books are read again when a call was accepted or when the refusal says the screen showed what
+ * no longer is; the action stays busy until the new answers show, so nothing acts twice on what was read before it.
+ * `closes` tells, on the new answers, whether the action's part is in sync. An answer after the session ended changes
+ * nothing and sends nothing more (F1.5). */
+export async function act(action: string, calls: (() => Promise<unknown>)[], closes: () => boolean): Promise<void> {
+  const epoch = currentEpoch();
+  if (current().busy) return;
+  publish(epoch, { action, busy: true, refused: null, moment: false });
+  let accepted = 0;
+  let refused: Said | null = null;
+  let stale = false;
+  for (const call of calls) {
+    if (epoch !== currentEpoch()) return;
+    try {
+      await call();
+      accepted += 1;
+    } catch (e) {
+      refused = e instanceof ApiError ? { sentence: e.message, code: e.code } : { sentence: 'The server cannot be reached, try again', code: '' };
+      stale = e instanceof ApiError && STALE.has(e.code);
+      break;
+    }
+  }
+  if (epoch !== currentEpoch()) return;
+  if (refused) publish(epoch, { action, busy: true, refused, moment: false });
+  if (accepted > 0 || stale) await refetch();
+  publish(epoch, { action, busy: false, refused, moment: refused === null && accepted === calls.length && closes() });
+}
+
+/** The outcome of `action` (any action when absent) for the screen that shows it. An outcome that ended is shown by one
+ * screen: once it has been in view, a screen opened after it starts clean, so a refusal or a moment is not said twice. */
+export function useOutcome(action?: string): Outcome {
+  const o = useSyncExternalStore(subscribe, current);
+  const [me] = useState(() => ({}));
+  const shownElsewhere = !o.busy && state.shownBy !== null && state.shownBy !== me;
+  useEffect(() => {
+    if (o === IDLE || o.busy || state.outcome !== o) return;
+    if (state.shownBy === null) state.shownBy = me;
+    else if (state.shownBy !== me) publish(state.epoch, IDLE);
+  }, [o, me]);
+  return shownElsewhere || (action !== undefined && o.action !== action) ? IDLE : o;
+}

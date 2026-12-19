@@ -106,6 +106,8 @@ async function cookiesOf(req: Request): Promise<Record<string, string>> {
 export type Api = {
   /** Every call answered, by function name, in order. */
   calls: string[];
+  /** The same calls with their schema, arguments and the body answered. */
+  requests: { schema: string; fn: string; args: Record<string, unknown>; body: string }[];
   /** PostgREST refuses the next call that carries a token as expired (PGRST303), once. */
   expireNext: () => void;
 };
@@ -113,7 +115,7 @@ export type Api = {
 /** Answers the app's /api calls on database `db`, cookies and all. With `as`, a refresh without a session signs that
  * user in first, so a screen opens signed in. */
 export async function serveApi(page: Page, db: string, as?: readonly [string, string]): Promise<Api> {
-  const api: Api = { calls: [], expireNext: () => { expire = true; } };
+  const api: Api = { calls: [], requests: [], expireNext: () => { expire = true; } };
   let expire = false;
   await page.route('**/api/rpc/*', async (route) => {
     const req = route.request();
@@ -136,6 +138,7 @@ export async function serveApi(page: Page, db: string, as?: readonly [string, st
       cookies = { '__Host-sync_rt': /__Host-sync_rt=([^;]*)/.exec(first ?? '')?.[1] ?? '' };
     }
     const r = run(db, schema, fn, args, claims, cookies, req.headers()['sync-client']);
+    api.requests.push({ schema, fn, args, body: r.body });
     const cookie = r.cookie ?? first;
     await route.fulfill({
       status: r.status, contentType: 'application/json', body: r.body, headers: cookie ? { 'set-cookie': cookie } : {},
