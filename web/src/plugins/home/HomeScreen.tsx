@@ -279,6 +279,23 @@ export function SoFar({ b, cash, weeks }: { b: Board; cash: Amount | null; weeks
   );
 }
 
+/** F9.14, P9.6: the mockup's all-done panel and its moment. `Play again` plays the moment again and nothing else: the books
+ * are not put back (the mockup's replay resets its own sample). */
+function AllDone() {
+  const [play, setPlay] = useState(0);
+  return (
+    <section key={play} aria-label="Nothing out of sync" className="land">
+      <span className="land-mark">
+        <span className="burst" aria-hidden="true">{[1, 2, 3, 4, 5, 6, 7, 8].map((n) => <i key={n}></i>)}</span>
+        <span className="pop" role="img" aria-label="In sync"><SyncMark size={30} stroke="2.4" out={false} /></span>
+      </span>
+      <span className="land-title">Nothing out of sync</span>
+      <button type="button" className="land-again" onClick={() => setPlay((n) => n + 1)}>Play again</button>
+      <Link className="act land-go" to="/close">Go to Close</Link>
+    </section>
+  );
+}
+
 const VERBS = { validated: 'Validated', drafted: 'Drafted', rejected: 'Rejected' } as const;
 
 function Latest({ events, me }: { events: Activity[]; me: string }) {
@@ -341,7 +358,7 @@ export function HomeScreen({ session }: { session: Session }) {
       {/* one panel, kept across tabs: the mockup morphs it, so cardin plays once, on the first view (P9.6) */}
       {selected ? (
         <TaskPanel t={selected} act={go ? { run: go, busy: outcome.busy } : null} />
-      ) : null}
+      ) : <AllDone />}
       <SoFar b={board} cash={kpis.cash} weeks={weeks} />
       <Latest events={board.latest} me={session.userId} />
     </>

@@ -94,9 +94,12 @@ async function open() {
   };
 }
 
+/** For a test whose board read fails on purpose: React logs the error the route catches; the log is expected. */
+const quiet = () => { vi.spyOn(console, 'error').mockImplementation(() => undefined); };
+
 let close: (() => void) | undefined;
 beforeEach(() => { setToken(null); setToken('token'); invalidate(); });
-afterEach(() => { close?.(); close = undefined; vi.unstubAllGlobals(); });
+afterEach(() => { close?.(); close = undefined; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('Home stamp', () => {
   test('P9.6 a success of one batch never plays on the refusal of the next', async () => {
@@ -197,6 +200,7 @@ describe('Home stamp', () => {
   });
 
   test('F1.13 a refusal stays in view when the board cannot be read again', async () => {
+    quiet();
     const s = server();
     s.home(board([row('a', 3, '6360.00'), row('b', 2, '430.20')], '6790.20'), kpis('100.00'), weeks('100.00'));
     const h = await open();
@@ -224,6 +228,7 @@ describe('Home stamp', () => {
   });
 
   test('F1.5 a session that ends during Validate: the answer that comes after sends no further approval', async () => {
+    quiet();
     const s = server();
     s.home(board([row('a', 3, '6360.00'), row('b', 2, '430.20')], '6790.20'), kpis('100.00'), weeks('100.00'));
     const h = await open();
@@ -326,5 +331,26 @@ describe('Home stamp', () => {
     expect(remindButton(h.el)?.textContent).toBe('Remind 1');
     expect(h.alert()).toBe('This customer was already reminded todaySYNC-INV-24');
     expect(lateCard(h.el)?.classList.contains('flip')).toBe(false);
+  });
+
+  test('F9.14 P9.6 once nothing is out of sync, the mockup\'s panel lands: Go to Close, and Play again plays it again, sending nothing', async () => {
+    const s = server();
+    s.home(board([row('a', 3, '6360.00')], '6360.00'), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    expect(h.el.querySelector('section.land')).toBeNull();
+    s.on('draft_approve', json(null));
+    s.home(board([], '0.00'), kpis('100.00'), weeks('100.00'));
+    await h.click();
+    const land = () => h.el.querySelector<HTMLElement>('section.land');
+    expect(land()?.getAttribute('aria-label')).toBe('Nothing out of sync');
+    expect(land()?.querySelector('a.act')?.getAttribute('href')).toBe('/close');
+    expect(h.el.querySelector('section.task')).toBeNull();
+    const before = land();
+    const calls = s.calls.length;
+    await act(async () => { land()?.querySelector<HTMLButtonElement>('.land-again')?.click(); });
+    await flush();
+    expect(land()).not.toBe(before);
+    expect(s.calls.length).toBe(calls);
   });
 });

@@ -487,6 +487,170 @@ a.tile:hover {
   }
 }
 
+/* F9.14, P9.6: the mockup's all-done panel, its moment unchanged (land, pop, burst) */
+.land {
+  position: relative;
+  margin-top: 26px;
+  background: var(--c-ink);
+  color: var(--c-paper);
+  border-radius: var(--r-32);
+  padding: 30px 36px;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-24);
+  flex-wrap: wrap;
+  animation: land var(--t-600) cubic-bezier(.3, 1.4, .5, 1) both;
+}
+
+@keyframes land {
+  0% {
+    transform: translateY(-30px);
+    opacity: 0;
+  }
+
+  70% {
+    transform: translateY(4px);
+    opacity: 1;
+  }
+
+  100% {
+    transform: none;
+  }
+}
+
+.land-mark {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 64px;
+}
+
+.burst {
+  position: absolute;
+  inset: 0;
+}
+
+.burst i {
+  position: absolute;
+  left: 28px;
+  top: 28px;
+  width: 12px;
+  height: 4px;
+  border-radius: var(--r-3);
+  background: var(--c-paper);
+  opacity: 0;
+  animation: burst var(--t-700) ease-out var(--t-350) both;
+}
+
+.burst i:nth-child(1) {
+  --dx: -70px;
+  --dy: -50px;
+  width: 16px;
+  height: 5px;
+}
+
+.burst i:nth-child(2) {
+  --dx: 60px;
+  --dy: -62px;
+  width: 16px;
+  height: 5px;
+  background: var(--c-orange);
+}
+
+.burst i:nth-child(3) {
+  --dx: 90px;
+  --dy: -8px;
+}
+
+.burst i:nth-child(4) {
+  --dx: -88px;
+  --dy: 10px;
+  background: var(--c-orange);
+}
+
+.burst i:nth-child(5) {
+  --dx: -40px;
+  --dy: 64px;
+  width: 16px;
+  height: 5px;
+  background: var(--c-a9a7a0);
+}
+
+.burst i:nth-child(6) {
+  --dx: 52px;
+  --dy: 58px;
+}
+
+.burst i:nth-child(7) {
+  --dx: 8px;
+  --dy: -84px;
+  background: var(--c-a9a7a0);
+}
+
+.burst i:nth-child(8) {
+  --dx: 110px;
+  --dy: 40px;
+  width: 10px;
+  background: var(--c-orange);
+}
+
+@keyframes burst {
+  0% {
+    transform: translate(0, 0) rotate(0);
+    opacity: 1;
+  }
+
+  100% {
+    transform: translate(var(--dx), var(--dy)) rotate(160deg);
+    opacity: 0;
+  }
+}
+
+.pop {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-50);
+  background: var(--c-paper);
+  color: var(--c-ink);
+  display: grid;
+  place-items: center;
+  animation: pop var(--t-500) cubic-bezier(.3, 1.8, .5, 1) var(--t-250) both;
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0);
+  }
+}
+
+.land-title {
+  font-size: var(--fs-40);
+  font-weight: var(--fw-800);
+  font-stretch: var(--fx-62);
+  flex: 1;
+}
+
+.land-again {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--r-999);
+  border: 1px solid var(--c-3a3a3e);
+  background: transparent;
+  color: var(--c-a9a7a0);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-600);
+  cursor: pointer;
+}
+
+.act.land-go {
+  min-height: 52px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: var(--r-999);
+  font-size: var(--fs-16);
+}
+
 /* a refused validation, under the cards (F1.13; P7.12: to approve) */
 .tasks + .refusal {
   margin: 18px 0 0;
@@ -495,8 +659,16 @@ a.tile:hover {
 @media (prefers-reduced-motion: reduce) {
   .cardin,
   .flip,
-  .snapq {
+  .snapq,
+  .land,
+  .burst i,
+  .pop {
     animation: none;
+  }
+
+  /* P7.10: the mockup hides the burst under reduced motion */
+  .burst {
+    display: none;
   }
 }
 
