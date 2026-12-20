@@ -267,7 +267,7 @@
     "file": "app.html",
     "in": "<span>→ 130 112,60</span></div>",
     "old": "</div>",
-    "new": "</div><div style=\"font-size:13px;color:#85837D;padding-top:8px\">Projection from due dates — not official</div>",
+    "new": "</div><div style=\"font-size:13px;color:#55534E;padding-top:8px\">Projection from due dates — not official</div>",
     "rule": "F9.4",
     "add": "cash-label"
   },

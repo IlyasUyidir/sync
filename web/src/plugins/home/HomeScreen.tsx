@@ -23,7 +23,7 @@ type InboxRow = { document_id: string; filename: string; received_at: string; re
 type LateRow = { invoice_id: string; number: string; party_name: string; days_late: number; amount: Amount };
 type Activity = {
   kind: 'validated' | 'drafted' | 'rejected'; at: string; user_id: string; user_name: string; piece_ref: string | null;
-  label: string;
+  label: string; entry_id: number | string | null; draft_id: string;
 };
 export type Board = {
   as_of: IsoDate;
@@ -278,7 +278,8 @@ function Latest({ events, me }: { events: Activity[]; me: string }) {
     <section aria-label="Latest activity" className="latest">
       <span className="latest-label"><ClockIcon />Latest</span>
       {events.map((e) => (
-        <span key={`${e.kind}${e.at}${e.label}`} className="latest-item">
+        // F9.21: an event is one entry validated, or one draft made or rejected (only its latest rejection is kept)
+        <span key={`${e.kind}:${String(e.entry_id ?? e.draft_id)}`} className="latest-item">
           <span className={`latest-who${e.user_id === me ? ' me' : ''}`}>{initials(e.user_name)}</span>
           <span>{`${VERBS[e.kind]} ${e.piece_ref ? `${e.piece_ref}, ${e.label}` : e.label}`}</span>
           <span data-mask className="latest-when">{formatStamp(e.at)}</span>

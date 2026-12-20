@@ -290,3 +290,25 @@ class Tokens(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Additions(unittest.TestCase):
+    """G9.6: an approved addition's text reads on the card it sits on (4.5:1, normal-size text)."""
+
+    @staticmethod
+    def contrast(a, b):
+        def lum(h):
+            c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+            c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+            return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+        hi, lo = sorted((lum(a), lum(b)), reverse=True)
+        return (hi + 0.05) / (lo + 0.05)
+
+    def test_G9_6_addition_text_contrast(self):
+        import re
+        files = sorted((ui.ROOT / "design" / "additions").glob("*.html"))
+        self.assertTrue(files)
+        for f in files:
+            for colour in re.findall(r"(?<![-\w])color:#([0-9A-Fa-f]{6})", f.read_text()):
+                with self.subTest(addition=f.name, colour=colour):
+                    self.assertGreaterEqual(round(self.contrast(colour, "FAFAF8"), 2), 4.5)

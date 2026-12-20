@@ -395,10 +395,10 @@ a.tile:hover {
   color: var(--c-orange);
 }
 
-/* F9.4: the projection's label (P7.5 addition cash-label) */
+/* F9.4: the projection's label (P7.5 addition cash-label; G9.6: muted, 7.35:1 on the tile) */
 .tile-note {
   font-size: var(--fs-13);
-  color: var(--c-85837d);
+  color: var(--c-muted);
   padding-top: 8px;
 }
 

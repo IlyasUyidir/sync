@@ -261,4 +261,22 @@ describe('Home stamp', () => {
     expect(h.alert()).toBe('No answer from the server: check the books before trying again');
     expect(h.moved()).toEqual([false, false]);
   });
+
+  test('F9.21 events at the same time with the same label are told apart by their ids: no row shown twice', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const ev = (entry: number) => ({ kind: 'validated', at: '2025-06-29T10:00:00Z', user_id: 'u2', user_name: 'Aya Baha',
+      piece_ref: null, label: 'Sale', entry_id: entry, draft_id: `d${entry}` });
+    const withLatest = (a: Answer, latest: unknown[]) =>
+      ({ ...(a as { status: number; body: string }), body: (a as { body: string }).body.replace('"latest":[]', `"latest":${JSON.stringify(latest)}`) });
+    const s = server();
+    s.home(withLatest(board([row('a', 3, '6360.00')], '6360.00'), [ev(101), ev(100)]), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    s.on('draft_approve', json(null));
+    s.home(withLatest(board([], '0.00'), [ev(102), ev(101), ev(100)]), kpis('100.00'), weeks('100.00'));
+    await h.click();
+    expect(h.el.querySelectorAll('.latest-item')).toHaveLength(3);
+    expect(error.mock.calls.some((c) => String(c[0]).includes('same key'))).toBe(false);
+    error.mockRestore();
+  });
 });
