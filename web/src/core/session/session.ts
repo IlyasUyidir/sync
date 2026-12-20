@@ -25,7 +25,7 @@ type Claims = { sub: string; role: Role; sid: string; exp: number };
 type Message =
   | { kind: 'token'; token: string }
   | { kind: 'signout'; sid: string | null; reason: Reason | null }
-  | { kind: 'acted' }
+  | { kind: 'acted'; sid: string; at: number }
   | { kind: 'books'; sid: string };
 
 // F1.1: the reasons the UI knows itself; a refusal of the database comes with its own sentence and code.
@@ -79,6 +79,8 @@ export type Env = {
   channel: { post: (m: Message) => void; listen: (f: (m: Message) => void) => void } | null;
   /** F1.4: the user acted. */
   onActivity: (f: () => void) => void;
+  /** F1.4: the page is being hidden or closed: what this tab has not told yet goes now. */
+  onHide?: (f: () => void) => void;
   cookies: () => boolean;
 };
 
@@ -93,6 +95,7 @@ export function browserEnv(): Env {
       listen: (f) => { open().onmessage = (e: MessageEvent<Message>) => f(e.data); },
     },
     onActivity: (f) => { for (const t of ['pointerdown', 'keydown', 'wheel']) addEventListener(t, f, { passive: true }); },
+    onHide: (f) => { addEventListener('pagehide', f); },
     cookies: () => navigator.cookieEnabled,
   };
 }
@@ -107,6 +110,8 @@ export function createAuth(env: Env) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let tellTimer: ReturnType<typeof setTimeout> | undefined;
+  // F9.1: the latest read of the books' day; an older answer that comes after it changes nothing
+  let daySeq = 0;
   // F1.13: why the page load found no session, when the server failed rather than had none
   let loadFailed: Reason | null = null;
   const subs = new Set<() => void>();
@@ -164,15 +169,22 @@ export function createAuth(env: Env) {
     idleTimer = setTimeout(() => { if (idle()) signOutIdle(); else watchIdle(); }, Math.max(0, acted + IDLE_MS - env.now()));
   }
 
-  /** An action here (`mine`) or in another tab; after 30 minutes without one (a computer that slept) it comes too late. */
-  function act(mine: boolean) {
+  /** An action here (`mine`) or in another tab, at the time it was made; one made 30 minutes or more after the last (a
+   * computer that slept) comes too late. An older action than the last one known changes nothing. */
+  function act(mine: boolean, at = env.now()) {
     const signedIn = state.kind === 'in' || state.kind === 'change';
-    if (signedIn && idle()) {
+    if (signedIn && at - acted >= IDLE_MS) {
       signOutIdle();
       return;
     }
-    acted = env.now();
+    if (at > acted) acted = at;
+    else if (!mine) return;
     if (mine && signedIn) tell();
+  }
+
+  function told_(at: number) {
+    told = at;
+    if (claims?.sid) env.channel?.post({ kind: 'acted', sid: claims.sid, at });
   }
 
   /** F1.4: the other tabs hear of this tab's actions at most every TOLD_MS, and of the last one of a burst too, at the end
@@ -182,16 +194,19 @@ export function createAuth(env: Env) {
     if (wait <= 0) {
       clearTimeout(tellTimer);
       tellTimer = undefined;
-      told = acted;
-      env.channel?.post({ kind: 'acted' });
+      told_(acted);
     } else {
-      tellTimer ??= setTimeout(() => {
-        tellTimer = undefined;
-        if (state.kind !== 'in' && state.kind !== 'change') return;
-        told = env.now();
-        env.channel?.post({ kind: 'acted' });
-      }, wait);
+      tellTimer ??= setTimeout(flush, wait);
     }
+  }
+
+  /** The last action not told yet, with its own time: at the end of its window, or when the page hides. */
+  function flush() {
+    if (tellTimer === undefined) return;
+    clearTimeout(tellTimer);
+    tellTimer = undefined;
+    if (state.kind !== 'in' && state.kind !== 'change') return;
+    told_(acted);
   }
 
   function adopt(t: string, expiresIn: number) {
@@ -223,7 +238,9 @@ export function createAuth(env: Env) {
       try {
         const r = await call<Token>('core', 'refresh', {}, true);
         if (epoch !== currentEpoch()) return false;
-        adopt(r.access_token, r.expires_in);
+        // on page load the tab has no session yet: the refresh gives it one
+        if (state.kind === 'loading' || !claims) adopt(r.access_token, r.expires_in);
+        else if (!take(r.access_token, r.expires_in)) return false;
         env.channel?.post({ kind: 'token', token: r.access_token });
         return true;
       } catch (e) {
@@ -243,6 +260,7 @@ export function createAuth(env: Env) {
 
   async function enter(): Promise<void> {
     const epoch = currentEpoch();
+    daySeq += 1;
     try {
       const w = await rpc<Whoami>('core', 'whoami');
       if (epoch !== currentEpoch()) return;
@@ -254,7 +272,18 @@ export function createAuth(env: Env) {
     }
   }
 
-  /** F1.5, P8.7: a new session of the same user, from another tab: not a renewal. Nothing of the old session outlives it:
+  /** F1.5: a token for a tab that has a session, from its own refresh or from another tab: another user or role signs out;
+   * another session of the same user replaces this one; the same session is renewed. False when the tab signed out. */
+  function take(t: string, expiresIn: number): boolean {
+    const c = claimsOf(t);
+    if (!c || !claims || c.sub !== claims.sub) drop(REASONS.other);
+    else if (c.role !== claims.role) drop(REASONS.role);
+    else if (c.sid !== claims.sid) replace(t, expiresIn);
+    else adopt(t, expiresIn);
+    return token === t;
+  }
+
+  /** F1.5, P8.7: a new session of the same user (from another tab, or the tab's own refresh): not a renewal. Nothing of the old session outlives it:
    * a new epoch (its answers on their way change nothing), no books or outcome read before, and the session read again. */
   function replace(t: string, expiresIn: number) {
     setToken(null);
@@ -272,9 +301,10 @@ export function createAuth(env: Env) {
    * nothing: the books' own read shows it. */
   async function reday(): Promise<void> {
     const epoch = currentEpoch();
+    const seq = ++daySeq;
     try {
       const w = await rpc<Whoami>('core', 'whoami');
-      if (epoch !== currentEpoch() || state.kind !== 'in') return;
+      if (epoch !== currentEpoch() || seq !== daySeq || state.kind !== 'in') return;
       const s = state.session;
       if (w.today !== s.today || w.demo !== s.demo) set({ kind: 'in', session: { ...s, today: w.today, demo: w.demo } });
     } catch {
@@ -288,7 +318,7 @@ export function createAuth(env: Env) {
       return;
     }
     if (m.kind === 'acted') {
-      if (state.kind === 'in' || state.kind === 'change') act(false);
+      if ((state.kind === 'in' || state.kind === 'change') && m.sid === claims?.sid) act(false, m.at);
       return;
     }
     // P8.7: what this tab shows was read before that change; read again, and tell no one
@@ -301,11 +331,7 @@ export function createAuth(env: Env) {
     }
     // a tab that is signed out stays so until its user signs in
     if (state.kind === 'out' || state.kind === 'loading' || m.token === token) return;
-    const c = claimsOf(m.token);
-    if (!c || !claims || c.sub !== claims.sub) drop(REASONS.other);
-    else if (c.role !== claims.role) drop(REASONS.role);
-    else if (c.sid !== claims.sid) replace(m.token, Math.max(0, c.exp - env.now() / 1000));
-    else adopt(m.token, Math.max(0, c.exp - env.now() / 1000));
+    take(m.token, Math.max(0, (claimsOf(m.token)?.exp ?? 0) - env.now() / 1000));
   }
 
   return {
@@ -319,6 +345,7 @@ export function createAuth(env: Env) {
     async start(): Promise<void> {
       env.channel?.listen(heard);
       env.onActivity(() => act(true));
+      env.onHide?.(flush);
       onBooksChanged(() => {
         if (state.kind !== 'in' || !claims?.sid) return;
         env.channel?.post({ kind: 'books', sid: claims.sid });

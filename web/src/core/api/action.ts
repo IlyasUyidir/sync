@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ApiError, currentEpoch } from './client';
-import { refetch } from './useRpc';
+import { announce, isReading, reread } from './useRpc';
 
 export type Said = { sentence: string; code: string };
 /** The last action of the session: running, or ended on its first refusal, or with every call accepted. `moment`: every
@@ -49,7 +49,8 @@ function subscribe(f: () => void): () => void {
  * nothing and sends nothing more (F1.5). */
 export async function act(action: string, calls: (() => Promise<unknown>)[], closes: () => boolean): Promise<void> {
   const epoch = currentEpoch();
-  if (current().busy) return;
+  // P8.7: another tab changed the books and they are being read again: the screen may show what no longer is
+  if (current().busy || isReading()) return;
   publish(epoch, { action, busy: true, refused: null, moment: false });
   let accepted = 0;
   let refused: Said | null = null;
@@ -59,14 +60,18 @@ export async function act(action: string, calls: (() => Promise<unknown>)[], clo
     try {
       await call();
       accepted += 1;
+      if (epoch === currentEpoch()) announce();
     } catch (e) {
       ({ said: refused, stale } = refusal(e));
+      // a lost answer: the write may have been done
+      if (refused === LOST && epoch === currentEpoch()) announce();
       break;
     }
   }
   if (epoch !== currentEpoch()) return;
   if (refused) publish(epoch, { action, busy: true, refused, moment: false });
-  if (accepted > 0 || stale) await refetch();
+  // the other tabs were told of each write as it was accepted
+  if (accepted > 0 || stale) await reread();
   publish(epoch, { action, busy: false, refused, moment: refused === null && accepted === calls.length && closes() });
 }
 

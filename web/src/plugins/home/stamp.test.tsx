@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { setToken } from '../../core/api/client';
-import { invalidate } from '../../core/api/useRpc';
+import { invalidate, onBooksChanged, reread } from '../../core/api/useRpc';
 import type { IsoDate } from '../../core/format';
 import { Failed } from '../../core/Pages';
 import type { Session } from '../../core/session/session';
@@ -268,6 +268,55 @@ describe('Home stamp', () => {
     expect(h.validate()?.disabled).toBe(false);
     expect(h.alert()).toBe('No answer from the server: check the books before trying again');
     expect(h.moved()).toEqual([false, false]);
+  });
+
+  test('P8.7 the other tabs hear of each accepted write at once, not only after the last call of the batch', async () => {
+    const s = server();
+    s.home(board([row('a', 3, '6360.00'), row('b', 2, '430.20')], '6790.20'), kpis('100.00'), weeks('100.00'));
+    const told = vi.fn();
+    onBooksChanged(told);
+    const h = await open();
+    close = () => { onBooksChanged(() => undefined); h.close(); };
+    const second = held();
+    s.on('draft_approve', json(41), second.answer);
+    s.home(board([], '0.00'), kpis('100.00'), weeks('100.00'));
+    await h.click();
+    expect(s.approvals()).toEqual(['a/3', 'b/2']);
+    expect(told).toHaveBeenCalledTimes(1); // a is told while b waits
+    await act(async () => { second.give(json(42) as { status: number; body: string }); });
+    await flush();
+    expect(told).toHaveBeenCalledTimes(2); // b, and no extra message for the final read
+  });
+
+  test('P8.7 a lost answer is told to the other tabs too: the write may have been done', async () => {
+    const s = server();
+    s.home(board([row('a', 3, '6360.00')], '6360.00'), kpis('100.00'), weeks('100.00'));
+    const told = vi.fn();
+    onBooksChanged(told);
+    const h = await open();
+    close = () => { onBooksChanged(() => undefined); h.close(); };
+    s.on('draft_approve', 'unreachable');
+    s.home(board([], '0.00'), kpis('100.00'), weeks('100.00'));
+    await h.click();
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
+  test('P8.7 C8.2 while the books are read again after another tab\'s change, nothing can be validated', async () => {
+    const s = server();
+    s.home(board([row('a', 3, '6360.00')], '6360.00'), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    const fresh = held();
+    s.home(fresh.answer, kpis('100.00'), weeks('100.00'));
+    let done: Promise<void> = Promise.resolve();
+    act(() => { done = reread(); }); // another tab validated a: this tab reads again
+    expect(h.validate()?.disabled).toBe(true);
+    await h.click();
+    expect(s.approvals()).toEqual([]);
+    await act(async () => { fresh.give(board([], '0.00') as { status: number; body: string }); await done; });
+    await flush();
+    expect(s.approvals()).toEqual([]);
+    expect(h.validate()).toBeNull();
   });
 
   test('F9.21 events at the same time with the same label are told apart by their ids: no row shown twice', async () => {

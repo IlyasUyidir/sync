@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { act, useOutcome } from '../../core/api/action';
 import { rpcId } from '../../core/api/client';
-import { peek, useRpc } from '../../core/api/useRpc';
+import { peek, useReading, useRpc } from '../../core/api/useRpc';
 import { Refusal } from '../../core/Pages';
 import { SyncMark } from '../../core/components/SyncMark';
 import { BankStroke, ClockIcon, DraftsStroke, InboxStroke, LateStroke, LockSmall } from '../../core/icons';
@@ -320,6 +320,8 @@ export function HomeScreen({ session }: { session: Session }) {
   const weeks = useRpc<Week[]>('home', 'cash_projection');
   const [picked, setPicked] = useState<Kind | null>(null);
   const outcome = useOutcome(ACTIONS);
+  // P8.7: the books being read again (a change in another tab): nothing acts until the new answers show
+  const reading = useReading();
   // F9.1: the books' day once the board shows, the session's while it loads
   const day = board?.as_of ?? session.today;
   const month = monthName(day);
@@ -357,7 +359,7 @@ export function HomeScreen({ session }: { session: Session }) {
       {outcome.refused ? <Refusal sentence={outcome.refused.sentence} code={outcome.refused.code} /> : null}
       {/* one panel, kept across tabs: the mockup morphs it, so cardin plays once, on the first view (P9.6) */}
       {selected ? (
-        <TaskPanel t={selected} act={go ? { run: go, busy: outcome.busy } : null} />
+        <TaskPanel t={selected} act={go ? { run: go, busy: outcome.busy || reading } : null} />
       ) : <AllDone />}
       <SoFar b={board} cash={kpis.cash} weeks={weeks} />
       <Latest events={board.latest} me={session.userId} />
