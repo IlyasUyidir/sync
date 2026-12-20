@@ -158,9 +158,9 @@ describe('F1.4, F1-3', () => {
     const a = createAuth(e.env);
     await a.start();
     act();
-    expect(e.posted.at(-1)).toEqual({ kind: 'acted' });
+    expect(e.posted.at(-1)).toEqual({ kind: 'acted', sid: 's', at: Date.now() });
     await vi.advanceTimersByTimeAsync(20 * 60_000);
-    e.tell({ kind: 'acted' });
+    e.tell({ kind: 'acted', sid: 's', at: Date.now() });
     await vi.advanceTimersByTimeAsync(29 * 60_000); // 49: the other tab's action at 20 still counts
     expect(a.get().kind).toBe('in');
   });
@@ -448,14 +448,95 @@ describe('session edges', () => {
     const e = env({ onActivity: (f) => { act = f; } });
     await createAuth(e.env).start();
     e.posted.length = 0;
+    const t0 = Date.now();
     act();
     await vi.advanceTimersByTimeAsync(9_000);
     act();
-    expect(e.posted).toEqual([{ kind: 'acted' }]);
+    expect(e.posted).toEqual([{ kind: 'acted', sid: 's', at: t0 }]);
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(e.posted).toEqual([{ kind: 'acted' }, { kind: 'acted' }]);
+    // told at 10 s, with the time of the action itself
+    expect(e.posted).toEqual([{ kind: 'acted', sid: 's', at: t0 }, { kind: 'acted', sid: 's', at: t0 + 9_000 }]);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(e.posted).toHaveLength(2);
+  });
+
+  it('F1.4 the last action is told when the page hides, before its window ends; a tab counts an action from when it was made', async () => {
+    let act: () => void = () => undefined;
+    let hide: () => void = () => undefined;
+    server({ refresh: [ok(token(1))], whoami: [ok(WHO)] });
+    const e = env({ onActivity: (f) => { act = f; }, onHide: (f) => { hide = f; } });
+    await createAuth(e.env).start();
+    e.posted.length = 0;
+    const t0 = Date.now();
+    act();
+    await vi.advanceTimersByTimeAsync(9_000);
+    act();
+    hide(); // the tab closes at 9 s
+    expect(e.posted).toEqual([{ kind: 'acted', sid: 's', at: t0 }, { kind: 'acted', sid: 's', at: t0 + 9_000 }]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(e.posted).toHaveLength(2);
+  });
+
+  it('F1.4 an action heard from another tab counts from its own time; one of another session, or older, changes nothing', async () => {
+    const calls = server({ refresh: [1, 2, 3, 4, 5].map((n) => ok(token(n))), whoami: [ok(WHO)], logout: [ok(null)] });
+    const e = env();
+    const a = createAuth(e.env);
+    await a.start();
+    const t0 = Date.now();
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    e.tell({ kind: 'acted', sid: 'other', at: Date.now() }); // another session: ignored
+    e.tell({ kind: 'acted', sid: 's', at: t0 + 10 * 60_000 }); // made at 10 min, heard at 20
+    e.tell({ kind: 'acted', sid: 's', at: t0 + 5 * 60_000 }); // older: changes nothing
+    await vi.advanceTimersByTimeAsync(20 * 60_000 - 1000); // 39:59, 29:59 after the action at 10
+    expect(a.get().kind).toBe('in');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(a.get()).toEqual({ kind: 'out', reason: REASONS.idle });
+    expect(calls.filter((c) => c.fn === 'logout')).toHaveLength(1);
+  });
+
+  it('F1.5 a refresh that returns another session of the same user is not a renewal: new epoch, session read again', async () => {
+    const calls = server({
+      refresh: [ok(token(1, 'u-ilyas', 'finance_manager', 's1')), ok(token(2, 'u-ilyas', 'finance_manager', 's2'))],
+      whoami: [ok(WHO), ok(WHO)],
+    });
+    let act: () => void = () => undefined;
+    const e = env({ onActivity: (f) => { act = f; } });
+    const a = createAuth(e.env);
+    await a.start();
+    const before = currentEpoch();
+    act();
+    await vi.advanceTimersByTimeAsync(9 * 60_000); // the refresh before expiry gets s2
+    expect(currentEpoch()).toBeGreaterThan(before);
+    expect(calls.map((c) => c.fn)).toEqual(['refresh', 'whoami', 'refresh', 'whoami']);
+    expect(calls.at(-1)?.token).toMatch(/\.sig2$/);
+    expect(a.get().kind).toBe('in');
+  });
+
+  it('F1.5 a refresh that returns another user\'s token signs this tab out', async () => {
+    server({ refresh: [ok(token(1)), ok(token(2, 'u-aya', 'accountant'))], whoami: [ok(WHO)] });
+    let act: () => void = () => undefined;
+    const e = env({ onActivity: (f) => { act = f; } });
+    const a = createAuth(e.env);
+    await a.start();
+    act();
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    expect(a.get()).toEqual({ kind: 'out', reason: REASONS.other });
+  });
+
+  it('F9.1 a day read answered late never puts back an older day over a newer one', async () => {
+    const late = held();
+    server({ refresh: [ok(token(1))], whoami: [ok(WHO), late.answer, ok({ ...WHO, today: '2025-07-01' })] });
+    const e = env();
+    const a = createAuth(e.env);
+    await a.start();
+    void refetch(); // the day read for a write here: held
+    await vi.advanceTimersByTimeAsync(0);
+    e.tell({ kind: 'books', sid: 's' }); // another tab's change: 01/07
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.get()).toMatchObject({ kind: 'in', session: { today: '2025-07-01' } });
+    late.give(ok({ ...WHO, today: '2025-06-30' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.get()).toMatchObject({ kind: 'in', session: { today: '2025-07-01' } });
   });
 
   it('F1.5 P8.7 a new session of the same user is not a renewal: new epoch, books read before dropped, session read again', async () => {

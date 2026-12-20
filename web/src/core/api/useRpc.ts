@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ApiError, currentEpoch, rpc, type Schema } from './client';
 
 // P8.7: one fetch per query while the screen shows it; an action that changes the books calls `refetch`, a tab told of
@@ -36,10 +36,31 @@ export function onBooksChanged(f: () => void): void {
   tellOthers = f;
 }
 
+/** P8.7: one write here was accepted, or may have been: the other tabs of the session are told now, so a tab closed before
+ * the rest of its action ends never keeps the news from them. */
+export function announce(): void {
+  tellOthers();
+}
+
 /** P8.7: after an action that changed the books here: the other tabs of the session are told, and this one reads again. */
 export function refetch(): Promise<void> {
   tellOthers();
   return reread();
+}
+
+/** P8.7: true from the moment a read of the books starts until its answers show: what the screen shows may be old, so
+ * nothing acts on it. */
+export function isReading(): boolean {
+  return reading !== null;
+}
+
+function subscribe(f: () => void): () => void {
+  listeners.add(f);
+  return () => { listeners.delete(f); };
+}
+
+export function useReading(): boolean {
+  return useSyncExternalStore(subscribe, isReading);
 }
 
 /** P8.7: every query is read again (after a change here, or one another tab of the session told). The screen keeps what it
@@ -58,7 +79,10 @@ export function reread(): Promise<void> {
     // a later read began meanwhile: its answers are newer than these, and show when it ends
     if (reading !== mine) return reading ?? undefined;
     reading = null;
-    if (at !== cleared || sent !== currentEpoch()) return;
+    if (at !== cleared || sent !== currentEpoch()) {
+      listeners.forEach((l) => l());
+      return;
+    }
     answers.forEach((a, i) => {
       const key = keys[i];
       if (key === undefined) return;
@@ -71,6 +95,7 @@ export function reread(): Promise<void> {
     listeners.forEach((l) => l());
   });
   reading = mine;
+  listeners.forEach((l) => l());
   return mine;
 }
 
