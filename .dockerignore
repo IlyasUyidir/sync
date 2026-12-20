@@ -1,0 +1,10 @@
+# P2.4: no secret, local data or dependency folder ever reaches an image
+.git
+secrets
+backups
+.env
+**/node_modules
+**/dist
+**/test-results
+**/playwright-report
+design/golden

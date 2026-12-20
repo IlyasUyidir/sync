@@ -1,0 +1,18 @@
+# P1.13: the client's network for the rate limits of P1.11: an IPv4 address by itself, an IPv6 address by its /64,
+# written as its first four groups. The address comes as Go writes it (RFC 5952: no leading zeros, the longest run of
+# zero groups as ::), so each place a :: can take within the first four groups has its own line; the first match wins.
+(client_net) {
+	map {args[0]} {sync_net} {
+		~^::ffff:([0-9.]+)$ ${1}
+		~^([0-9.]+)$ ${1}
+		~^([0-9a-f]+:[0-9a-f]+:[0-9a-f]+:[0-9a-f]+): ${1}
+		~^::([0-9a-f]+):[0-9a-f]+:[0-9a-f]+:[0-9a-f]+:[0-9a-f]+$ 0:0:0:${1}
+		~^::([0-9a-f]+):([0-9a-f]+):[0-9a-f]+:[0-9a-f]+:[0-9a-f]+:[0-9a-f]+$ 0:0:${1}:${2}
+		~^([0-9a-f]+)::([0-9a-f]+):[0-9a-f]+:[0-9a-f]+:[0-9a-f]+:[0-9a-f]+$ ${1}:0:0:${2}
+		~^:: 0:0:0:0
+		~^([0-9a-f]+):: ${1}:0:0:0
+		~^([0-9a-f]+:[0-9a-f]+):: ${1}:0:0
+		~^([0-9a-f]+:[0-9a-f]+:[0-9a-f]+):: ${1}:0
+		default unknown
+	}
+}
