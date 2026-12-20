@@ -22,10 +22,11 @@ Needs Docker Desktop running.
 
 ## Run the app
 
-- `make up`: starts the API (PostgREST) and the app (Caddy), rebuilding the app from `web/`: open https://localhost. `make reset` and `make demo` do it too.
+- `make up`: starts the API (PostgREST) and the app (Caddy), rebuilding the app from `web/`: open https://localhost. `make reset` and `make demo` do it too. Another site name: `SYNC_HOST=…` in `.env` (see `.env.example`) or in the shell; Make and the tests use it as Compose does.
 - The first time, trust Caddy's own certificate authority, so the browser stops warning: `security add-trusted-cert -d -r trustRoot -k ~/Library/Keychains/login.keychain-db secrets/caddy/caddy/pki/authorities/local/root.crt` (it stays across `make reset`).
 - `make e2e`: the end-to-end tests against the running app, the edge tests included (headers, limits, rate limits). Needs the `sync_june_0` checkpoint once: `make reset CHECKPOINT=1`. The first time: `cd web && npx playwright install chromium`.
 - `python3 -m unittest scripts/tests/test_services.py`: the services as Compose resolves them (ports, networks, secrets, pinned images, PostgREST settings).
+- `python3 -m unittest scripts/tests/test_make.py`: the Makefile's own steps (secrets, `SYNC_HOST`, `make demo`'s order and its failure), with Docker replaced by a stub.
 
 ## Run the frontend
 

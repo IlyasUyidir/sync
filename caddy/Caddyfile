@@ -17,10 +17,20 @@ import /etc/caddy/client_net.caddy
 	}
 }
 
+# P1.1, P1.7, P1.9: port 80 only redirects to 443, and its redirect carries the headers too: the redirect Caddy adds
+# by itself would not, and it is not added for a name that has an http:// site of its own
+http://{$SYNC_HOST:localhost} {
+	import security_headers
+	redir https://{host}{uri} 308
+}
+
 {$SYNC_HOST:localhost} {
 	import client_net {remote_host}
 
 	import security_headers
+
+	# P1.4: `/api` is the API's root, as `/api/` is; rewritten before the rate limits and the body limits, so they count it
+	rewrite /api /api/
 
 	# P1.11, P1.13
 	rate_limit {
@@ -50,7 +60,7 @@ import /etc/caddy/client_net.caddy
 		}
 	}
 
-	# P1.4, P1.10, P1.6
+	# P1.4, P1.10 (Caddy reads KB and MB as 1 000 and 1 000 000 bytes), P1.6
 	handle_path /api/* {
 		@upload path /rpc/document_upload
 		@other not path /rpc/document_upload
@@ -71,13 +81,14 @@ import /etc/caddy/client_net.caddy
 		respond "" {err.status_code}
 	}
 
-	# P1.5
+	# P1.5: `/` stays `/` after try_files (a directory), every other route of the app becomes /index.html
 	handle {
 		root * /srv
+		@page path / /index.html
 		route {
 			try_files {path} /index.html
 			header /assets/* Cache-Control "public, max-age=31536000, immutable"
-			header /index.html Cache-Control "no-store"
+			header @page Cache-Control "no-store"
 			file_server
 		}
 	}
