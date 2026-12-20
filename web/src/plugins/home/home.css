@@ -651,6 +651,18 @@ a.tile:hover {
   font-size: var(--fs-16);
 }
 
+/* P9.6: reached through a refusal, the panel shows at its last frame */
+.land.still,
+.land.still .burst i,
+.land.still .pop {
+  animation: none;
+}
+
+/* P9.9: the focus ring reads on the dark panel */
+.land :focus-visible {
+  outline-color: var(--c-paper);
+}
+
 /* a refused validation, under the cards (F1.13; P7.12: to approve) */
 .tasks + .refusal {
   margin: 18px 0 0;

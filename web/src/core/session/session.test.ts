@@ -585,6 +585,12 @@ describe('session edges', () => {
     const c = createAuth(env().env);
     await c.start();
     expect(c.get()).toEqual({ kind: 'out', reason: null });
+
+    // a 503 with no body and no status text: never a blank alert
+    server({ refresh: [{ status: 503, body: undefined }] });
+    const d = createAuth(env().env);
+    await d.start();
+    expect(d.get()).toEqual({ kind: 'out', reason: REASONS.unreachable });
   });
 
   it('F9.1 the session\'s day is read again when the books change, here or in another tab', async () => {

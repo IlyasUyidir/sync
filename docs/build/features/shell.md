@@ -16,7 +16,7 @@ Touches: `core/auth.md`, `core/referentials.md`, `core/rules-engine.md`, `featur
 - F1.10: Menus hide what a role cannot use; direct navigation to another role's page shows "not allowed".
 - F1.11: Every page shows the demo date badge (G3.6), under the avatar in the rail, and the command bar (F10).
 - F1.12: Amount inputs follow G2 with a live preview.
-- F1.13: Errors: the database sentence as is, code in small text; 401 → sign-in page; 403 → the sentence, no retry.
+- F1.13: Errors: the database sentence as is, code in small text; 401 → sign-in page; 403 → the sentence, no retry. A page load that fails with no sentence (an empty 503) shows "The server cannot be reached, try again".
 - F1.14: Settings for `accountant`: parties (C4), sub-accounts (C3).
 - F1.15: Settings for `finance_manager`: parties, sub-accounts, company (C5), journals, bank accounts (F5), TVA rates and settings (C6, F6), templates, bank rules (F5), checklist items (F8).
 - F1.16: Each setting shows who changed what and when.

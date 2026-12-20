@@ -288,10 +288,6 @@ class Tokens(unittest.TestCase):
         self.assertEqual(ui.check([golden["app.html"], golden["login.html"]], ui.TOKENS.read_text(), []), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Additions(unittest.TestCase):
     """G9.6: an approved addition's text reads on the card it sits on (4.5:1, normal-size text)."""
 
@@ -312,3 +308,7 @@ class Additions(unittest.TestCase):
             for colour in re.findall(r"(?<![-\w])color:#([0-9A-Fa-f]{6})", f.read_text()):
                 with self.subTest(addition=f.name, colour=colour):
                     self.assertGreaterEqual(round(self.contrast(colour, "FAFAF8"), 2), 4.5)
+
+
+if __name__ == "__main__":
+    unittest.main()

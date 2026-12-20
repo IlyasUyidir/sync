@@ -416,6 +416,22 @@ describe('Home stamp', () => {
     expect(h.alert()).toBe('This customer has no overdue saleSYNC-INV-23');
   });
 
+  test('P9.6 the all-done panel reached through a refusal shows at its last frame; Play again plays it', async () => {
+    const s = server();
+    s.home(withLate([['p2', 'Souk', false]]), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    s.on('remind', refused({ code: 'PT409', message: 'This customer was already reminded today', hint: 'SYNC-INV-24', details: null }));
+    s.home(withLate([['p2', 'Souk', true]]), kpis('100.00'), weeks('100.00'));
+    await act(async () => { remindButton(h.el)?.click(); });
+    await flush();
+    expect(h.alert()).toBe('This customer was already reminded todaySYNC-INV-24');
+    const land = () => h.el.querySelector<HTMLElement>('section.land');
+    expect(land()?.className).toBe('land still');
+    await act(async () => { h.el.querySelector<HTMLButtonElement>('.land-again')?.click(); });
+    expect(land()?.className).toBe('land');
+  });
+
   test('F9.14 P9.6 once nothing is out of sync, the mockup\'s panel lands: Go to Close, and Play again plays it again, sending nothing', async () => {
     const s = server();
     s.home(board([row('a', 3, '6360.00')], '6360.00'), kpis('100.00'), weeks('100.00'));

@@ -2,7 +2,7 @@
 
 Touches: `features/invoices.md`, `features/tva.md`, `features/bank.md`, `features/inbox.md`, `features/reports.md`, `features/close.md`, `core/audit.md`, `core/ledger.md`, `core/drafts.md`, `platform/demo-data.md`, `core/auth.md`, `platform/frontend.md`
 
-SQL: `home`, `home_fixes`, `home_review`, `home_sign_ins`, `home_board`, `home_board_fixes`, `home_board_rows`, `home_board_totals`, `home_board_version`, `home_board_reminders`
+SQL: `home`, `home_fixes`, `home_review`, `home_sign_ins`, `home_board`, `home_board_fixes`, `home_board_rows`, `home_board_totals`, `home_board_version`, `home_board_reminders`, `home_revoke`
 
 ## F9 Home
 
