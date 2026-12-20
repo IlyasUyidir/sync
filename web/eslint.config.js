@@ -4,17 +4,23 @@ import globals from 'globals';
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
-const SRC = resolve(import.meta.dirname, 'src');
+const ROOT = import.meta.dirname; // Vite's root: a path starting with / is read from here
+const SRC = resolve(ROOT, 'src');
+// P8.2: what a plugin's screens are written in; any other source file in a plugin's folder fails lint
+const SOURCES = 'ts,tsx';
+const OTHER_SOURCES = 'js,jsx,mjs,cjs,mts,cts';
 
 // P8.2: a plugin's screens import only web/src/core/ and their own folder, judged on the file a path resolves to. A path
 // built from constants (`'../' + 'inv/a'`, `${'inv'}`) is worked out first; a Vite glob is judged on each of its patterns;
-// a dynamic import or glob whose path the rule cannot know is refused, since it could reach any folder.
+// a dynamic import or glob whose path the rule cannot know is refused, since it could reach any folder. A glob's `base`
+// is resolved as Vite does (from the importer, or from the root for /) and its patterns are judged from there.
 const pluginImports = {
   meta: {
     type: 'problem', schema: [],
     messages: {
       other: 'P8.2: a plugin imports only web/src/core/ and its own folder.',
       unknown: 'P8.2: a plugin\'s dynamic import or glob names its path as a constant.',
+      extension: 'P8.2: a plugin\'s source files are .ts or .tsx.',
     },
   },
   create(context) {
@@ -34,9 +40,10 @@ const pluginImports = {
       }
       return undefined;
     };
-    const judge = (node, path) => {
+    const at = (from, path) => (path.startsWith('/') ? resolve(ROOT, `.${path}`) : resolve(from, path));
+    const judge = (node, path, from = dirname(context.filename)) => {
       if (!/^[./]/.test(path)) return;
-      const [t, p] = relative(SRC, resolve(dirname(context.filename), path)).split(sep);
+      const [t, p] = relative(SRC, at(from, path)).split(sep);
       if (t !== 'core' && !(t === 'plugins' && p === own)) context.report({ node, messageId: 'other' });
     };
     const check = (source, dynamic = false) => {
@@ -53,14 +60,28 @@ const pluginImports = {
     const glob = (node) => {
       const { callee } = node;
       if (callee.type !== 'MemberExpression' || callee.object.type !== 'MetaProperty' || callee.property.name !== 'glob') return;
-      const arg = node.arguments[0];
+      const [arg, options] = node.arguments;
+      let from = dirname(context.filename);
+      if (options) {
+        if (options.type !== 'ObjectExpression') return context.report({ node: options, messageId: 'unknown' });
+        for (const o of options.properties) {
+          // a spread or a computed key could hold a base
+          if (o.type !== 'Property' || o.computed) return context.report({ node: o, messageId: 'unknown' });
+          if ((o.key.name ?? o.key.value) !== 'base') continue;
+          const base = text(o.value);
+          if (base === undefined || !/^[./]/.test(base)) return context.report({ node: o.value, messageId: 'unknown' });
+          from = at(from, base);
+        }
+      }
       for (const one of arg?.type === 'ArrayExpression' ? arg.elements : [arg]) {
         const path = text(one);
         if (path === undefined) context.report({ node: one ?? node, messageId: 'unknown' });
-        else if (!path.startsWith('!')) judge(one, path);
+        else if (!path.startsWith('!')) judge(one, path, from);
       }
     };
-    return { ImportDeclaration: fromSource, ExportNamedDeclaration: fromSource, ExportAllDeclaration: fromSource,
+    const ext = context.filename.split('.').pop();
+    return { Program: (node) => { if (!SOURCES.split(',').includes(ext)) context.report({ node, messageId: 'extension' }); },
+      ImportDeclaration: fromSource, ExportNamedDeclaration: fromSource, ExportAllDeclaration: fromSource,
       ImportExpression: (node) => check(node.source, true), TSImportType: (node) => check(typeSource(node)),
       CallExpression: glob };
   },
@@ -80,7 +101,11 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/plugins/**/*.{ts,tsx}'],
+    files: [`src/plugins/**/*.{${OTHER_SOURCES}}`],
+    languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } },
+  },
+  {
+    files: [`src/plugins/**/*.{${SOURCES},${OTHER_SOURCES}}`],
     plugins: { sync: { rules: { 'plugin-imports': pluginImports } } },
     rules: { 'sync/plugin-imports': 'error' },
   },

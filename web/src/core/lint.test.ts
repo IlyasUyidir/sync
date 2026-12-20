@@ -21,7 +21,7 @@ test('P8-1 a plugin screen importing another plugin\'s folder → lint fails', a
     .not.toContain(rule);
 });
 
-test('P8-1 a path built from constants, or a Vite glob, is judged like a written one; a path the rule cannot know is refused', async () => {
+test('P8-5 a path built from constants, or a Vite glob, is judged like a written one; a path the rule cannot know is refused', async () => {
   const rule = 'sync/plugin-imports';
   const home = 'src/plugins/home/X.tsx';
   for (const code of [
@@ -31,10 +31,27 @@ test('P8-1 a path built from constants, or a Vite glob, is judged like a written
     "export const a = import.meta.glob('../inv/*.tsx');\n",
     "export const a = import.meta.glob(['./parts/*.tsx', '../*/x.tsx']);\n",
     "const g = '../inv/*.tsx';\nexport const a = import.meta.glob(g);\n",
+    "export const a = import.meta.glob('./*.ts', { base: '../inv', eager: true });\n",
+    "export const a = import.meta.glob('./*.ts', { base: '/src/plugins/inv' });\n",
+    "const b = '../inv';\nexport const a = import.meta.glob('./*.ts', { base: b });\n",
+    "const o = { base: '../inv' };\nexport const a = import.meta.glob('./*.ts', { ...o });\n",
+    "const o = { base: '../inv' };\nexport const a = import.meta.glob('./*.ts', o);\n",
   ]) expect(await lint(home, code), code).toContain(rule);
   for (const code of [
     "export const a = import('./' + 'b');\n",
     "export const a = import.meta.glob('./parts/*.tsx');\n",
     "export const a = import.meta.glob(['../../core/*.ts', '!./parts/skip.tsx']);\n",
+    "export const a = import.meta.glob('./*.ts', { base: './parts', eager: true });\n",
+    "export const a = import.meta.glob('./*.ts', { base: '/src/core' });\n",
   ]) expect(await lint(home, code), code).not.toContain(rule);
+});
+
+test('P8-6 a plugin\'s source file that is not .ts or .tsx fails lint, whatever it imports', async () => {
+  const rule = 'sync/plugin-imports';
+  for (const ext of ['js', 'jsx', 'mjs', 'cjs', 'mts', 'cts']) {
+    expect(await lint(`src/plugins/home/X.${ext}`, "export { a } from '../inv/a';\n"), ext).toContain(rule);
+    expect(await lint(`src/plugins/home/X.${ext}`, "export const a = 1;\n"), ext).toContain(rule);
+  }
+  expect(await lint('src/plugins/home/X.mts', "const a: number = 1;\nexport default a;\n")).toContain(rule);
+  expect(await lint('src/plugins/home/X.ts', "export const a = 1;\n")).not.toContain(rule);
 });
