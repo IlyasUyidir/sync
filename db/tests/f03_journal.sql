@@ -45,6 +45,9 @@ BEGIN
   d := t.submitted('2025-06-10', 'aya', 40);
   UPDATE core.draft_entry SET journal_code = 'ACH' WHERE id = d;       -- purchases come before general on a day
   PERFORM t.draft('2025-06-12', 'aya', 20);                            -- a draft not yet submitted shows too
+  PERFORM t.draft('2025-06-10', 'aya', 5);                             -- an OD draft beside the OD entry: after it
+  d := t.submitted('2025-06-11', 'aya', 70);
+  PERFORM t.must('ilyas', format('SELECT core.draft_reject(id, version, ''Wrong account used'') FROM core.draft_entry WHERE id = %L', d));
   PERFORM t.must('aya', format('SELECT core.draft_discard(%L)', t.draft('2025-06-12', 'aya', 7)));
   PERFORM t.today('2025-07-02');
   PERFORM t.posted('2025-07-01', 60);                                  -- July: not in June
@@ -53,15 +56,23 @@ BEGIN
   RETURN NEXT is(m ->> 'as_of', '2025-06-29', 'the books'' day');
   RETURN NEXT is(ARRAY[m ->> 'from', m ->> 'to'], ARRAY['2025-06-01', '2025-06-30'], 'its month');
   RETURN NEXT is(t.rows(m), ARRAY['10 ACH draft P-1 40.00', '10 OD entry ' || (SELECT ref FROM core.entry WHERE entry_date = '2025-06-10') || ' 300.00',
-                                  '12 OD draft P-1 20.00'],
-                 'entries and the drafts not posted nor discarded, by day, then journal, an entry before a draft');
-  RETURN NEXT is(ARRAY[(m ->> 'count')::int, (m ->> 'drafts')::int], ARRAY[3, 2], 'counts');
-  RETURN NEXT is(ARRAY[m ->> 'debit', m ->> 'credit', m ->> 'balanced'], ARRAY['360.00', '360.00', 'true'],
+                                  '10 OD draft P-1 5.00', '11 OD draft P-1 70.00', '12 OD draft P-1 20.00'],
+                 'entries and the drafts not posted nor discarded (a rejected one too), by day, then journal, an entry before a draft');
+  RETURN NEXT is((SELECT r ->> 'status' FROM jsonb_array_elements(m -> 'rows') r WHERE r ->> 'date' = '2025-06-11'), 'rejected', 'its status');
+  RETURN NEXT is(ARRAY[(m ->> 'count')::int, (m ->> 'drafts')::int], ARRAY[5, 4], 'counts');
+  RETURN NEXT is(ARRAY[m ->> 'debit', m ->> 'credit', m ->> 'balanced'], ARRAY['435.00', '435.00', 'true'],
                  'debit and credit of the month, entries and drafts together');
   RETURN NEXT is((SELECT array_agg(j ->> 'code' || ' ' || (j ->> 'count')) FROM jsonb_array_elements(m -> 'journals') j),
-                 ARRAY['ACH 1', 'VTE 0', 'BQ 0', 'CAI 0', 'OD 2'], 'the journals in their order, with their counts; not the opening one');
-  RETURN NEXT is(t.rows(t.month('aya')), t.rows(m), 'the accountant reads the same month');
-  RETURN NEXT is(t.rows(t.month('omar')), t.rows(m), 'and the auditor');
+                 ARRAY['ACH 1', 'VTE 0', 'BQ 0', 'CAI 0', 'OD 4'], 'the journals in their order, with their counts; not the opening one');
+  RETURN NEXT is(t.month('aya'), m, 'the accountant reads the same month, to the byte');
+  RETURN NEXT is(t.month('omar'), m, 'and the auditor');
+  -- C7.9: a draft saved with one side only
+  DELETE FROM core.draft_line WHERE draft_id = (SELECT id FROM core.draft_entry WHERE entry_date = '2025-06-12' AND status = 'draft') AND line_no = 1;
+  m := t.month();
+  RETURN NEXT is(ARRAY[m ->> 'debit', m ->> 'credit', m ->> 'balanced'], ARRAY['415.00', '435.00', 'false'], 'the month no longer balances');
+  RETURN NEXT is((SELECT ARRAY[r ->> 'debit', r ->> 'credit', r ->> 'balanced', r ->> 'amount', r ->> 'difference']
+                    FROM jsonb_array_elements(m -> 'rows') r WHERE r ->> 'date' = '2025-06-12'),
+                 ARRAY['0.00', '20.00', 'false', '20.00', '-20.00'], 'the draft: its sides, its larger side and its difference');
 END
 $$;
 
@@ -96,8 +107,13 @@ BEGIN
                                     WHERE u.role = 'finance_manager' AND u.active), 'who may validate it: the finance managers');
   r := m #> '{rows,2}';
   RETURN NEXT is(r ->> 'receipt', 'true', 'a draft from a plugin has its receipt there');
-  UPDATE core.draft_entry SET document_id = (SELECT id FROM core.document LIMIT 1), meta = '{}' WHERE id = d;
-  RETURN NEXT is(t.month() #>> '{rows,1,receipt}', (EXISTS (SELECT 1 FROM core.document))::text, 'a draft with a document has one');
+  UPDATE core.draft_entry SET document_id = t.must('aya', t.upload($q$'%PDF-1.4 journal'::bytea$q$, 'nour.pdf'))::uuid WHERE id = d;
+  r := t.month() #> '{rows,1}';
+  RETURN NEXT is(ARRAY[r ->> 'receipt', r ->> 'document'], ARRAY['true', 'nour.pdf'], 'a draft with a document: its receipt, and its file''s name');
+  -- R.6: neither an inactive manager nor the maker, were the maker one
+  UPDATE core.app_user SET active = false WHERE email = 'hicham@sync.test';
+  UPDATE core.app_user SET role = 'finance_manager' WHERE email = 'aya@sync.test';
+  RETURN NEXT is(t.month('ilyas') #> '{rows,1,checkers}', '["Ilyas"]'::jsonb, 'only the active finance managers who did not make it');
 END
 $$;
 

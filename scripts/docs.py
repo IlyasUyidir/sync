@@ -21,7 +21,7 @@ API = BUILD / "CORE-API.md"
 NOT_AREAS = {"INDEX", "CORE-API", "STACK", "REVIEW", "REVIEW-PLAN"}
 PLAN = BUILD / "REVIEW-PLAN.md"
 STATUSES = ("next", "optional", "done")
-MAX_PART_TOKENS = 46500
+MAX_PART_TOKENS = 46500  # 46 000 until the Core API grew past it for the invoices part (46 007, Dec 2026)
 
 # Change these numbers only when a rule, test or error code is added on purpose.
 RULE_COUNT = 922

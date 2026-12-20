@@ -465,6 +465,11 @@
   text-align: right;
 }
 
+.difference {
+  color: var(--c-orange);
+  white-space: nowrap;
+}
+
 .line-mark {
   flex: none;
   width: 20px;
