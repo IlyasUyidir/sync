@@ -40,7 +40,8 @@ function refusal(e: unknown): Reason {
   return e instanceof ApiError ? { sentence: e.message, code: e.code } : { sentence: 'The server cannot be reached, try again', code: '' };
 }
 
-function SignInForm({ reason }: { reason: Reason | null }) {
+// C1.2: no field cuts what is typed; a value the database refuses is refused with its reason (exported for the tests)
+export function SignInForm({ reason }: { reason: Reason | null }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [shown, setShown] = useState(false);
@@ -63,11 +64,11 @@ function SignInForm({ reason }: { reason: Reason | null }) {
   return (
     <Card title="Sign in" label="Sign in" onSubmit={(e) => void submit(e)}>
       <div className="row"><label htmlFor="email">Email</label>
-        <input id="email" type="email" autoComplete="username" required spellCheck={false} autoCapitalize="none" maxLength={180}
+        <input id="email" type="email" autoComplete="username" required spellCheck={false} autoCapitalize="none"
           value={email} onChange={(e) => setEmail(e.target.value)} />
       </div>
       <div className="row"><label htmlFor="password">Password</label>
-        <input id="password" type={shown ? 'text' : 'password'} autoComplete="current-password" required maxLength={100}
+        <input id="password" type={shown ? 'text' : 'password'} autoComplete="current-password" required
           value={password} onChange={(e) => setPassword(e.target.value)} />
         <Eye shown={shown} onClick={() => setShown(!shown)} />
       </div>
@@ -78,26 +79,31 @@ function SignInForm({ reason }: { reason: Reason | null }) {
 }
 
 // F1.1, C1.41: a temporary password is changed before anything else (P7.12: its look is to approve)
-function ChangeForm({ reason }: { reason: Reason | null }) {
+export function ChangeForm({ reason }: { reason: Reason | null }) {
   const [old, setOld] = useState('');
   const [next, setNext] = useState('');
   const [said, setSaid] = useState<Reason | null>(null);
+  const [busy, setBusy] = useState(false);
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     try {
       await auth.changePassword(old, next);
     } catch (err) {
       setSaid(refusal(err));
+    } finally {
+      setBusy(false);
     }
   }
   return (
     <Card title="New password" label="Change your password" onSubmit={(e) => void submit(e)}>
       <div className="row"><label htmlFor="old">Current password</label>
-        <input id="old" type="password" autoComplete="current-password" required maxLength={100} value={old}
+        <input id="old" type="password" autoComplete="current-password" required value={old}
           onChange={(e) => setOld(e.target.value)} />
       </div>
-      <div className="row"><label htmlFor="new">New password, 12 to 72 characters</label>
-        <input id="new" type="password" autoComplete="new-password" required maxLength={100} value={next}
+      <div className="row"><label htmlFor="new">New password, 12 to 72 bytes</label>
+        <input id="new" type="password" autoComplete="new-password" required value={next}
           onChange={(e) => setNext(e.target.value)} />
       </div>
       <Said reason={said ?? reason} />
