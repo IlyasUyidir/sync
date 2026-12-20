@@ -1,6 +1,6 @@
 # Frontend: the mockup, made real
 
-Touches: `core/auth.md`, `features/shell.md`, `platform/demo-data.md`, `platform/services.md`, `PLUGINS.md`, `features/reports.md`, `features/home.md`
+Touches: `core/auth.md`, `features/shell.md`, `platform/demo-data.md`, `platform/services.md`, `PLUGINS.md`, `features/reports.md`, `features/home.md`, `features/invoices.md`
 
 ## P7 Identity with the mockup
 
@@ -21,7 +21,7 @@ Touches: `core/auth.md`, `features/shell.md`, `platform/demo-data.md`, `platform
 ## P8 Structure and data
 
 - P8.1: `web/src/core/`: API client, session, router, rail, tokens, icons, components, formatters, sign-in. `web/src/plugins/<plugin>/`: the screens of one plugin (`inbox`, `inv`, `bank`, `tva`, `rep`, `close`, `home`, `cmd`).
-- P8.2: A plugin's screens import only `web/src/core/` and their own folder, and call only core functions, their own plugin's functions and the reads C16.12 lets that plugin make, as the caller's role allows; a lint rule refuses an import from another plugin's folder.
+- P8.2: A plugin's screens import only `web/src/core/` and their own folder, and call only core functions, their own plugin's functions and the reads C16.12 lets that plugin make, as the caller's role allows; a lint rule refuses an import from another plugin's folder, however the path is written (built from constants, a Vite glob and its `base`), and any plugin source file that is not `.ts` or `.tsx`. One exception: the Home screen calls `inv.remind` as the signed-in user (F9.23); the database role `sync_home` gets nothing more.
 - P8.3: Every figure on screen comes from the database as it is: the UI never adds, nets or rounds amounts, counts days or works out a percentage; it formats what it gets (G2.1, G3.1). The only figures it writes itself are the ones a rule names: a count of the parts it was given (F9.14), a fixed in-sync value (F9.23) and positions on a chart, for drawing only. The Reports screen's month blocks come from `rep.screen_view` (F7.28). Amounts travel as strings and are typed `Amount`, which has no arithmetic. GUARD: a total made in the browser can disagree with the books.
 - P8.4: Every action is one call to a database function; the database decides (G5.1). The UI may disable a button the role cannot use, and shows a refusal as F1.13; it never refuses an action the database would allow.
 - P8.5: The API client sends the access token from memory (F1.2). On a 401 from a token PostgREST refuses (expired, `PGRST303`, or signed with a key that changed, `PGRST301`, C1.52) it refreshes once (F1.4) and repeats the call once; any other 401 goes to the sign-in page with its reason (F1.13), but for a wrong current password in `core.change_password` (`SYNC-AUTH-01`, C1.42), which stays on its form. `core.login` and `core.refresh` are called without the token; `core.logout` with it, and again without it when that call gets a 401 (C1.47), so the cookie's session ends. GUARD: PostgREST runs a call that carries a token as the token's role, which cannot execute them (C1.45, C1.46).
@@ -57,6 +57,8 @@ Touches: `core/auth.md`, `features/shell.md`, `platform/demo-data.md`, `platform
 - [P8-2] adding two `Amount` values → type error.
 - [P8-3] an expired access token → one refresh and the call repeated once; a revoked session → the sign-in page with its reason.
 - [P8-4] the built app has no `style` attribute, style object or style property in its HTML or JavaScript output (`el.style.width =`, `setProperty('color', …)`); a CSS custom property set at run time passes.
+- [P8-5] a path built from constants (`'../' + 'inv/a'`), a Vite glob reaching another plugin, or a glob whose `base` is another plugin (`'../inv'`, `'/src/plugins/inv'`) → lint fails; a glob or base the rule cannot know (a variable, a spread) → lint fails; a glob of its own folder or of core → passes.
+- [P8-6] a `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` or `.cts` file in a plugin's folder → lint fails, whatever it imports; a `.ts` file → passes.
 - [P9-1] `scripts/ui.py check` fails on a literal colour in a component (`red`, `hsl()` too), on the `font` shorthand, on a corner radius, on a colour in TypeScript after a `//` comment, on a `var()` naming no token (written `var( --x)` too), on `RGB()` in capitals, on `bold`, on a local custom property holding `red`, on a named colour in a JSX `fill`, on a token the golden does not use, and on a value of `app.html` or `login.html` missing from `tokens.css`.
 - [P9-2] the font file's SHA-256 equals that of the font embedded in the mockup.
 - [P9-3] a refused validation plays no stamp and shows the database's sentence.

@@ -259,6 +259,11 @@ export function createAuth(env: Env) {
   function replace(t: string, expiresIn: number) {
     setToken(null);
     invalidate();
+    // F1.4: a new session starts its own idle time; nothing of the old one's activity is told
+    acted = env.now();
+    told = -Infinity;
+    clearTimeout(tellTimer);
+    tellTimer = undefined;
     adopt(t, expiresIn);
     void enter();
   }

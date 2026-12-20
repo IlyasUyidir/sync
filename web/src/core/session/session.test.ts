@@ -473,6 +473,22 @@ describe('session edges', () => {
     expect(a.get()).toMatchObject({ kind: 'in', session: { userId: 'u-ilyas', today: '2025-07-01' } });
   });
 
+  it('F1.4 F1.5 a new session heard at 29:59 without action starts its own 30 minutes', async () => {
+    const calls = server({ refresh: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ok(token(n, 'u-ilyas', 'finance_manager', n < 5 ? 's' : 's2'))), whoami: [ok(WHO), ok(WHO)], logout: [ok(null)] });
+    const e = env();
+    const a = createAuth(e.env);
+    await a.start();
+    await vi.advanceTimersByTimeAsync(30 * 60_000 - 1000); // 29:59 without action
+    e.tell({ kind: 'token', token: jwt('u-ilyas', 'finance_manager', 9, 's2') });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(a.get().kind).toBe('in');
+    expect(calls.filter((c) => c.fn === 'logout')).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(30 * 60_000 - 2000); // 29:59 of the new session
+    expect(a.get().kind).toBe('in');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(a.get()).toEqual({ kind: 'out', reason: REASONS.idle });
+  });
+
   it('F1.13 a server that fails on page load says so; no session at all is the plain sign-in page', async () => {
     server({ refresh: [refused(503, 'PGRST001', 'Temporarily unavailable')] });
     const a = createAuth(env().env);
