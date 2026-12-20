@@ -2,7 +2,7 @@
 
 Touches: `core/ledger.md`, `core/rules-engine.md`, `features/tva.md`
 
-SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`
+SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `inv_remind_party`
 
 ## F4 Invoices, payments, matching
 
@@ -76,7 +76,7 @@ SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`
 - F4.68: `inv.advance_draft(party_id, amount, tva_code, method, reference, instrument_date, offset_doc_id, date, journal)` and `inv.advance_apply(invoice_id, advance_line_id, amount, date)`: caller `accountant`.
 - F4.69: An invoice's draft, and so its entry, is labelled by the invoice's kind and party: `Sale <party>`, `Credit note <party>`, `Purchase <party>`, `Supplier credit note <party>`.
 - F4.70: An invoice's draft has piece ref its supplier number (purchases), else `INV-` and six digits from a counter of the invoices made, so the same steps on a fresh database give the same references; the sale number (F4.19) comes at validation.
-- F4.71: A reminder records that a late customer was reminded, in any way outside Sync (Sync sends nothing), at most once a day: `inv.reminder` (party, `on_date` = `core.today()`, time, who), append-only. `inv.remind(party_id)`: caller `accountant` or `finance_manager`; the party has an `overdue` sale (F4.42), else `SYNC-INV-23`; reminded already on `core.today()` → `SYNC-INV-24`; one audit row `remind`.
+- F4.71: A reminder records that a late customer was reminded, in any way outside Sync (Sync sends nothing), at most once a day: `inv.reminder` (party, `on_date` = `core.today()`, time, who), append-only. `inv.remind(party_id)`: caller `accountant` or `finance_manager`; an unknown party → not found (G6.1); takes the party lock of F4.32 first, so a payment of that customer not yet committed is waited for; then the party has an `overdue` sale (F4.42), else `SYNC-INV-23`; reminded already on `core.today()` → `SYNC-INV-24`; one audit row `remind`.
 
 ## Error codes
 
@@ -167,4 +167,5 @@ Code · HTTP · message.
 - [F4-56] a payment draft in `OD` → `SYNC-INV-14`.
 - [F4-57] a sale, a purchase and a credit note of each → their drafts are labelled `Sale Souk`, `Purchase Atlas`, `Credit note Souk`, `Supplier credit note Atlas`.
 - [F4-58] two sales in a row → piece refs `INV-` and six digits, the second one more than the first; a purchase → its supplier number.
-- [F4-59] Souk with an overdue sale: reminded by Aya on 24/06 and by Ilyas on 25/06 → two reminders with their day and who, each with its audit row; again on 25/06 → `SYNC-INV-24`; a customer with no overdue sale, or with it paid → `SYNC-INV-23`; Omar → refused by the grant (`42501`); a reminder neither changes nor goes (`SYNC-ECR-00`).
+- [F4-59] Souk with an overdue sale: reminded by Aya on 24/06 and by Ilyas on 25/06 → two reminders with their day and who, each with its audit row; again on 25/06 → `SYNC-INV-24`; a customer with no overdue sale, or with it paid → `SYNC-INV-23`; an unknown party → not found; Omar → refused by the grant (`42501`); a reminder neither changes nor goes (`SYNC-ECR-00`).
+- [F4-60] Souk's overdue sale of 1 200,00 paid in full by a validation not yet committed, and Aya reminds Souk at that moment → the reminder waits, then `SYNC-INV-23`, no reminder.
