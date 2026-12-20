@@ -33,6 +33,19 @@ const bankRows = [
 ];
 
 describe('Home', () => {
+  test('F9.1 F9.19 the month words follow the board\'s day, not the day the session began', () => {
+    // signed in on 29/06; the books' day is now 01/07: July's close, July's drafts
+    const rows = [{ draft_id: 'd1', status: 'submitted', piece_ref: null, label: 'Printing', amount: 1704.00, document: true,
+      invoice_id: null, maker_name: 'Aya Baha' }];
+    const b = board({ as_of: '2025-07-01', drafts: { count: 1, total: 1704.00, makers: ['Aya Baha'], in_period: 1, rows },
+      close: { starts_on: '2025-07-01', drafts: false, bank: true, tva: true, checklist: true, done: 3 } });
+    expect(tasks(b, ilyas).find((t) => t.kind === 'drafts')?.status).toBe('Blocks July');
+    const html = renderToStaticMarkup(<MemoryRouter><SoFar b={b} cash={null} weeks={[]} /></MemoryRouter>);
+    expect(html).toContain('aria-label="July so far"');
+    expect(html).toContain('Closing July');
+    expect(html).not.toContain('June');
+  });
+
   test('C10.2 the headline never says the month holding today can close', () => {
     // the caller has nothing to validate and the bank agrees, but someone's draft is still dated in June
     const inbox = { count: 1, rows: [{ document_id: 'x', filename: 'a.pdf', received_at: '2025-06-29T10:00:00Z',
@@ -64,7 +77,7 @@ describe('Home', () => {
   test('F9.11 F9.19 no period and no fiscal year: no count of steps, no cash line, no error', () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
-        <SoFar b={board({ close: null })} session={ilyas} cash={null}
+        <SoFar b={board({ close: null })} cash={null}
           weeks={[{ last_day: '2025-07-05' as IsoDate, ending_cash: null, negative: false }]} />
       </MemoryRouter>,
     );
@@ -78,7 +91,7 @@ describe('Home', () => {
     const zero = (parseJson('{"a": 0}') as { a: IsoDate }).a as unknown as Parameters<typeof cashPath>[0];
     const html = renderToStaticMarkup(
       <MemoryRouter>
-        <SoFar b={board()} session={ilyas} cash={zero} weeks={[{ last_day: '2025-07-05' as IsoDate, ending_cash: zero, negative: false }]} />
+        <SoFar b={board()} cash={zero} weeks={[{ last_day: '2025-07-05' as IsoDate, ending_cash: zero, negative: false }]} />
       </MemoryRouter>,
     );
     expect(html).toContain('aria-label="Cash goes from 0,00 today to 0,00 by 05/07/2025"');
@@ -98,14 +111,14 @@ describe('Home', () => {
     const ends = ['0.00', '-80.00', '-30.00', '50.00'];
     const weeks = ends.map((e, i) => ({ last_day: `2025-07-0${i + 1}` as IsoDate, ending_cash: a(e), negative: e.startsWith('-') }));
     const html = renderToStaticMarkup(
-      <MemoryRouter><SoFar b={board()} session={ilyas} cash={a('100.00')} weeks={weeks} /></MemoryRouter>,
+      <MemoryRouter><SoFar b={board()} cash={a('100.00')} weeks={weeks} /></MemoryRouter>,
     );
     expect(html.match(/<circle class="negative"/g)).toHaveLength(2);
     expect(html).toContain('<div class="tile-note negative">Below 0 in weeks 2, 3</div>');
     expect(html).toContain('<div class="tile-note">Projection from due dates — not official</div>');
     expect(html).toContain('<span>→ 50,00</span>');
     const last = renderToStaticMarkup(
-      <MemoryRouter><SoFar b={board()} session={ilyas} cash={a('100.00')}
+      <MemoryRouter><SoFar b={board()} cash={a('100.00')}
         weeks={[{ last_day: '2025-07-01' as IsoDate, ending_cash: a('-1.00'), negative: true }]} /></MemoryRouter>,
     );
     expect(last).toContain('<span class="negative">→ −1,00</span>');
@@ -116,7 +129,7 @@ describe('Home', () => {
     const tva = (alert: boolean, days: number) => ({ period_from: '2025-05-01', period_to: '2025-05-31', deadline: '2025-06-30',
       days_left: days, alert, return_id: null, collected: null, deductible: null, due: null });
     const html = (alert: boolean, days: number) => renderToStaticMarkup(
-      <MemoryRouter><SoFar b={board({ tva: tva(alert, days) })} session={ilyas} cash={null} weeks={[]} /></MemoryRouter>,
+      <MemoryRouter><SoFar b={board({ tva: tva(alert, days) })} cash={null} weeks={[]} /></MemoryRouter>,
     );
     expect(html(true, 6)).toContain('<span>TVA return</span><span class="tile-alert">Due soon</span><span>6 days</span>');
     expect(html(true, -2)).toContain('<span class="tile-alert">Late</span>');

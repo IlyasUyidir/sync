@@ -208,6 +208,21 @@ describe('Home stamp', () => {
     expect(h.alert()).toBe('Wrong state for this action (e.g. already validated)SYNC-ECR-10');
   });
 
+  test('F9.1 the books\' day moves to July during Validate: Home says July once the new board shows', async () => {
+    const s = server();
+    s.home(board([row('a', 3, '6360.00')], '6360.00'), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    expect(h.el.querySelector('h1')?.textContent).toBe('June');
+    s.on('draft_approve', json(null));
+    const july = board([row('b', 1, '430.20')], '430.20') as { status: number; body: string };
+    s.home({ ...july, body: july.body.replace('"as_of":"2025-06-29"', '"as_of":"2025-07-01"') }, kpis('100.00'), weeks('100.00'));
+    await h.click();
+    expect(h.el.querySelector('h1')?.textContent).toBe('July');
+    expect(h.el.querySelector('.period')?.textContent).toBe('July 2025');
+    expect(h.el.querySelector('section.sofar')?.getAttribute('aria-label')).toBe('July so far');
+  });
+
   test('F1.5 a session that ends during Validate: the answer that comes after sends no further approval', async () => {
     const s = server();
     s.home(board([row('a', 3, '6360.00'), row('b', 2, '430.20')], '6790.20'), kpis('100.00'), weeks('100.00'));
