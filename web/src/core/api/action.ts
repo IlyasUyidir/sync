@@ -10,6 +10,16 @@ export type Outcome = { action: string; busy: boolean; refused: Said | null; mom
 // C8.6, C8.7: what the screen showed has changed since it was read (another status, another version)
 const STALE = new Set(['SYNC-ECR-09', 'SYNC-ECR-10']);
 const IDLE: Outcome = { action: '', busy: false, refused: null, moment: false };
+// P8.7: no answer, a gateway's error without the database's code, or an answer the database did not write: the call may
+// have been done. It is never sent again; the books are read again before anything can act on them.
+const LOST: Said = { sentence: 'No answer from the server: check the books before trying again', code: '' };
+
+function refusal(e: unknown): { said: Said; stale: boolean } {
+  if (e instanceof ApiError && !(e.status >= 500 && e.code === '')) {
+    return { said: { sentence: e.message, code: e.code }, stale: STALE.has(e.code) };
+  }
+  return { said: LOST, stale: true };
+}
 
 // The outcome belongs to the session (its epoch, F1.5), not to the screen that started it: it outlives that screen and the
 // route's error page, and a new session starts without it. `shownBy`: the screen that showed it once it had ended.
@@ -32,9 +42,9 @@ function subscribe(f: () => void): () => void {
 }
 
 /** P8.4, C8.2: an action made of calls, one after the other; the first refusal stops the rest and is kept as the database
- * said it (F1.13). P8.7: the books are read again when a call was accepted or when the refusal says the screen showed what
- * no longer is; the action stays busy until the new answers show, so nothing acts twice on what was read before it.
- * `closes` tells, on the new answers, whether the action's part is in sync. An answer after the session ended changes
+ * said it (F1.13). P8.7: the books are read again when a call was accepted, when the refusal says the screen showed what
+ * no longer is, or when a call's answer was lost; the action stays busy until the new answers show, so nothing acts twice
+ * on what was read before it. `closes` tells, on the new answers, whether the action's part is in sync. An answer after the session ended changes
  * nothing and sends nothing more (F1.5). */
 export async function act(action: string, calls: (() => Promise<unknown>)[], closes: () => boolean): Promise<void> {
   const epoch = currentEpoch();
@@ -49,8 +59,7 @@ export async function act(action: string, calls: (() => Promise<unknown>)[], clo
       await call();
       accepted += 1;
     } catch (e) {
-      refused = e instanceof ApiError ? { sentence: e.message, code: e.code } : { sentence: 'The server cannot be reached, try again', code: '' };
-      stale = e instanceof ApiError && STALE.has(e.code);
+      ({ said: refused, stale } = refusal(e));
       break;
     }
   }

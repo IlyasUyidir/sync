@@ -223,4 +223,27 @@ describe('Home stamp', () => {
     expect(s.approvals()).toEqual(['a/3']);
     expect(s.calls.slice(before).map((c) => c.fn).filter((f) => f !== 'board' && f !== 'kpis' && f !== 'cash_projection')).toEqual([]);
   });
+
+  // P8.7: an approval whose answer was lost may have been done; the batch stops and the books are read again, and the
+  // screen never offers the batch it showed before. Nothing is sent again.
+  test.each([
+    ['no answer', 'unreachable' as Answer],
+    ['a gateway error with no database code', { status: 504, body: '' }],
+    ['an answer that is not the database\'s', { status: 200, body: '<html>proxy</html>' }],
+  ])('P8.7 %s on the first approval: the batch stops, the board is read again, nothing is sent twice', async (_, lost) => {
+    const s = server();
+    s.home(board([row('a', 3, '6360.00'), row('b', 2, '430.20')], '6790.20'), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    s.on('draft_approve', lost);
+    // the database did approve a: the new board holds b alone
+    s.home(board([row('b', 2, '430.20')], '430.20'), kpis('100.00'), weeks('100.00'));
+    await h.click();
+    expect(s.approvals()).toEqual(['a/3']);
+    expect(h.metric()).toBe('1');
+    expect(h.validate()?.textContent).toBe('Validate 1');
+    expect(h.validate()?.disabled).toBe(false);
+    expect(h.alert()).toBe('No answer from the server: check the books before trying again');
+    expect(h.moved()).toEqual([false, false]);
+  });
 });
