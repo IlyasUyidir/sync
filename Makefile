@@ -3,6 +3,11 @@
 
 SECRETS := postgres_password authenticator_password sync_ops_password sync_backup_password jwt_secret
 
+# P1.3: the site's name as Compose resolves it (the shell's SYNC_HOST, else .env's, else localhost), into $$h, so the
+# messages and the tests use the name the stack was started with
+SYNC_HOST_OF_COMPOSE = h=$$(docker compose config --format json | sed -n 's/.*"SYNC_HOST": *"\([^"]*\)".*/\1/p' | head -n 1); \
+  [ -n "$$h" ] || { echo "SYNC_HOST could not be read from docker compose config"; exit 1; }
+
 help:
 	@echo "make reset   delete the local database and build it again with the june demo data (all its data is lost)"
 	@echo "make demo    load a demo scenario into a fresh database (SCENARIO=june; CHECKPOINT=1 keeps it as sync_june_0)"
@@ -18,26 +23,29 @@ help:
 reset: docker secrets
 	docker compose down --volumes --remove-orphans
 	docker compose up --detach --build --wait db
-	docker compose run --rm migrate
 	@$(MAKE) --no-print-directory demo
 	@$(MAKE) --no-print-directory test
 
-# C14.19: on a database that is still in live mode (a fresh `make reset` without it). The API is stopped meanwhile: a
-# checkpoint copies `sync`, which nothing may be connected to then.
+# C14.19: on a database that is still in live mode (a fresh `make reset` without it). P2.11: migrate runs first (a fresh
+# volume has no tables yet; it is safe to run again). The API is stopped meanwhile: a checkpoint copies `sync`, which
+# nothing may be connected to then. If the loader fails, an API that was running runs again and make fails with its status.
 demo: docker secrets
 	@docker compose up --detach --wait db
-	@docker compose stop api >/dev/null 2>&1 || true
-	@docker compose run --rm -T --entrypoint sh -e SYNC_CHECKPOINT=$(CHECKPOINT) migrate /db/demo/load.sh $(or $(SCENARIO),june)
+	@docker compose run --rm -T migrate
+	@api=$$(docker compose ps --quiet --status running api); \
+	  docker compose stop api >/dev/null 2>&1 || true; \
+	  docker compose run --rm -T --entrypoint sh -e SYNC_CHECKPOINT=$(CHECKPOINT) migrate /db/demo/load.sh $(or $(SCENARIO),june) && exit 0; \
+	  status=$$?; [ -z "$$api" ] || docker compose start api >/dev/null 2>&1 || true; exit $$status
 	@$(MAKE) --no-print-directory up
 
 # P2.11: api once the migrations ran, then web
 up: docker secrets
 	@docker compose up --detach --build --wait api web
-	@echo "Sync is running: https://$${SYNC_HOST:-localhost}"
+	@$(SYNC_HOST_OF_COMPOSE); echo "Sync is running: https://$$h"
 
 # P4.3, P1: against the running stack; the identity tests use the checkpoint sync_june_0 (make demo CHECKPOINT=1)
 e2e: up
-	@cd web && SYNC_URL="https://$${SYNC_HOST:-localhost}" SYNC_PSQL='docker compose -f ../compose.yaml exec -T db psql -U postgres' npx playwright test $(FILE)
+	@$(SYNC_HOST_OF_COMPOSE); cd web && SYNC_HOST="$$h" SYNC_URL="https://$$h" SYNC_PSQL='docker compose -f ../compose.yaml exec -T db psql -U postgres' npx playwright test $(FILE)
 
 test: docker secrets
 	@sh scripts/trace.sh
@@ -69,13 +77,19 @@ psql: docker secrets
 logs: docker secrets
 	@docker compose exec db sh -c 'tail -n 50 -F /var/log/sync/*.json'
 
-# P2.4: each file is written once, without a final newline, and never replaced
+# P2.4: each file is written once, without a final newline, and never replaced; an existing JWT secret must be one line
+# of 64 or more hex characters (32 random bytes)
 secrets:
 	@umask 077; mkdir -p secrets; for s in $(SECRETS); do \
 	  [ -s secrets/$$s ] || { v=$$(openssl rand -hex 32) && printf '%s' "$$v" > secrets/$$s; } || exit 1; \
 	done
-	@# P2.6: PostgREST reads its connection, with the authenticator's password, from a file
-	@umask 077; [ -s secrets/api_db_uri ] || printf 'postgres://authenticator:%s@db:5432/sync' "$$(cat secrets/authenticator_password)" > secrets/api_db_uri
+	@[ "$$(wc -l < secrets/jwt_secret)" -eq 0 ] && grep -Eqx '[0-9a-f]{64,}' secrets/jwt_secret || { \
+	  echo "secrets/jwt_secret must be one line of 64 or more hex characters (P2.4). On a new installation delete it and"; \
+	  echo "run make secrets again; the database keeps the key it was given first, so then make reset as well."; exit 1; }
+	@# P2.6: PostgREST reads its connection, with the authenticator's current password, from a file: written again, whole,
+	@# whenever that password changed (migrate gives the role the password of the file)
+	@umask 077; uri=$$(printf 'postgres://authenticator:%s@db:5432/sync' "$$(cat secrets/authenticator_password)"); \
+	  [ "$$(cat secrets/api_db_uri 2>/dev/null)" = "$$uri" ] || { printf '%s' "$$uri" > secrets/api_db_uri.new && mv -f secrets/api_db_uri.new secrets/api_db_uri; }
 
 docker:
 	@docker info >/dev/null 2>&1 || { echo "Docker is not running. Open Docker Desktop, wait until it is ready, then try again."; exit 1; }

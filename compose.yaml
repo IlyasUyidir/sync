@@ -111,7 +111,7 @@ services:
       timeout: 3s
       retries: 30
 
-  # Only `make test` starts it.
+  # Only `make test` and `make test-core` start it (P2.1).
   test:
     build: ./db
     profiles: [test]
@@ -126,7 +126,8 @@ services:
         condition: service_healthy
 
 # P1.2: db, api and the one-shot services on `internal`, which has no way out; `edge` is web's side to the host.
-# Fixed subnets: the edge tests send requests from addresses of their own, an IPv6 /64 among them (P1-7).
+# Fixed subnets: the edge tests send requests from addresses of their own, outside the ranges Docker hands out, a new
+# address and IPv6 /64 for each run, so no count of a rate limit carries over from the run before (P1-2, P1-6, P1-7, P1-9).
 networks:
   internal:
     internal: true
@@ -134,8 +135,10 @@ networks:
     enable_ipv6: true
     ipam:
       config:
-        - subnet: 172.31.77.0/24
-        - subnet: fd00:5c:77::/64
+        - subnet: 172.31.64.0/20
+          ip_range: 172.31.64.0/24
+        - subnet: fd00:5c:77::/48
+          ip_range: fd00:5c:77::/64
 
 volumes:
   data:
