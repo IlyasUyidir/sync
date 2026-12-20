@@ -1,4 +1,4 @@
-.PHONY: help reset demo test test-core admin psql logs secrets docker
+.PHONY: help reset demo up e2e test test-core admin psql logs secrets docker
 .DEFAULT_GOAL := help
 
 SECRETS := postgres_password authenticator_password sync_ops_password sync_backup_password jwt_secret
@@ -6,6 +6,8 @@ SECRETS := postgres_password authenticator_password sync_ops_password sync_backu
 help:
 	@echo "make reset   delete the local database and build it again with the june demo data (all its data is lost)"
 	@echo "make demo    load a demo scenario into a fresh database (SCENARIO=june; CHECKPOINT=1 keeps it as sync_june_0)"
+	@echo "make up      start the API and the app: https://localhost (rebuilds the app when web/ changed)"
+	@echo "make e2e     run the end-to-end tests against the running stack (needs CHECKPOINT=1 once: make demo CHECKPOINT=1)"
 	@echo "make test    run the database tests, on copies of the database (one file: make test FILE=c08)"
 	@echo "make test-core  run the core tests on a database of the core migrations only (C16-3)"
 	@echo "make admin EMAIL=… NAME='…'  add the first sysadmin of a new installation (asks for a temporary password)"
@@ -20,10 +22,22 @@ reset: docker secrets
 	@$(MAKE) --no-print-directory demo
 	@$(MAKE) --no-print-directory test
 
-# C14.19: on a database that is still in live mode (a fresh `make reset` without it)
+# C14.19: on a database that is still in live mode (a fresh `make reset` without it). The API is stopped meanwhile: a
+# checkpoint copies `sync`, which nothing may be connected to then.
 demo: docker secrets
 	@docker compose up --detach --wait db
+	@docker compose stop api >/dev/null 2>&1 || true
 	@docker compose run --rm -T --entrypoint sh -e SYNC_CHECKPOINT=$(CHECKPOINT) migrate /db/demo/load.sh $(or $(SCENARIO),june)
+	@$(MAKE) --no-print-directory up
+
+# P2.11: api once the migrations ran, then web
+up: docker secrets
+	@docker compose up --detach --build --wait api web
+	@echo "Sync is running: https://$${SYNC_HOST:-localhost}"
+
+# P4.3, P1: against the running stack; the identity tests use the checkpoint sync_june_0 (make demo CHECKPOINT=1)
+e2e: up
+	@cd web && SYNC_URL="https://$${SYNC_HOST:-localhost}" SYNC_PSQL='docker compose -f ../compose.yaml exec -T db psql -U postgres' npx playwright test $(FILE)
 
 test: docker secrets
 	@sh scripts/trace.sh
@@ -60,6 +74,8 @@ secrets:
 	@umask 077; mkdir -p secrets; for s in $(SECRETS); do \
 	  [ -s secrets/$$s ] || { v=$$(openssl rand -hex 32) && printf '%s' "$$v" > secrets/$$s; } || exit 1; \
 	done
+	@# P2.6: PostgREST reads its connection, with the authenticator's password, from a file
+	@umask 077; [ -s secrets/api_db_uri ] || printf 'postgres://authenticator:%s@db:5432/sync' "$$(cat secrets/authenticator_password)" > secrets/api_db_uri
 
 docker:
 	@docker info >/dev/null 2>&1 || { echo "Docker is not running. Open Docker Desktop, wait until it is ready, then try again."; exit 1; }

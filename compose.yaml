@@ -1,4 +1,4 @@
-# P2.1: api, web and jobs are added with their own parts.
+# P2.1: jobs is added with its own part.
 name: sync
 
 services:
@@ -53,6 +53,64 @@ services:
       db:
         condition: service_healthy
 
+  # P2.6, P2.14: PostgREST, on the internal network only (P1.2)
+  api:
+    image: postgrest/postgrest:v16.0@sha256:45674266ef004bc6676f98b12132f1da042de8b5237eff4e7af3c7bf6c510bfb
+    environment:
+      PGRST_DB_URI: "@/run/secrets/api_db_uri"
+      PGRST_JWT_SECRET: "@/run/secrets/jwt_secret"
+      PGRST_DB_SCHEMAS: core,inbox,inv,bank,tva,rep,close,home,cmd,ops
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_DB_PRE_REQUEST: core.check_request
+      PGRST_DB_MAX_ROWS: "5000"
+      PGRST_OPENAPI_MODE: follow-privileges
+      PGRST_DB_PLAN_ENABLED: "false"
+      PGRST_DB_POOL: "10"
+      PGRST_DB_POOL_ACQUISITION_TIMEOUT: "10"
+      PGRST_SERVER_HOST: "*"
+      PGRST_SERVER_PORT: "3000"
+      # for the healthcheck (`postgrest --ready`), inside the container only
+      PGRST_ADMIN_SERVER_HOST: localhost
+      PGRST_ADMIN_SERVER_PORT: "3001"
+    secrets: [api_db_uri, jwt_secret]
+    networks: [internal]
+    mem_limit: 128m
+    # P2.3, P2.11
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, postgrest, --ready]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # P1: Caddy and the built UI, the only service with host ports (P1.1)
+  web:
+    build:
+      context: .
+      dockerfile: caddy/Dockerfile
+    environment:
+      SYNC_HOST: ${SYNC_HOST:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      # Caddy's own CA and certificates: kept across `make reset`, so the browser keeps trusting it (P1.3)
+      - ./secrets/caddy:/data
+    networks: [internal, edge]
+    mem_limit: 128m
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:2019/config/"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   # Only `make test` starts it.
   test:
     build: ./db
@@ -67,10 +125,17 @@ services:
       db:
         condition: service_healthy
 
-# P1.2
+# P1.2: db, api and the one-shot services on `internal`, which has no way out; `edge` is web's side to the host.
+# Fixed subnets: the edge tests send requests from addresses of their own, an IPv6 /64 among them (P1-7).
 networks:
   internal:
     internal: true
+  edge:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 172.31.77.0/24
+        - subnet: fd00:5c:77::/64
 
 volumes:
   data:
@@ -88,3 +153,5 @@ secrets:
     file: ./secrets/sync_backup_password
   jwt_secret:
     file: ./secrets/jwt_secret
+  api_db_uri:
+    file: ./secrets/api_db_uri

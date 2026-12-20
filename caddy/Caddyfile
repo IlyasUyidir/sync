@@ -1,0 +1,84 @@
+# P1: the edge, the only service with host ports (P1.1). Rules: docs/build/platform/services.md.
+# SYNC_HOST: the site's name; `localhost` on the laptop gets a certificate from Caddy's own CA, a real domain a public one (P1.3).
+
+import /etc/caddy/client_net.caddy
+
+# P1.7, P1.9, P1.3: on every response, the API's and the refusals' (413, 429) too
+(security_headers) {
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; media-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Resource-Policy same-origin
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
+
+{$SYNC_HOST:localhost} {
+	import client_net {remote_host}
+
+	import security_headers
+
+	# P1.11, P1.13
+	rate_limit {
+		zone login {
+			match {
+				path /api/rpc/login
+			}
+			key {sync_net}
+			window 1m
+			events 10
+		}
+		zone refresh {
+			match {
+				path /api/rpc/refresh
+			}
+			key {sync_net}
+			window 1m
+			events 30
+		}
+		zone api {
+			match {
+				path /api/*
+			}
+			key {sync_net}
+			window 1m
+			events 600
+		}
+	}
+
+	# P1.4, P1.10, P1.6
+	handle_path /api/* {
+		@upload path /rpc/document_upload
+		@other not path /rpc/document_upload
+		request_body @upload {
+			max_size 6MB
+		}
+		request_body @other {
+			max_size 256KB
+		}
+		reverse_proxy api:3000 {
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+
+	# a refusal of the edge itself (413, 429) keeps the headers above
+	handle_errors {
+		import security_headers
+		respond "" {err.status_code}
+	}
+
+	# P1.5
+	handle {
+		root * /srv
+		route {
+			try_files {path} /index.html
+			header /assets/* Cache-Control "public, max-age=31536000, immutable"
+			header /index.html Cache-Control "no-store"
+			file_server
+		}
+	}
+}

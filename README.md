@@ -13,12 +13,19 @@ Double-entry accounting for Moroccan SMEs (CGNC, TVA).
 
 Needs Docker Desktop running.
 
-- `make reset`: deletes the local database and builds it again from `db/migrations/`, then runs the tests.
+- `make reset`: deletes the local database and builds it again from `db/migrations/`, loads the demo, starts the app, then runs the tests.
 - `make test`: runs the database tests on copies of the database; your data is not touched. One file: `make test FILE=c08`.
 - `sh scripts/trace.sh --missing`: lists the test ids that have no test yet.
 - `make admin EMAIL=you@company.ma NAME='Your Name'`: on a new installation, adds the first sysadmin; it asks for a temporary password, to change at the first sign-in.
 - `make demo`: loads the `june` demo data (`make reset` does it too). Demo users: `aya@sync-demo.ma` (accountant, `Aya-demo-2025`), `ilyas@sync-demo.ma` (finance manager, `Ilyas-demo-2025`), `omar@sync-demo.ma` (auditor, `Omar-demo-2025`), `admin@sync-demo.ma` (sysadmin, `Admin-demo-2025`). With demo data loaded, `make admin` is refused: the demo already has its sysadmin.
 - `make psql`: opens the database. `make logs`: follows its log.
+
+## Run the app
+
+- `make up`: starts the API (PostgREST) and the app (Caddy), rebuilding the app from `web/`: open https://localhost. `make reset` and `make demo` do it too.
+- The first time, trust Caddy's own certificate authority, so the browser stops warning: `security add-trusted-cert -d -r trustRoot -k ~/Library/Keychains/login.keychain-db secrets/caddy/caddy/pki/authorities/local/root.crt` (it stays across `make reset`).
+- `make e2e`: the end-to-end tests against the running app, the edge tests included (headers, limits, rate limits). Needs the `sync_june_0` checkpoint once: `make reset CHECKPOINT=1`. The first time: `cd web && npx playwright install chromium`.
+- `python3 -m unittest scripts/tests/test_services.py`: the services as Compose resolves them (ports, networks, secrets, pinned images, PostgREST settings).
 
 ## Run the frontend
 
@@ -30,4 +37,4 @@ Needs Node 26.12.1 and npm 11.20.0 (STACK.md H.4).
 - `python3 scripts/ui.py check`: `tokens.css` against the golden, no literal colours or sizes in `web/src`, the font file, the sign-in's drawing, film and still frame.
 - `python3 -m unittest discover -s scripts/tests`: the tests of `scripts/ui.py`.
 - In `web/`: `npm ci`, then `npm run build`, `npm run lint`, `npm test` (unit tests: formats, the plugin import rule, Home's tasks and cash line, the session and its refreshes).
-- In `web/`: `npm run e2e` compares the app with the golden for each state of `design/states.json` (P7.8), and checks the build (P8-4). It needs the database with the `sync_june_0` checkpoint (`make demo CHECKPOINT=1`); with Docker, run it as `SYNC_PSQL='docker compose -f ../compose.yaml exec -T db psql -U postgres' npm run e2e`. The first time: `npx playwright install chromium`.
+- In `web/`: `npm run e2e` compares the app with the golden for each state of `design/states.json` (P7.8), and checks the build (P8-4). It needs the database with the `sync_june_0` checkpoint (`make reset CHECKPOINT=1`); with Docker, run it as `SYNC_PSQL='docker compose -f ../compose.yaml exec -T db psql -U postgres' npm run e2e`. The first time: `npx playwright install chromium`.
