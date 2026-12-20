@@ -59,7 +59,8 @@ const ICONS: Record<Kind, (p: { size: number; hidden?: boolean }) => ReactNode> 
 const ZERO = '0,00';
 
 export function tasks(b: Board, session: Session): Task[] {
-  const month = monthName(session.today);
+  // F9.1: the board is as of the books' day, which may have moved since the session began
+  const month = monthName(b.as_of);
   const d = b.drafts;
   const drafts: Task = {
     kind: 'drafts', title: 'Drafts', metric: String(d.count), sub: `${formatAmount(d.total)} to stamp`, open: d.count > 0,
@@ -197,8 +198,8 @@ function TaskPanel({ t, act }: { t: Task; act: Act | null }) {
 const STEPS = [['drafts', 'Drafts', 'blocks'], ['bank', 'Bank', 'blocks'], ['tva', 'TVA', 'waits'],
   ['checklist', 'Checklist', 'waits']] as const;
 
-export function SoFar({ b, session, cash, weeks }: { b: Board; session: Session; cash: Amount | null; weeks: Week[] }) {
-  const month = monthName(session.today);
+export function SoFar({ b, cash, weeks }: { b: Board; cash: Amount | null; weeks: Week[] }) {
+  const month = monthName(b.as_of);
   const close = b.close;
   const tva = b.tva;
   const last = weeks.at(-1);
@@ -293,7 +294,9 @@ export function HomeScreen({ session }: { session: Session }) {
   const weeks = useRpc<Week[]>('home', 'cash_projection');
   const [picked, setPicked] = useState<Kind | null>(null);
   const outcome = useOutcome('drafts');
-  const month = monthName(session.today);
+  // F9.1: the books' day once the board shows, the session's while it loads
+  const day = board?.as_of ?? session.today;
+  const month = monthName(day);
   // C8.2, P8.4: each draft the board shows, with the version it shows, one approval each, in the board's order; the first
   // refusal stops the rest and shows as the database says it (F1.13). The moment plays only when all are accepted and the
   // new board shows the drafts in sync (P9.6).
@@ -301,13 +304,13 @@ export function HomeScreen({ session }: { session: Session }) {
     void act('drafts', rows.map((r) => () => rpc('core', 'draft_approve', { id: r.draft_id, version: r.version })),
       () => peek<Board>('home', 'board')?.drafts.count === 0);
   }
-  if (!board || !kpis || !weeks) return <Header title={month} headline="" period={monthYear(session.today)} />;
+  if (!board || !kpis || !weeks) return <Header title={month} headline="" period={monthYear(day)} />;
   const all = tasks(board, session);
   const open = all.filter((t) => t.open);
   const selected = open.find((t) => t.kind === picked) ?? open[0];
   return (
     <>
-      <Header title={month} headline={headline(open)} period={monthYear(session.today)} />
+      <Header title={month} headline={headline(open)} period={monthYear(day)} />
       <div role="tablist" aria-label="What is out of sync" className="tasks">
         {all.map((t) => (
           <TaskCard key={t.kind} t={t} selected={t === selected} just={outcome.moment && t.kind === 'drafts'} onPick={() => setPicked(t.kind)} />
@@ -320,7 +323,7 @@ export function HomeScreen({ session }: { session: Session }) {
         <TaskPanel t={selected}
           act={selected.kind === 'drafts' ? { run: () => validate(board.drafts.rows), busy: outcome.busy } : null} />
       ) : null}
-      <SoFar b={board} session={session} cash={kpis.cash} weeks={weeks} />
+      <SoFar b={board} cash={kpis.cash} weeks={weeks} />
       <Latest events={board.latest} me={session.userId} />
     </>
   );
