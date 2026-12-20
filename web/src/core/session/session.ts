@@ -248,7 +248,8 @@ export function createAuth(env: Env) {
         if (state.kind === 'loading') {
           // F1.13: no session (a refused cookie) is the plain sign-in page; a server that failed says so
           if (!(e instanceof ApiError)) loadFailed = REASONS.unreachable;
-          else if (e.status !== 401) loadFailed = reasonOf(e);
+          // a failure with no sentence (an empty 503) says the server cannot be reached
+          else if (e.status !== 401) loadFailed = e.message ? reasonOf(e) : { ...REASONS.unreachable, code: e.code };
           return false;
         }
         if (e instanceof ApiError && e.status === 401) ended(reasonOf(e));
