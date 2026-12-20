@@ -1,6 +1,6 @@
 // F1.2 to F1.5, P8.5, G6.2: the session against a fake server, one tab or two.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, hasToken, rpc } from '../api/client';
+import { ApiError, currentEpoch, hasToken, rpc } from '../api/client';
 import { refetch, reread } from '../api/useRpc';
 import { createAuth, REASONS, type Env } from './session';
 
@@ -438,5 +438,68 @@ describe('P8.7 the other tabs of the session', () => {
     vi.mocked(reread).mockClear();
     t.tell({ kind: 'books', sid: 's1' });
     expect(reread).not.toHaveBeenCalled();
+  });
+});
+
+describe('session edges', () => {
+  it('F1.4 the last action of a short burst is told too: actions at 0 and 9 s are told at 0 and 10 s', async () => {
+    let act: () => void = () => undefined;
+    server({ refresh: [ok(token(1))], whoami: [ok(WHO)] });
+    const e = env({ onActivity: (f) => { act = f; } });
+    await createAuth(e.env).start();
+    e.posted.length = 0;
+    act();
+    await vi.advanceTimersByTimeAsync(9_000);
+    act();
+    expect(e.posted).toEqual([{ kind: 'acted' }]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(e.posted).toEqual([{ kind: 'acted' }, { kind: 'acted' }]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(e.posted).toHaveLength(2);
+  });
+
+  it('F1.5 P8.7 a new session of the same user is not a renewal: new epoch, books read before dropped, session read again', async () => {
+    const calls = server({ refresh: [ok(token(1))], whoami: [ok(WHO), ok({ ...WHO, today: '2025-07-01' })] });
+    const e = env();
+    const a = createAuth(e.env);
+    await a.start();
+    const before = currentEpoch();
+    e.tell({ kind: 'token', token: jwt('u-ilyas', 'finance_manager', 8) }); // same session: a renewal
+    expect(currentEpoch()).toBe(before);
+    e.tell({ kind: 'token', token: jwt('u-ilyas', 'finance_manager', 9, 's2') }); // another session
+    expect(currentEpoch()).toBeGreaterThan(before);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.filter((c) => c.fn === 'whoami').at(-1)?.token).toBe(jwt('u-ilyas', 'finance_manager', 9, 's2'));
+    expect(a.get()).toMatchObject({ kind: 'in', session: { userId: 'u-ilyas', today: '2025-07-01' } });
+  });
+
+  it('F1.13 a server that fails on page load says so; no session at all is the plain sign-in page', async () => {
+    server({ refresh: [refused(503, 'PGRST001', 'Temporarily unavailable')] });
+    const a = createAuth(env().env);
+    await a.start();
+    expect(a.get()).toEqual({ kind: 'out', reason: { sentence: 'Temporarily unavailable', code: '' } });
+
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
+    const b = createAuth(env().env);
+    await b.start();
+    expect(b.get()).toEqual({ kind: 'out', reason: { sentence: 'The server cannot be reached, try again', code: '' } });
+
+    server({ refresh: [refused(401, 'PT401', 'Refresh refused (expired, idle, reused)', 'SYNC-AUTH-04')] });
+    const c = createAuth(env().env);
+    await c.start();
+    expect(c.get()).toEqual({ kind: 'out', reason: null });
+  });
+
+  it('F9.1 the session\'s day is read again when the books change, here or in another tab', async () => {
+    server({ refresh: [ok(token(1))], whoami: [ok(WHO), ok({ ...WHO, today: '2025-06-30' }), ok({ ...WHO, today: '2025-07-01' })] });
+    const e = env();
+    const a = createAuth(e.env);
+    await a.start();
+    await refetch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.get()).toMatchObject({ kind: 'in', session: { today: '2025-06-30' } });
+    e.tell({ kind: 'books', sid: 's' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.get()).toMatchObject({ kind: 'in', session: { today: '2025-07-01' } });
   });
 });

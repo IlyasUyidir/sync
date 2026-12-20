@@ -34,6 +34,7 @@ export const REASONS = {
   other: { sentence: 'Signed in as someone else in this browser', code: '' },
   role: { sentence: 'Your role changed: sign in again', code: '' },
   cookies: { sentence: 'Cookies are blocked in this browser: a reload signs you out', code: '' },
+  unreachable: { sentence: 'The server cannot be reached, try again', code: '' },
 } satisfies Record<string, Reason>;
 
 const IDLE_MS = 30 * 60_000; // F1.4
@@ -105,6 +106,9 @@ export function createAuth(env: Env) {
   let told = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let tellTimer: ReturnType<typeof setTimeout> | undefined;
+  // F1.13: why the page load found no session, when the server failed rather than had none
+  let loadFailed: Reason | null = null;
   const subs = new Set<() => void>();
 
   function set(next: AuthState) {
@@ -119,6 +123,8 @@ export function createAuth(env: Env) {
   function drop(reason: Reason | null) {
     clearTimeout(timer);
     clearTimeout(idleTimer);
+    clearTimeout(tellTimer);
+    tellTimer = undefined;
     token = null;
     claims = null;
     setToken(null);
@@ -166,9 +172,25 @@ export function createAuth(env: Env) {
       return;
     }
     acted = env.now();
-    if (mine && signedIn && acted - told >= TOLD_MS) {
+    if (mine && signedIn) tell();
+  }
+
+  /** F1.4: the other tabs hear of this tab's actions at most every TOLD_MS, and of the last one of a burst too, at the end
+   * of its window: so they never count this tab idle before it is. */
+  function tell() {
+    const wait = told + TOLD_MS - acted;
+    if (wait <= 0) {
+      clearTimeout(tellTimer);
+      tellTimer = undefined;
       told = acted;
       env.channel?.post({ kind: 'acted' });
+    } else {
+      tellTimer ??= setTimeout(() => {
+        tellTimer = undefined;
+        if (state.kind !== 'in' && state.kind !== 'change') return;
+        told = env.now();
+        env.channel?.post({ kind: 'acted' });
+      }, wait);
     }
   }
 
@@ -205,7 +227,13 @@ export function createAuth(env: Env) {
         env.channel?.post({ kind: 'token', token: r.access_token });
         return true;
       } catch (e) {
-        if (epoch !== currentEpoch() || state.kind === 'loading') return false;
+        if (epoch !== currentEpoch()) return false;
+        if (state.kind === 'loading') {
+          // F1.13: no session (a refused cookie) is the plain sign-in page; a server that failed says so
+          if (!(e instanceof ApiError)) loadFailed = REASONS.unreachable;
+          else if (e.status !== 401) loadFailed = reasonOf(e);
+          return false;
+        }
         if (e instanceof ApiError && e.status === 401) ended(reasonOf(e));
         else drop(reasonOf(e));
         return false;
@@ -226,6 +254,29 @@ export function createAuth(env: Env) {
     }
   }
 
+  /** F1.5, P8.7: a new session of the same user, from another tab: not a renewal. Nothing of the old session outlives it:
+   * a new epoch (its answers on their way change nothing), no books or outcome read before, and the session read again. */
+  function replace(t: string, expiresIn: number) {
+    setToken(null);
+    invalidate();
+    adopt(t, expiresIn);
+    void enter();
+  }
+
+  /** F9.1: the books' day can move (midnight, the demo's date); it is read again with the books. A failure here changes
+   * nothing: the books' own read shows it. */
+  async function reday(): Promise<void> {
+    const epoch = currentEpoch();
+    try {
+      const w = await rpc<Whoami>('core', 'whoami');
+      if (epoch !== currentEpoch() || state.kind !== 'in') return;
+      const s = state.session;
+      if (w.today !== s.today || w.demo !== s.demo) set({ kind: 'in', session: { ...s, today: w.today, demo: w.demo } });
+    } catch {
+      // nothing to do
+    }
+  }
+
   function heard(m: Message) {
     if (m.kind === 'signout') {
       if (state.kind !== 'out' && (m.sid === null || m.sid === claims?.sid)) drop(m.reason);
@@ -237,7 +288,10 @@ export function createAuth(env: Env) {
     }
     // P8.7: what this tab shows was read before that change; read again, and tell no one
     if (m.kind === 'books') {
-      if (state.kind === 'in' && m.sid === claims?.sid) void reread();
+      if (state.kind === 'in' && m.sid === claims?.sid) {
+        void reread();
+        void reday();
+      }
       return;
     }
     // a tab that is signed out stays so until its user signs in
@@ -245,6 +299,7 @@ export function createAuth(env: Env) {
     const c = claimsOf(m.token);
     if (!c || !claims || c.sub !== claims.sub) drop(REASONS.other);
     else if (c.role !== claims.role) drop(REASONS.role);
+    else if (c.sid !== claims.sid) replace(m.token, Math.max(0, c.exp - env.now() / 1000));
     else adopt(m.token, Math.max(0, c.exp - env.now() / 1000));
   }
 
@@ -259,14 +314,18 @@ export function createAuth(env: Env) {
     async start(): Promise<void> {
       env.channel?.listen(heard);
       env.onActivity(() => act(true));
-      onBooksChanged(() => { if (state.kind === 'in' && claims?.sid) env.channel?.post({ kind: 'books', sid: claims.sid }); });
+      onBooksChanged(() => {
+        if (state.kind !== 'in' || !claims?.sid) return;
+        env.channel?.post({ kind: 'books', sid: claims.sid });
+        void reday();
+      });
       onAuth({
         refresh,
         signedOut: (e) => { if (state.kind !== 'out') ended(reasonOf(e)); },
       });
       const resumed = await refresh();
       if (state.kind !== 'loading') return; // a sign-out heard meanwhile (F1.5)
-      if (!resumed) drop(env.cookies() ? null : REASONS.cookies);
+      if (!resumed) drop(loadFailed ?? (env.cookies() ? null : REASONS.cookies));
       else await enter();
     },
 
