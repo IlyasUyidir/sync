@@ -1,0 +1,44 @@
+[
+  {
+    "old": "e[2] + '/06/2025'",
+    "new": "String(e[2]).padStart(2, '0') + '/06/2025'",
+    "rule": "G3.1",
+    "why": "The mockup writes 2 June as 2/06/2025; dates show as 02/06/2025."
+  },
+  {
+    "old": "Math.min(e[2] + 1, 29) + ' Jun 09:' + String((e[2] * 3) % 60).padStart(2, '0')",
+    "new": "String(Math.min(e[2] + 1, 29)).padStart(2, '0') + '/06/2025 09:' + String((e[2] * 3) % 60).padStart(2, '0')",
+    "rule": "P7.9",
+    "why": "A validation time is masked as a real-clock time, dd/mm/yyyy hh:mm, the width the app shows; the mockup wrote 3 Jun 09:06."
+  },
+  {
+    "old": "<span>{{p.who}} {{p.when}}</span>",
+    "new": "<span>{{p.who}} <sc-if value=\"{{p.draft}}\" hint-placeholder-val=\"{{true}}\">{{p.when}}</sc-if><sc-if value=\"{{p.stamped}}\" hint-placeholder-val=\"{{false}}\"><span data-mask>{{p.when}}</span></sc-if></span>",
+    "rule": "P7.9",
+    "why": "The validation time sits with the names; P7.9 masks the time alone, so it gets an element of its own (a draft's 'waiting' stays text)."
+  },
+  {
+    "old": "canReverse: !dr && !rev[e[0]] && e[1] !== 'OD'",
+    "new": "canReverse: false",
+    "rule": "R.7",
+    "why": "The golden is Ilyas's view; reversing is an accountant's (R.7), so a finance manager sees no Reverse."
+  },
+  {
+    "old": "wd: wdOf(d < 1 ? d + 31 : d)",
+    "new": "wd: wdOf(d)",
+    "rule": "F3.14",
+    "why": "The mockup gave May's days June's weekdays (26 May as a Thursday); a day before the month keeps its own weekday."
+  },
+  {
+    "old": "subtitle: E.length + ' entries'",
+    "new": "subtitle: E.length + (nd ? ' rows, ' + nd + (nd === 1 ? ' draft' : ' drafts') : ' entries')",
+    "rule": "F3.16",
+    "why": "The header's count and totals include the month's drafts; it says so (C13.9: drafts are never shown as posted)."
+  },
+  {
+    "old": "piece: e[0]",
+    "new": "piece: (val[e[0]] && { 'INV-000019': 'VTE-0019', 'ES-25-0624': 'BQ-0031' }[e[0]]) || e[0]",
+    "rule": "F3.8",
+    "why": "A draft gets its number when it is validated: the June drafts get the next numbers of their journals."
+  }
+]

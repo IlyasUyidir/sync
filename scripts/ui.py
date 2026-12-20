@@ -124,6 +124,7 @@ ADDITIONS = {  # P7.5: the only additions, each with the rule that allows it
     "cash-label": "F9.4",
     "tva-alert": "F9.12",
     "amounts": "G2.1",
+    "fix": None,  # P7.5: any rule; the pair and its rule are listed in design/additions/fixes.json
 }
 FILE_ADDITIONS = ("demo-badge", "tva-link", "cash-label", "tva-alert")  # each inserts design/additions/<kind>.html
 CHART_ATTRS = ("d", "cx", "cy", "points")
@@ -513,6 +514,15 @@ def in_css(html, at):
     return bool(m) and m.start() < at < block_end(html, m.end() - 1)
 
 
+def check_fix(p):
+    """P7.5: a correction of the mockup where it contradicts a rule: exactly a pair the owner approved, under its rule."""
+    f = ADDITIONS_DIR / "fixes.json"
+    fixes = json.loads(f.read_text()) if f.exists() else []
+    if not any(x.get("old") == p["old"] and x.get("new") == p["new"] and x.get("rule") == p["rule"] and x.get("why")
+               for x in fixes):
+        raise UIError("a fix is exactly a pair of design/additions/fixes.json, under its rule and with its reason")
+
+
 def check_addition(kind, before, after, at):
     """P7.5: what each kind of addition may change; `at` is where the patch wrote in `after`."""
     lo, hi, hi_after = changed_span(before, after)
@@ -548,6 +558,8 @@ def check_addition(kind, before, after, at):
         want = f.read_text().strip().replace("{n}", m.group("n"))
         if after[at:at + len(want)] != want or after[:at] + after[at + len(want):] != before[:at] + before[m.end():]:
             raise UIError("amounts writes exactly design/additions/amounts.js in place of the en-US format")
+    elif kind == "fix":
+        pass  # check_fix: the approved pair itself
     elif kind in FILE_ADDITIONS:
         f = ADDITIONS_DIR / f"{kind}.html"
         if not f.exists():
@@ -580,7 +592,9 @@ def apply_patches(files, patches, known_rules=None):
             if p["old"] == p["new"]:
                 raise UIError("changes nothing")
             if "add" in p:
-                if ADDITIONS.get(p["add"]) != p["rule"]:
+                if p["add"] == "fix":
+                    check_fix(p)
+                elif p["add"] not in ADDITIONS or ADDITIONS[p["add"]] != p["rule"]:
                     raise UIError(f"addition {p['add']} needs rule {ADDITIONS.get(p['add'])}")
             elif not p.get("list"):
                 check_content(p["old"], p["new"])

@@ -7,10 +7,11 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { freshCopy, serveApi, serveBooks } from './support/books';
 
 // A sign-in state has no user: it shows the still frame (P9.8), at the size it names (P7.11), with reduced motion.
-// A moment's state names the task card it plays on and its frame times (P7.7).
+// A moment's state names the control it plays on, a tab by the start of its name or a region by its name, and its frame
+// times (P7.7).
 type State = {
   id: string; screen: string; user?: 'ilyas' | 'aya'; checkpoint?: string; viewport?: [number, number]; clicks: string[];
-  moment?: { tab: string; frames: number[] };
+  moment?: { tab?: string; region?: string; frames: number[] };
 };
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -61,13 +62,18 @@ async function shot(page: Page) {
   return { png, masked: masked.length };
 }
 
-const tabOf = (page: Page, name: string) =>
-  page.getByRole('tab', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s|$)`) });
+type On = { tab?: string; region?: string };
+const tabOf = (page: Page, on: On) => (on.region !== undefined
+  ? page.getByRole('complementary', { name: on.region, exact: true }).or(page.getByRole('region', { name: on.region, exact: true }))
+  : page.getByRole('tab', { name: new RegExp(`^${(on.tab ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s|$)`) }));
+// P7.9: a moment's control is shot with the real-clock times masked, as the whole page is
+const paused = { animations: 'allow', caret: 'hide' } as const;
+const masked = (page: Page) => ({ ...paused, mask: [page.locator('[data-mask]')] });
 
 /** P9.6: the moment starts on its control (in the app, once the database has accepted the action); each animation with
  * whether it moves the control or an element inside it, its keyframes and its timing, so a changed keyframe, easing or delay differs even where the sampled
  * frames would not. */
-async function moment(page: Page, name: string): Promise<Motion[]> {
+async function moment(page: Page, name: On): Promise<Motion[]> {
   const tab = tabOf(page, name);
   await expect.poll(() => tab.evaluate((el) => el.getAnimations({ subtree: true }).length), { timeout: 30_000 }).toBeGreaterThan(0);
   return tab.evaluate((el) => el.getAnimations({ subtree: true }).map((a) => {
@@ -87,10 +93,10 @@ type Motion = { name: string; target: string; keyframes: ComputedKeyframe[];
   timing: { duration: number; delay: number; endDelay: number; easing: string; fill: string; iterations: number; direction: string } };
 
 /** P7.8: the control at one frame time, every animation paused there. */
-async function frame(page: Page, name: string, ms: number): Promise<Buffer> {
+async function frame(page: Page, name: On, ms: number): Promise<Buffer> {
   await page.evaluate((t) => { for (const a of document.getAnimations()) { a.pause(); a.currentTime = t; } }, ms);
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  return tabOf(page, name).screenshot({ animations: 'allow', caret: 'hide' });
+  return tabOf(page, name).screenshot(masked(page));
 }
 
 /** P7.8: the count of pixels whose RGBA differ, decoded by the browser (-1: not the same size). The image matcher skips
@@ -187,12 +193,12 @@ test('P7-3 every state of design/states.json: the app and the golden at 1440×90
       await settle(page);
       await click(page, state.clicks);
       await page.mouse.move(0, 899);
-      const goldenMoves = await moment(page, m.tab);
+      const goldenMoves = await moment(page, m);
       // P7.7: the frames are the first, the middle and the last of the moment
       const end = Math.max(...goldenMoves.map((g) => g.timing.delay + g.timing.duration));
       expect(m.frames, `${state.id}: frames`).toEqual([0, end / 2, end]);
       const golden: Buffer[] = [];
-      for (const t of m.frames) golden.push(await frame(page, m.tab, t));
+      for (const t of m.frames) golden.push(await frame(page, m, t));
 
       const [email, password] = USERS[state.user];
       await page.context().clearCookies();
@@ -202,9 +208,9 @@ test('P7-3 every state of design/states.json: the app and the golden at 1440×90
       await settle(page);
       await click(page, state.clicks);
       await page.mouse.move(0, 899);
-      expect(await moment(page, m.tab), 'animations of the moment').toEqual(goldenMoves);
+      expect(await moment(page, m), 'animations of the moment').toEqual(goldenMoves);
       for (const [i, t] of m.frames.entries()) {
-        const app = await frame(page, m.tab, t);
+        const app = await frame(page, m, t);
         const g = golden[i] ?? Buffer.alloc(0);
         writeFileSync(test.info().snapshotPath(`${state.id}-${t}.png`), g);
         writeFileSync(test.info().snapshotPath(`${state.id}-${t}-app.png`), app);
@@ -291,7 +297,7 @@ test('P7-4 the moments with reduced motion: nothing moves from the click, the co
       await page.waitForTimeout(last);
       await settle(page);
       expect(await movesSince(page), `${state.id}: the golden moves under reduced motion (P7.10: patch it)`).toEqual([]);
-      const golden = await tabOf(page, m.tab).screenshot({ animations: 'allow', caret: 'hide' });
+      const golden = await tabOf(page, m).screenshot(masked(page));
       const path = test.info().snapshotPath(`${state.id}-reduced.png`);
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, golden);
@@ -308,7 +314,7 @@ test('P7-4 the moments with reduced motion: nothing moves from the click, the co
       // the end state comes once the database has answered and the books are read again
       let app: Buffer = Buffer.alloc(0);
       await expect.poll(async () => {
-        app = await tabOf(page, m.tab).screenshot({ animations: 'allow', caret: 'hide' });
+        app = await tabOf(page, m).screenshot(masked(page));
         return differingPixels(context, golden, app);
       }, { message: `${state.id}: differing pixels at the last frame (-1: not the same size)`, timeout: 15_000 }).toBe(0);
       writeFileSync(test.info().snapshotPath(`${state.id}-reduced-app.png`), app);

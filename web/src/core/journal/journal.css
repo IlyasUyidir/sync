@@ -529,6 +529,91 @@
   color: var(--c-muted);
 }
 
+/* F3.10: what Validate all skipped (P7.12: to approve) */
+.j-skipped {
+  margin: 0 0 16px;
+  font-size: var(--fs-15);
+  color: var(--c-orange);
+}
+
+/* P9.6: the mockup's stamp moment, keyframes unchanged */
+.mini {
+  /* its place among the stamps of one validation, set at run time (P8.10) */
+  --delay: var(--t-0);
+  width: 26px;
+  height: 26px;
+  box-sizing: border-box;
+  border-radius: var(--r-50);
+  border: 2px solid var(--c-violet);
+  color: var(--c-violet);
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-10);
+  font-weight: var(--fw-800);
+  transform: rotate(-12deg);
+  animation: mini var(--t-450) cubic-bezier(.3, 1.6, .5, 1) both;
+  animation-delay: var(--delay);
+}
+
+@keyframes mini {
+  0% {
+    transform: scale(2.2) rotate(-40deg);
+    opacity: 0;
+  }
+
+  100% {
+    transform: scale(1) rotate(-12deg);
+    opacity: 1;
+  }
+}
+
+.stampin {
+  animation: stampin var(--t-500) cubic-bezier(.3, 1.5, .5, 1) both;
+}
+
+@keyframes stampin {
+  0% {
+    transform: scale(2.4) rotate(-40deg);
+    opacity: 0;
+  }
+
+  55% {
+    transform: scale(.9) rotate(-12deg);
+    opacity: 1;
+  }
+
+  100% {
+    transform: scale(1) rotate(-12deg);
+  }
+}
+
+.thunk {
+  animation: thunk var(--t-300) var(--t-260) both;
+}
+
+@keyframes thunk {
+  0%,
+  100% {
+    transform: none;
+  }
+
+  35% {
+    transform: translateY(4px);
+  }
+
+  70% {
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stampin,
+  .thunk,
+  .mini {
+    animation: none;
+  }
+}
+
 @media (max-width: 1100px) {
   .jwrap {
     grid-template-columns: minmax(0, 1fr);

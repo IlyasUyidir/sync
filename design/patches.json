@@ -341,5 +341,86 @@
     "old": "'till receipt 12 Jun'",
     "new": "''",
     "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "date: e[2] + '/06/2025', party",
+    "old": "e[2] + '/06/2025'",
+    "new": "String(e[2]).padStart(2, '0') + '/06/2025'",
+    "rule": "G3.1",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "Math.min(e[2] + 1, 29) + ' Jun 09:' + String((e[2] * 3) % 60).padStart(2, '0')",
+    "new": "String(Math.min(e[2] + 1, 29)).padStart(2, '0') + '/06/2025 09:' + String((e[2] * 3) % 60).padStart(2, '0')",
+    "rule": "P7.9",
+    "add": "fix",
+    "in": "when: dr ? 'waiting' : Math.min(e[2] + 1, 29) + ' Jun 09:' + String((e[2] * 3) % 60).padStart(2, '0')"
+  },
+  {
+    "file": "app.html",
+    "old": "<span>{{p.who}} {{p.when}}</span>",
+    "new": "<span>{{p.who}} <sc-if value=\"{{p.draft}}\" hint-placeholder-val=\"{{true}}\">{{p.when}}</sc-if><sc-if value=\"{{p.stamped}}\" hint-placeholder-val=\"{{false}}\"><span data-mask>{{p.when}}</span></sc-if></span>",
+    "rule": "P7.9",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "canReverse: !dr && !rev[e[0]] && e[1] !== 'OD'",
+    "new": "canReverse: false",
+    "rule": "R.7",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "wd: wdOf(d < 1 ? d + 31 : d)",
+    "new": "wd: wdOf(d)",
+    "rule": "F3.14",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "subtitle: E.length + ' entries'",
+    "new": "subtitle: E.length + (nd ? ' rows, ' + nd + (nd === 1 ? ' draft' : ' drafts') : ' entries')",
+    "rule": "F3.16",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "in": "piece: e[0], party: e[3], label: e[4], amt:",
+    "old": "piece: e[0]",
+    "new": "piece: (val[e[0]] && { 'INV-000019': 'VTE-0019', 'ES-25-0624': 'BQ-0031' }[e[0]]) || e[0]",
+    "rule": "F3.8",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "in": "piece: e[0], date:",
+    "old": "piece: e[0]",
+    "new": "piece: (val[e[0]] && { 'INV-000019': 'VTE-0019', 'ES-25-0624': 'BQ-0031' }[e[0]]) || e[0]",
+    "rule": "F3.8",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "in": "monthLine: E.length + ' entries, '",
+    "old": "' entries, '",
+    "new": "' rows, '",
+    "rule": "F3.16"
+  },
+  {
+    "file": "app.html",
+    "in": "<= wEnd).length + ' entries, '",
+    "old": "' entries, '",
+    "new": "' rows, '",
+    "rule": "F3.16"
+  },
+  {
+    "file": "app.html",
+    "old": "@media (prefers-reduced-motion:reduce){.stampin{animation:none}}",
+    "new": "@media (prefers-reduced-motion:reduce){.stampin{animation:none!important}}",
+    "rule": "P7.10",
+    "add": "reduced-motion"
   }
 ]

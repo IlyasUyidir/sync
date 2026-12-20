@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { useReading, useRpc } from '../api/useRpc';
+import { act, useOutcome } from '../api/action';
+import { ApiError, rpcId } from '../api/client';
+import { peek, useReading, useRpc } from '../api/useRpc';
+import { Refusal } from '../Pages';
 import {
   centsForDrawing, formatAmount, formatDate, formatStamp, isZero, monthName, monthYear, plural, type Amount, type IsoDate,
 } from '../format';
@@ -24,6 +27,11 @@ export type Month = {
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 const ALL = '';
+// the actions the Journal runs: their outcome shows here (F1.13)
+const ACTIONS = ['validate', 'validate-all'] as const;
+// F3.10: why Validate all skipped a draft, from what the books say of it or from the database's refusal
+type Skipped = { what: string; why: string };
+const SKIP: Record<string, string> = { 'SYNC-PERM-02': 'your own', 'SYNC-ECR-09': 'changed', 'SYNC-ECR-10': 'changed' };
 
 function dayOf(d: IsoDate): number {
   return Number(d.slice(8, 10));
@@ -55,8 +63,12 @@ export function JournalScreen({ session }: { session: Session }) {
   const [journal, setJournal] = useState(ALL);
   const [picked, setPicked] = useState<string | null>(null);
   const [day, setDay] = useState<number | null>(null);
+  // P9.6: the entries the last validation made, which the stamp moment plays on
+  const [just, setJust] = useState<string[]>([]);
+  const [skipped, setSkipped] = useState<Skipped[]>([]);
   // P8.7: while the books are read again, what shows may be old: nothing is picked on it
   const reading = useReading();
+  const outcome = useOutcome(ACTIONS);
   const month = monthName(m?.as_of ?? session.today);
   if (!m) return <Header title="Journal" headline="" period={monthYear(session.today)} />;
 
@@ -87,10 +99,45 @@ export function JournalScreen({ session }: { session: Session }) {
   const inWeek = rows.filter((r) => dayOf(r.date) >= wStart && dayOf(r.date) <= wEnd);
   const canValidate = session.role === 'finance_manager';
   const canReverse = session.role === 'accountant';
+  const busy = outcome.busy || reading;
+  // F3.9, C8.3, P8.4: one approval at the version the panel shows; the panel follows the draft into its entry, and the
+  // stamp plays once the new month shows it validated (P9.6). F3.11: a refusal reads the books again.
+  const validate = (r: Row) => {
+    if (r.draft_id === null || r.version === null || busy) return;
+    const made: string[] = [];
+    void act('validate', [async () => { made.push(`e${await rpcId('core', 'draft_approve', { id: r.draft_id, version: r.version })}`); }],
+      () => made.every((k) => peek<Month>('core', 'journal_month')?.rows.some((x) => x.key === k) ?? false))
+      .then(() => { if (made.length) { setJust(made); setPicked(made[0] ?? null); } });
+  };
+  // F3.10: every draft of the month, in its order; one not submitted is skipped before any call, one the database refuses
+  // as the maker's own, changed or blocked is skipped with that reason, and the others are validated. A lost answer stops
+  // it (P8.7).
+  const validateAll = () => {
+    if (busy) return;
+    const made: string[] = [];
+    const skip: Skipped[] = [];
+    const drafts = rows.filter((r) => r.kind === 'draft');
+    const what = (r: Row) => piece(r) || r.label;
+    const calls = drafts.flatMap((r) => {
+      if (r.status !== 'submitted' || r.draft_id === null || r.version === null) {
+        skip.push({ what: what(r), why: 'not submitted' });
+        return [];
+      }
+      return [async () => {
+        try {
+          made.push(`e${await rpcId('core', 'draft_approve', { id: r.draft_id, version: r.version })}`);
+        } catch (e) {
+          if (!(e instanceof ApiError) || e.code === '') throw e;
+          skip.push({ what: what(r), why: SKIP[e.code] ?? 'blocked' });
+        }
+      }];
+    });
+    void act('validate-all', calls, () => made.length > 0).then(() => { setJust(made); setSkipped(skip); });
+  };
 
   return (
     <>
-      <Header title="Journal" headline={`${m.count} entries`} period={monthYear(m.as_of)} figures={
+      <Header title="Journal" headline={m.drafts ? `${m.count} rows, ${plural(m.drafts, 'draft', 'drafts')}` : `${m.count} entries`} period={monthYear(m.as_of)} figures={
         <Pair left={{ value: formatAmount(m.debit), label: 'Debit' }} right={{ value: formatAmount(m.credit), label: 'Credit' }}
           mark={m.balanced ? <span className="pair-mark" role="img" aria-label="Debit equals credit"><EqualsIcon size={20} stroke="2.4" /></span> : null} />
       } />
@@ -106,16 +153,20 @@ export function JournalScreen({ session }: { session: Session }) {
         {m.drafts > 0 ? (
           <>
             <span className="j-waits">{`${m.drafts}${m.drafts === 1 ? ' draft waits' : ' drafts wait'} for a stamp`}</span>
-            {/* F3.10: in the next part of this slice */}
-            {canValidate ? <button type="button" className="j-all" disabled><StampIcon />{`Validate all ${m.drafts}`}</button> : null}
+            {canValidate ? <button type="button" className="j-all" onClick={validateAll}><StampIcon />{`Validate all ${m.drafts}`}</button> : null}
           </>
         ) : null}
       </div>
+      {/* F1.13: a refusal as the database says it; F3.10: what Validate all skipped, and why (P7.12: to approve) */}
+      {outcome.refused ? <Refusal sentence={outcome.refused.sentence} code={outcome.refused.code} /> : null}
+      {skipped.length && !outcome.busy ? (
+        <p className="j-skipped" role="status">{`Skipped ${skipped.length}: ${skipped.map((s) => `${s.what}, ${s.why}`).join('; ')}`}</p>
+      ) : null}
       <div className="jwrap">
         <section className="cal" aria-label={monthYear(m.as_of)}>
           <div className="cal-head">
             <span className="cal-month">{month}</span>
-            <span className="cal-line">{`${m.count} entries, ${m.drafts} drafts waiting`}</span>
+            <span className="cal-line">{`${m.count} rows, ${m.drafts} drafts waiting`}</span>
           </div>
           <div className="cal-scroll">
             <div className="strip" ref={(el) => { el?.style.setProperty('--days', String(days)); }}>
@@ -141,7 +192,7 @@ export function JournalScreen({ session }: { session: Session }) {
           <div className="cal-rule"></div>
           <div className="week-head">
             <span className="week-title">{`Week of ${wStart} ${month}`}</span>
-            <span className="week-sub">{`${inWeek.length} entries, ${inWeek.filter((r) => r.kind === 'draft').length} drafts`}</span>
+            <span className="week-sub">{`${inWeek.length} rows, ${inWeek.filter((r) => r.kind === 'draft').length} drafts`}</span>
           </div>
           {week.map((d) => {
             const outside = d < 1 || d > days;
@@ -162,7 +213,13 @@ export function JournalScreen({ session }: { session: Session }) {
                         <b className={struck ? 'item-piece struck' : 'item-piece'}>{piece(r)}</b>
                         <span className="item-text"><span className="item-party">{r.party ?? ''}</span> <span className="item-label">{r.label}</span></span>
                         {struck ? <i className="strike" aria-hidden="true"></i> : null}
-                        <span className={struck ? 'item-amt struck' : 'item-amt'}>{formatAmount(r.amount)}</span>
+                        <span className={struck ? 'item-amt struck' : 'item-amt'}>
+                          {outcome.moment && just.includes(r.key) ? (
+                            <span className="mini" ref={(el) => { el?.style.setProperty('--delay', `${just.indexOf(r.key) * 0.22}s`); }}>
+                              {r.checker ? initials(r.checker) : ''}
+                            </span>
+                          ) : null}{formatAmount(r.amount)}
+                        </span>
                       </button>
                     );
                   })}
@@ -173,32 +230,37 @@ export function JournalScreen({ session }: { session: Session }) {
           })}
         </section>
         <aside aria-label="Selected entry" className="sel">
-          {selected ? <Panel r={selected} canValidate={canValidate} canReverse={canReverse} /> : null}
+          {selected ? (
+            <Panel r={selected} canValidate={canValidate} canReverse={canReverse} stamped={outcome.moment && just.includes(selected.key)}
+              onValidate={() => validate(selected)} />
+          ) : null}
         </aside>
       </div>
     </>
   );
 }
 
-/** F3.5, F3.18: the selected entry or draft. Its actions come with the next part of this slice (F3.9, F3.12). */
-function Panel({ r, canValidate, canReverse }: { r: Row; canValidate: boolean; canReverse: boolean }) {
+/** F3.5, F3.18: the selected entry or draft; Validate (F3.9). Send back and Reverse come with the next part of this slice. */
+function Panel({ r, canValidate, canReverse, stamped, onValidate }: {
+  r: Row; canValidate: boolean; canReverse: boolean; stamped: boolean; onValidate: () => void;
+}) {
   const draft = r.kind === 'draft';
   const struck = r.reversed_by !== null;
   const debits = r.lines.filter((l) => !isZero(l.debit));
   const credits = r.lines.filter((l) => !isZero(l.credit));
   return (
-    <article className={draft ? 'sel-card draft' : 'sel-card'}>
+    <article className={`sel-card${draft ? ' draft' : ''}${stamped ? ' thunk' : ''}`}>
       <div className="sel-head">
         <h2 className={struck ? 'sel-party struck' : 'sel-party'}>{r.party ?? ''}</h2>
         {draft
           ? <span className="maker" title={`Draft by ${r.maker ? firstName(r.maker) : ''}`}>{r.maker ? initials(r.maker) : ''}</span>
-          : <span className="stamp" title={`Validated by ${r.checker ? firstName(r.checker) : ''}`}>{r.checker ? initials(r.checker) : ''}</span>}
+          : <span className={stamped ? 'stamp stampin' : 'stamp'} title={`Validated by ${r.checker ? firstName(r.checker) : ''}`}>{r.checker ? initials(r.checker) : ''}</span>}
       </div>
       <div className="sel-meta mono">
         <span>{piece(r)}</span>
         <span>{formatDate(r.date)}</span>
         {draft || r.validated_at === null
-          ? <span>{`${who(r)} waiting`}</span>
+          ? <span>{`${who(r)} `}waiting</span>
           : <span>{`${who(r)} `}<span data-mask>{formatStamp(r.validated_at)}</span></span>}
         {r.document ? <span><ClipIcon />{` ${r.document}`}</span> : null}
         {draft && !r.receipt ? <span className="no-receipt">no receipt</span> : null}
@@ -227,7 +289,7 @@ function Panel({ r, canValidate, canReverse }: { r: Row; canValidate: boolean; c
       </div>
       <div className="sel-actions">
         {draft && canValidate ? (
-          <><button type="button" className="j-out" disabled>Send back</button><button type="button" className="j-outv" disabled>Validate</button></>
+          <><button type="button" className="j-out" disabled>Send back</button><button type="button" className="j-outv" onClick={onValidate}>Validate</button></>
         ) : null}
         {!draft && !struck && r.reverses === null && canReverse
           ? <button type="button" className="j-out" disabled><ReverseIcon />Reverse</button> : null}

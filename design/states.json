@@ -12,5 +12,8 @@
   { "id": "journal-purchases", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Purchases"] },
   { "id": "journal-general", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["General"] },
   { "id": "journal-day", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["T 24"] },
-  { "id": "journal-item", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["ES-25-0624 Electricity June 430,20"] }
+  { "id": "journal-item", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["ES-25-0624 Electricity June 430,20"] },
+  { "id": "journal-june-2", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["M 2"] },
+  { "id": "journal-june-1", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["S 1"] },
+  { "id": "journal-validate", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["INV-000019 Acme SARL Sale Acme SARL 6 360,00", "Validate"], "moment": { "region": "Selected entry", "frames": [0, 280, 560] } }
 ]
