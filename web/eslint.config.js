@@ -6,24 +6,63 @@ import tseslint from 'typescript-eslint';
 
 const SRC = resolve(import.meta.dirname, 'src');
 
-// P8.2: a plugin's screens import only web/src/core/ and their own folder, judged on the file a path resolves to.
+// P8.2: a plugin's screens import only web/src/core/ and their own folder, judged on the file a path resolves to. A path
+// built from constants (`'../' + 'inv/a'`, `${'inv'}`) is worked out first; a Vite glob is judged on each of its patterns;
+// a dynamic import or glob whose path the rule cannot know is refused, since it could reach any folder.
 const pluginImports = {
-  meta: { type: 'problem', schema: [], messages: { other: 'P8.2: a plugin imports only web/src/core/ and its own folder.' } },
+  meta: {
+    type: 'problem', schema: [],
+    messages: {
+      other: 'P8.2: a plugin imports only web/src/core/ and its own folder.',
+      unknown: 'P8.2: a plugin\'s dynamic import or glob names its path as a constant.',
+    },
+  },
   create(context) {
     const [top, own] = relative(SRC, context.filename).split(sep);
     if (top !== 'plugins' || !own) return {};
-    // a string, or a template with no expression in it (`../inv/a`)
-    const text = (n) => (typeof n?.value === 'string' ? n.value
-      : n?.type === 'TemplateLiteral' && n.expressions.length === 0 ? n.quasis[0]?.value.cooked : undefined);
-    const check = (source) => {
-      const path = text(source);
-      if (path === undefined || !/^[./]/.test(path)) return;
+    // the text of a constant path: a string, a template of constants, or constants joined by +
+    const text = (n) => {
+      if (typeof n?.value === 'string' && n.type === 'Literal') return n.value;
+      if (n?.type === 'TemplateLiteral') {
+        const parts = n.expressions.map(text);
+        return parts.includes(undefined) ? undefined
+          : n.quasis.map((q, i) => q.value.cooked + (parts[i] ?? '')).join('');
+      }
+      if (n?.type === 'BinaryExpression' && n.operator === '+') {
+        const [l, r] = [text(n.left), text(n.right)];
+        return l === undefined || r === undefined ? undefined : l + r;
+      }
+      return undefined;
+    };
+    const judge = (node, path) => {
+      if (!/^[./]/.test(path)) return;
       const [t, p] = relative(SRC, resolve(dirname(context.filename), path)).split(sep);
-      if (t !== 'core' && !(t === 'plugins' && p === own)) context.report({ node: source, messageId: 'other' });
+      if (t !== 'core' && !(t === 'plugins' && p === own)) context.report({ node, messageId: 'other' });
+    };
+    const check = (source, dynamic = false) => {
+      const path = text(source);
+      if (path === undefined) {
+        if (dynamic) context.report({ node: source, messageId: 'unknown' });
+        return;
+      }
+      judge(source, path);
     };
     const fromSource = (node) => check(node.source);
+    // typescript-eslint names the path `source` now (`argument` is deprecated); a type import is never dynamic
+    const typeSource = (node) => node.source ?? node.argument?.literal;
+    const glob = (node) => {
+      const { callee } = node;
+      if (callee.type !== 'MemberExpression' || callee.object.type !== 'MetaProperty' || callee.property.name !== 'glob') return;
+      const arg = node.arguments[0];
+      for (const one of arg?.type === 'ArrayExpression' ? arg.elements : [arg]) {
+        const path = text(one);
+        if (path === undefined) context.report({ node: one ?? node, messageId: 'unknown' });
+        else if (!path.startsWith('!')) judge(one, path);
+      }
+    };
     return { ImportDeclaration: fromSource, ExportNamedDeclaration: fromSource, ExportAllDeclaration: fromSource,
-      ImportExpression: fromSource, TSImportType: (node) => check(node.argument?.literal ?? node.argument) };
+      ImportExpression: (node) => check(node.source, true), TSImportType: (node) => check(typeSource(node)),
+      CallExpression: glob };
   },
 };
 
