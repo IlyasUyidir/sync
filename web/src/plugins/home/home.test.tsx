@@ -64,6 +64,18 @@ describe('Home', () => {
     expect(tasks(b, ilyas).find((t) => t.kind === 'drafts')?.act).toBe('Validate 1');
   });
 
+  test('F9.23 F4.71 an accountant and a finance manager are offered to remind; late customers all reminded today are in sync', () => {
+    const rows = [{ invoice_id: 'i1', number: 'FAC-1', party_id: 'p1', party_name: 'Souk', days_late: 3, amount: 100.00, reminded: false },
+      { invoice_id: 'i2', number: 'FAC-2', party_id: 'p2', party_name: 'Medina', days_late: 2, amount: 100.00, reminded: true }];
+    const some = board({ late: { count: 2, total: 200.00, customers: 2, reminded: 1, max_days: 3, rows } });
+    expect(tasks(some, aya).find((t) => t.kind === 'late')?.act).toBe('Remind 1');
+    expect(tasks(some, ilyas).find((t) => t.kind === 'late')?.act).toBe('Remind 1');
+    expect(tasks(some, ilyas).find((t) => t.kind === 'late')?.open).toBe(true);
+    const all = board({ late: { count: 2, total: 200.00, customers: 2, reminded: 2, max_days: 3,
+      rows: rows.map((r) => ({ ...r, reminded: true })) } });
+    expect(tasks(all, ilyas).find((t) => t.kind === 'late')?.open).toBe(false);
+  });
+
   test('F5.27 an open bank task blocks only when the close step says so; equal balances show =', () => {
     const open = { statement: 1.00, ledger: 1.00, gap: 0.00, open: 2, rows: bankRows };
     const free = tasks(board({ bank: open }), ilyas).find((t) => t.kind === 'bank');

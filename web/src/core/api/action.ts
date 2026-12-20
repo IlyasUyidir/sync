@@ -7,8 +7,9 @@ export type Said = { sentence: string; code: string };
  * call was accepted and the new answers show the action's part in sync (P9.6). */
 export type Outcome = { action: string; busy: boolean; refused: Said | null; moment: boolean };
 
-// C8.6, C8.7: what the screen showed has changed since it was read (another status, another version)
-const STALE = new Set(['SYNC-ECR-09', 'SYNC-ECR-10']);
+// C8.6, C8.7: what the screen showed has changed since it was read (another status, another version); F4.71: the
+// customer was reminded meanwhile
+const STALE = new Set(['SYNC-ECR-09', 'SYNC-ECR-10', 'SYNC-INV-24']);
 const IDLE: Outcome = { action: '', busy: false, refused: null, moment: false };
 // P8.7: no answer, a gateway's error without the database's code, or an answer the database did not write: the call may
 // have been done. It is never sent again; the books are read again before anything can act on them.
@@ -69,9 +70,10 @@ export async function act(action: string, calls: (() => Promise<unknown>)[], clo
   publish(epoch, { action, busy: false, refused, moment: refused === null && accepted === calls.length && closes() });
 }
 
-/** The outcome of `action` (any action when absent) for the screen that shows it. An outcome that ended is shown by one
- * screen: once it has been in view, a screen opened after it starts clean, so a refusal or a moment is not said twice. */
-export function useOutcome(action?: string): Outcome {
+/** The outcome of the screen's actions (any action when absent) for the screen that shows it. An outcome that ended is
+ * shown by one screen: once it has been in view, a screen opened after it starts clean, so a refusal or a moment is not
+ * said twice. */
+export function useOutcome(actions?: string | readonly string[]): Outcome {
   const o = useSyncExternalStore(subscribe, current);
   const [me] = useState(() => ({}));
   const shownElsewhere = !o.busy && state.shownBy !== null && state.shownBy !== me;
@@ -80,5 +82,6 @@ export function useOutcome(action?: string): Outcome {
     if (state.shownBy === null) state.shownBy = me;
     else if (state.shownBy !== me) publish(state.epoch, IDLE);
   }, [o, me]);
-  return shownElsewhere || (action !== undefined && o.action !== action) ? IDLE : o;
+  const mine = actions === undefined || (typeof actions === 'string' ? o.action === actions : actions.includes(o.action));
+  return shownElsewhere || !mine ? IDLE : o;
 }

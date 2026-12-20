@@ -77,6 +77,12 @@ Areas: invoices
 SQL: `inv_draft_label`, `inv_piece_ref`
 Verify: An invoice's draft gets its label and piece reference from the invoice alone, the same on every fresh build, and the functions these migrations replace keep every other behaviour of F4.
 
+### invoices-reminders
+Status: next
+Areas: invoices
+SQL: `inv_reminder`
+Verify: A late customer is reminded at most once a day, only by an accountant or a finance manager, only while a sale of theirs is overdue, and a reminder never changes or goes.
+
 ### tva
 Status: done
 Areas: tva

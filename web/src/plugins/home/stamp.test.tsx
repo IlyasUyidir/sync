@@ -279,4 +279,52 @@ describe('Home stamp', () => {
     expect(error.mock.calls.some((c) => String(c[0]).includes('same key'))).toBe(false);
     error.mockRestore();
   });
+
+  // F9.23, F4.71: Remind, as Validate: one call per late customer not reminded today, the moment once all are
+  const EMPTY_LATE = '"late":{"count":0,"total":0.00,"customers":0,"max_days":null,"rows":[]}';
+  const late = (rows: [id: string, name: string, reminded: boolean][]) => {
+    const customers = new Set(rows.map((r) => r[0])).size;
+    const reminded = new Set(rows.filter((r) => r[2]).map((r) => r[0])).size;
+    const v = { count: rows.length, total: A('900.00'), customers, reminded, max_days: 12, rows: rows.map(([id, name, r], i) => ({
+      invoice_id: `i${i}`, number: `FAC-${i}`, party_id: id, party_name: name, days_late: 12 - i, amount: A('300.00'), reminded: r })) };
+    return `"late":${JSON.stringify(v).replace(/"__A(-?\d+\.\d\d)"/g, '$1')}`;
+  };
+  const withLate = (rows: [string, string, boolean][]) => {
+    const b = board([], '0.00') as { status: number; body: string };
+    expect(b.body).toContain(EMPTY_LATE);
+    return { ...b, body: b.body.replace(EMPTY_LATE, late(rows)) };
+  };
+  const remindButton = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('section[aria-label="Late customers"] button.act');
+  const lateCard = (el: HTMLElement) => el.querySelectorAll('.tcard')[3];
+
+  test('F9.23 F4.71 Remind: one inv.remind per late customer not reminded today, in the board\'s order; the card flips once all are', async () => {
+    const s = server();
+    s.home(withLate([['p2', 'Souk', false], ['p2', 'Souk', false], ['p3', 'Medina', false], ['p1', 'Atlas', true]]), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    expect(remindButton(h.el)?.textContent).toBe('Remind 2');
+    s.on('remind', json(1), json(2));
+    s.home(withLate([['p2', 'Souk', true], ['p2', 'Souk', true], ['p3', 'Medina', true], ['p1', 'Atlas', true]]), kpis('100.00'), weeks('100.00'));
+    await act(async () => { remindButton(h.el)?.click(); });
+    await flush();
+    expect(s.calls.filter((c) => c.fn === 'remind').map((c) => c.args.party_id)).toEqual(['p2', 'p3']);
+    expect(lateCard(h.el)?.querySelector('.tcard-metric')?.textContent).toBe('Done');
+    expect(lateCard(h.el)?.classList.contains('flip')).toBe(true);
+    expect(h.alert()).toBeNull();
+  });
+
+  test('C8.6 F4.71 a customer reminded meanwhile elsewhere: the refusal stays in view and the board is read again', async () => {
+    const s = server();
+    s.home(withLate([['p2', 'Souk', false], ['p3', 'Medina', false]]), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    s.on('remind', refused({ code: 'PT409', message: 'This customer was already reminded today', hint: 'SYNC-INV-24', details: null }));
+    s.home(withLate([['p2', 'Souk', true], ['p3', 'Medina', false]]), kpis('100.00'), weeks('100.00'));
+    await act(async () => { remindButton(h.el)?.click(); });
+    await flush();
+    expect(s.calls.filter((c) => c.fn === 'remind').map((c) => c.args.party_id)).toEqual(['p2']);
+    expect(remindButton(h.el)?.textContent).toBe('Remind 1');
+    expect(h.alert()).toBe('This customer was already reminded todaySYNC-INV-24');
+    expect(lateCard(h.el)?.classList.contains('flip')).toBe(false);
+  });
 });

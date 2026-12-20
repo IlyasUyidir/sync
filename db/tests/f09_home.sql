@@ -736,6 +736,27 @@ BEGIN
                  '[["Souk", 4, "120.00"], ["Souk", 2, "60.00"], ["Medina", 1, "240.00"]]'::jsonb, 'most days late first; no purchase');
 END $$;
 
+CREATE FUNCTION test."F9-21 the board's late customers say who was reminded today"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  b jsonb;
+BEGIN
+  UPDATE core.company SET ice = '000000000000291', if_number = '1234567', rc_number = '89012', address = '1 Rue Atlas', city = 'Casablanca';
+  INSERT INTO core.party (kind, name, is_professional, ice) VALUES ('customer', 'Medina', true, '000000000000194');
+  PERFORM t.sale('Souk', 100, '2025-06-20');
+  PERFORM t.sale('Souk', 50, '2025-06-22');
+  PERFORM t.sale('Medina', 200, '2025-06-23');
+  PERFORM t.today('2025-06-24');
+  PERFORM t.must('aya', format('SELECT inv.remind(%L)', t.party('Souk')));
+  b := t.board() -> 'late';
+  RETURN NEXT is(((b ->> 'customers')::int, (b ->> 'reminded')::int), (2, 1), 'two late customers, one reminded today');
+  RETURN NEXT is((SELECT jsonb_agg(jsonb_build_array(r -> 'party_name', r ->> 'party_id' = t.party(r ->> 'party_name')::text, r -> 'reminded'))
+                    FROM jsonb_array_elements(b -> 'rows') r),
+                 '[["Souk", true, true], ["Souk", true, true], ["Medina", true, false]]'::jsonb, 'each row with its customer and whether reminded');
+  PERFORM t.today('2025-06-25');
+  RETURN NEXT is((t.board() #>> '{late,reminded}')::int, 0, 'the next day, no one is');
+END $$;
+
 CREATE FUNCTION test."F9-19 the board's close steps and TVA return"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE

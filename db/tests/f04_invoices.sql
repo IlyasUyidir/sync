@@ -1073,3 +1073,31 @@ BEGIN
   RETURN NEXT is(substr(b, 5)::int, substr(a, 5)::int + 1, 'the next sale, the next number');
   RETURN NEXT is((SELECT piece_ref FROM core.draft_entry WHERE id = t.draft_of(p1)), 'L-58', 'a purchase keeps its supplier number');
 END $$;
+
+CREATE FUNCTION test."F4-59 a late customer is reminded at most once a day, by an accountant or a finance manager"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  souk uuid := t.party('Souk');
+  i    uuid := t.sale('Souk', jsonb_build_array(t.sitem(1000)), '{"due_date": "2025-06-20"}');
+  a    bigint;
+  b    bigint;
+BEGIN
+  PERFORM t.post(i);
+  UPDATE core.company SET demo_today = '2025-06-24';
+  a := t.must('aya', format('SELECT inv.remind(%L)', souk))::bigint;
+  UPDATE core.company SET demo_today = '2025-06-25';
+  b := t.must('ilyas', format('SELECT inv.remind(%L)', souk))::bigint;
+  RETURN NEXT is((SELECT jsonb_agg(jsonb_build_array(r.on_date, r.reminded_by = t.uid('aya'), r.reminded_by = t.uid('ilyas')) ORDER BY r.id)
+                    FROM inv.reminder r WHERE r.party_id = souk),
+                 '[["2025-06-24", true, false], ["2025-06-25", false, true]]'::jsonb, 'each reminder with its day and who');
+  RETURN NEXT is((SELECT array_agg(object_id ORDER BY id) FROM core.audit_log WHERE category = 'plugin' AND action = 'remind'),
+                 ARRAY[souk::text, souk::text], 'each one audited, on the customer');
+  RETURN NEXT is((t.run('aya', format('SELECT inv.remind(%L)', souk))).code, 'SYNC-INV-24', 'once a day');
+  RETURN NEXT is((t.run('ilyas', format('SELECT inv.remind(%L)', t.party('Amine')))).code, 'SYNC-INV-23', 'no overdue sale');
+  RETURN NEXT is((t.run('omar', format('SELECT inv.remind(%L)', souk))).code, '42501', 'not the auditor: no grant');
+  RETURN NEXT is((t.run('postgres', format('UPDATE inv.reminder SET on_date = on_date + 1 WHERE id = %s', a))).code, 'SYNC-ECR-00', 'never changes');
+  RETURN NEXT is((t.run('postgres', format('DELETE FROM inv.reminder WHERE id = %s', b))).code, 'SYNC-ECR-00', 'never goes');
+  PERFORM t.pay('Souk', ARRAY[i], NULL, '2025-06-25');
+  UPDATE core.company SET demo_today = '2025-06-26';
+  RETURN NEXT is((t.run('aya', format('SELECT inv.remind(%L)', souk))).code, 'SYNC-INV-23', 'paid: nothing to remind');
+END $$;

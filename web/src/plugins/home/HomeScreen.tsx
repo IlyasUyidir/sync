@@ -20,7 +20,9 @@ type DraftRow = {
 };
 type BankRow = { account_no: string; side: 'statement' | 'ledger'; date: IsoDate; label: string; amount: Amount };
 type InboxRow = { document_id: string; filename: string; received_at: string; received_by_name: string };
-type LateRow = { invoice_id: string; number: string; party_name: string; days_late: number; amount: Amount };
+type LateRow = {
+  invoice_id: string; number: string; party_id: string; party_name: string; days_late: number; amount: Amount; reminded: boolean;
+};
 type Activity = {
   kind: 'validated' | 'drafted' | 'rejected'; at: string; user_id: string; user_name: string; piece_ref: string | null;
   label: string; entry_id: number | string | null; draft_id: string;
@@ -30,7 +32,7 @@ export type Board = {
   drafts: { count: number; total: Amount; makers: string[]; in_period: number; rows: DraftRow[] };
   bank: { statement: Amount; ledger: Amount; gap: Amount; open: number; rows: BankRow[] };
   inbox: { count: number; rows: InboxRow[] };
-  late: { count: number; total: Amount; customers: number; max_days: number | null; rows: LateRow[] };
+  late: { count: number; total: Amount; customers: number; reminded: number; max_days: number | null; rows: LateRow[] };
   close: { starts_on: IsoDate; drafts: boolean; bank: boolean; tva: boolean; checklist: boolean; done: number } | null;
   tva: {
     period_from: IsoDate; deadline: IsoDate; days_left: number; alert: boolean; collected: Amount | null;
@@ -57,6 +59,8 @@ const ICONS: Record<Kind, (p: { size: number; hidden?: boolean }) => ReactNode> 
   drafts: DraftsStroke, bank: BankStroke, inbox: InboxStroke, late: LateStroke,
 };
 const ZERO = '0,00';
+// the actions Home runs: their outcome shows here (F1.13)
+const ACTIONS = ['drafts', 'late'] as const;
 
 export function tasks(b: Board, session: Session): Task[] {
   // F9.1: the board is as of the books' day, which may have moved since the session began
@@ -102,11 +106,15 @@ export function tasks(b: Board, session: Session): Task[] {
     })),
   };
   const l = b.late;
+  // F9.23, F4.71: out of sync while a late customer was not reminded today; an accountant or a finance manager reminds
+  const unreminded = l.customers - l.reminded;
   const late: Task = {
     kind: 'late', title: 'Late customers', metric: formatAmount(l.total),
-    sub: `${plural(l.customers, 'customer', 'customers')}, ${l.max_days ?? 0}d max`, open: l.count > 0, status: 'Late',
-    tone: 'orange', from: 'owed', to: 'collected', left: formatAmount(l.total), right: ZERO, same: false,
-    unit: plural(l.customers, 'customer', 'customers'), act: `Remind ${l.customers}`, href: '/invoices', go: 'Open Invoices', link: false,
+    sub: `${plural(l.customers, 'customer', 'customers')}, ${l.max_days ?? 0}d max`, open: l.count > 0 && unreminded > 0,
+    status: 'Late', tone: 'orange', from: 'owed', to: 'collected', left: formatAmount(l.total), right: ZERO, same: false,
+    unit: plural(l.customers, 'customer', 'customers'),
+    act: session.role === 'accountant' || session.role === 'finance_manager' ? `Remind ${unreminded}` : null,
+    href: '/invoices', go: 'Open Invoices', link: false,
     rows: l.rows.map((r) => ({
       key: r.invoice_id, a: r.party_name, b: r.number, note: plural(r.days_late, 'day', 'days'), tone: 'orange',
       amount: formatAmount(r.amount),
@@ -294,7 +302,7 @@ export function HomeScreen({ session }: { session: Session }) {
   const kpis = useRpc<Kpis>('home', 'kpis');
   const weeks = useRpc<Week[]>('home', 'cash_projection');
   const [picked, setPicked] = useState<Kind | null>(null);
-  const outcome = useOutcome('drafts');
+  const outcome = useOutcome(ACTIONS);
   // F9.1: the books' day once the board shows, the session's while it loads
   const day = board?.as_of ?? session.today;
   const month = monthName(day);
@@ -305,24 +313,34 @@ export function HomeScreen({ session }: { session: Session }) {
     void act('drafts', rows.map((r) => () => rpc('core', 'draft_approve', { id: r.draft_id, version: r.version })),
       () => peek<Board>('home', 'board')?.drafts.count === 0);
   }
+  // F9.23, F4.71: each late customer not reminded today, once, in the board's order; the first refusal stops the rest. The
+  // moment plays only when all are accepted and the new board shows every late customer reminded (P9.6).
+  function remind(rows: LateRow[]) {
+    const customers = [...new Set(rows.filter((r) => !r.reminded).map((r) => r.party_id))];
+    void act('late', customers.map((id) => () => rpc('inv', 'remind', { party_id: id })),
+      () => { const l = peek<Board>('home', 'board')?.late; return l !== undefined && l.reminded === l.customers; });
+  }
+  const run: Partial<Record<Kind, () => void>> = {
+    drafts: () => validate(board?.drafts.rows ?? []), late: () => remind(board?.late.rows ?? []),
+  };
   if (!board || !kpis || !weeks) return <Header title={month} headline="" period={monthYear(day)} />;
   const all = tasks(board, session);
   const open = all.filter((t) => t.open);
   const selected = open.find((t) => t.kind === picked) ?? open[0];
+  const go = selected ? run[selected.kind] : undefined;
   return (
     <>
       <Header title={month} headline={headline(open)} period={monthYear(day)} />
       <div role="tablist" aria-label="What is out of sync" className="tasks">
         {all.map((t) => (
-          <TaskCard key={t.kind} t={t} selected={t === selected} just={outcome.moment && t.kind === 'drafts'} onPick={() => setPicked(t.kind)} />
+          <TaskCard key={t.kind} t={t} selected={t === selected} just={outcome.moment && t.kind === outcome.action} onPick={() => setPicked(t.kind)} />
         ))}
       </div>
       {/* F1.13: a refused validation stays in view, whatever panel the books open next */}
       {outcome.refused ? <Refusal sentence={outcome.refused.sentence} code={outcome.refused.code} /> : null}
       {/* one panel, kept across tabs: the mockup morphs it, so cardin plays once, on the first view (P9.6) */}
       {selected ? (
-        <TaskPanel t={selected}
-          act={selected.kind === 'drafts' ? { run: () => validate(board.drafts.rows), busy: outcome.busy } : null} />
+        <TaskPanel t={selected} act={go ? { run: go, busy: outcome.busy } : null} />
       ) : null}
       <SoFar b={board} cash={kpis.cash} weeks={weeks} />
       <Latest events={board.latest} me={session.userId} />

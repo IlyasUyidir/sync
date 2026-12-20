@@ -6,5 +6,6 @@
   { "id": "home-validate", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Validate 2"], "moment": { "tab": "Drafts", "frames": [0, 225, 450] } },
   { "id": "home-bank", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Bank"] },
   { "id": "home-inbox", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Inbox"] },
-  { "id": "home-late", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Late customers"] }
+  { "id": "home-late", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Late customers"] },
+  { "id": "home-remind", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Late customers", "Remind 3"], "moment": { "tab": "Late customers", "frames": [0, 225, 450] } }
 ]
