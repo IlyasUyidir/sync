@@ -381,6 +381,48 @@ def object_items(obj):
     return inner
 
 
+def key_name(x):
+    """The name a map entry's key gives, quotes taken off."""
+    k = OBJECT_KEY.match(x).group(1)
+    return k[1:-1] if k[0] in "'\"" else k
+
+
+def literal_value(v):
+    """Whether a map's value is data only: strings, numbers, true, false, null, in arrays or maps keyed alike."""
+    s = JS_STRING.sub("''", v)
+    s = re.sub(r"(?<![\w$.])-?\d+(?:\.\d+)?(?![\w$])", "0", s)
+    s = re.sub(r"(?<![\w$.])(?:true|false|null)(?![\w$])", "0", s)
+    return re.fullmatch(r"[\s\[\]{},:'0]*", s) is not None
+
+
+def in_js_string(html, at):
+    """Whether `at` lies inside a string literal or a comment of the script that holds it."""
+    start = html.rfind("<script", 0, at)
+    start = html.find(">", start) + 1
+    i, quote = start, None
+    while i < at:
+        ch = html[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = None
+        elif ch in "'\"`":
+            quote = ch
+        elif html.startswith("//", i):
+            j = html.find("\n", i)
+            if j < 0 or j >= at:
+                return True
+            i = j
+        elif html.startswith("/*", i):
+            j = html.find("*/", i + 2)
+            if j < 0 or j >= at:
+                return True
+            i = j + 1
+        i += 1
+    return quote is not None
+
+
 def entry_shape(x, keys, classes, code):
     """An object entry's shape: the kind of its key (number or string) and its value's shape."""
     m = OBJECT_KEY.match(x)
@@ -419,6 +461,13 @@ def check_list(text, at, old, new):
     shapes = {shape(x) for x in rows}
     if not items:
         raise UIError("a list keeps at least one row")
+    if old.startswith("{"):
+        # a map holds data only, and the entries the markup binds or the script uses as code stay as they are
+        if not all(literal_value(x[OBJECT_KEY.match(x).end():]) for x in items):
+            raise UIError("a map holds literal data only: strings, numbers, true, false, null")
+        held = [x for x in rows if key_name(x) in keys or key_name(x) in code]
+        if any(x not in items for x in held):
+            raise UIError("a map keeps each entry the markup binds or the script uses as code, unchanged")
     for x in items:
         if shape(x) not in shapes:
             raise UIError(f"row {x[:40]!r} has the shape of none of the list's rows")
@@ -492,7 +541,7 @@ def check_addition(kind, before, after, at):
     elif kind == "amounts":
         f = ADDITIONS_DIR / "amounts.js"
         m = EN_US.match(before, at)
-        if not m or not in_script(before, at) or in_css(before, at):
+        if not m or not in_script(before, at) or in_css(before, at) or in_js_string(before, at):
             raise UIError("amounts replaces the mockup's en-US amount format in the screens' script")
         if not f.exists():
             raise UIError("design/additions/amounts.js does not exist yet")
@@ -515,6 +564,7 @@ def check_addition(kind, before, after, at):
 def apply_patches(files, patches, known_rules=None):
     known_rules = rule_ids() if known_rules is None else known_rules
     out = dict(files)
+    formats = []  # G2.1: the formats an amounts addition wrote; no later patch changes them
     for n, p in enumerate(patches, 1):
         try:
             for key in ("file", "old", "new", "rule"):
@@ -550,6 +600,10 @@ def apply_patches(files, patches, known_rules=None):
                     check_list(text, base + m.start(), p["old"], p["new"])
             elif fingerprint(after) != fingerprint(text):
                 raise UIError("changes markup, an attribute other than content, CSS or the script's code (P7.4)")
+            if any(after.count(f) < text.count(f) for f in formats):
+                raise UIError("changes the amount format an amounts addition wrote (G2.1)")
+            if p.get("add") == "amounts":
+                formats.append(after[at:at + len(after) - len(text) + len(p["old"])])
             out[p["file"]] = after
         except UIError as e:
             raise UIError(f"patch {n} ({p.get('file')}: {p.get('old', '')[:40]!r}): {e}") from None

@@ -252,6 +252,44 @@ class Golden(unittest.TestCase):
                     with self.subTest(why), self.assertRaisesRegex(ui.UIError, reason):
                         ui.apply_patches(files, [p], rules)
 
+    def test_P7_2_maps_and_amounts_hold(self):
+        """P7.4: a map entry the markup binds, or that the script uses as code, stays as it is; a map holds literal data
+        only. G2.1: a later patch cannot change the format an amounts addition wrote; the en-US format inside a string of
+        the script is not code → refused."""
+        fmt = "{n}.toFixed(2).replace('.', ',').replace(/\\B(?=(\\d{3})+(?!\\d))/g, ' ')"
+        en = "toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"
+        files = {"app.html": "<template id=\"tpl-x\"><i style=\"height:{{p.height}}px\">{{p.t}}</i></template>"
+                             "<script>SCREENS[\"x\"] = class { v() { const H = { 'height': 2, 'width': 3 };\n"
+                             "const R = { 1: rows[0] };\nconst C = { 'a': '#B33A0B', 'b': '#4535A6', 'c': '#4535A6' };\n"
+                             "const s = 'n." + en + "';\n"
+                             "const num = (n) => n." + en + ";\n"
+                             "return { p: { height: H.height, t: num(1) }, x: C['a'] + C['b'], s }; } }</script>"}
+        rules = RULES | {"G2.1"}
+        refused = {
+            "a bound entry changed": (patch(old="{ 'height': 2, 'width': 3 }", new="{ 'height': 92, 'width': 3 }", list=True),
+                                      "keeps each entry the markup binds"),
+            "an expression in a map": (patch(old="{ 1: rows[0] }", new="{ 1: rows[3] }", list=True), "literal data only"),
+            "code keys swapped": (patch(old="{ 'a': '#B33A0B', 'b': '#4535A6', 'c': '#4535A6' }",
+                                        new="{ 'a': '#4535A6', 'b': '#B33A0B', 'c': '#4535A6' }", list=True),
+                                  "keeps each entry the markup binds or the script uses as code"),
+            "the format in a string": (patch(old=f"'n.{en}", new="'" + fmt.replace("{n}", "n"), add="amounts", rule="G2.1"),
+                                       "in the screens' script"),
+        }
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "amounts.js").write_text(fmt + "\n")
+            with mock.patch.object(ui, "ADDITIONS_DIR", Path(d)):
+                for why, (p, reason) in refused.items():
+                    with self.subTest(why), self.assertRaisesRegex(ui.UIError, reason):
+                        ui.apply_patches(files, [p], rules)
+                amounts = patch(old=f"n.{en};", new=fmt.replace("{n}", "n") + ";", add="amounts", rule="G2.1")
+                out = ui.apply_patches(files, [amounts], rules)["app.html"]
+                self.assertIn("const num = (n) => n.toFixed(2)", out)
+                self.assertIn("{ 'height': 2, 'width': 30 }", ui.apply_patches(
+                    files, [patch(old="{ 'height': 2, 'width': 3 }", new="{ 'height': 2, 'width': 30 }", list=True)], rules)["app.html"])
+                with self.assertRaisesRegex(ui.UIError, "changes the amount format"):
+                    ui.apply_patches(files, [amounts, patch(old="replace('.', ',')", new="replace('.', ';')",
+                                                            **{"in": "n.toFixed(2).replace('.', ',')"})], rules)
+
     def test_P7_2_text_field(self):
         """P7.4: the text a text field shows is content; any other value attribute stays code."""
         files = {"app.html": FILES["app.html"],

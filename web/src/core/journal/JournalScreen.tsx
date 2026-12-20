@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useRpc } from '../api/useRpc';
+import { useReading, useRpc } from '../api/useRpc';
 import {
   centsForDrawing, formatAmount, formatDate, formatStamp, isZero, monthName, monthYear, plural, type Amount, type IsoDate,
 } from '../format';
@@ -13,7 +13,7 @@ type Line = { account_no: string; account: string; label: string | null; tax_cod
 type Row = {
   key: string; kind: 'entry' | 'draft'; journal: string; date: IsoDate; number: string | null; piece_ref: string | null;
   label: string; party: string | null; status: string; receipt: boolean; document: string | null; debit: Amount;
-  credit: Amount; balanced: boolean; maker: string | null; checker: string | null; validated_at: string | null;
+  credit: Amount; balanced: boolean; amount: Amount; difference: Amount; maker: string | null; checker: string | null; validated_at: string | null;
   checkers: string[] | null; reversed_by: string | null; reverses: string | null; draft_id: string | null;
   version: number | null; lines: Line[];
 };
@@ -38,7 +38,7 @@ function weekday(from: IsoDate, day: number): number {
 /** F3.18: an entry shows its number; a draft has none yet, so its piece reference. */
 const piece = (r: Row) => (r.kind === 'entry' ? r.number : r.piece_ref) ?? '';
 
-/** F3.14: a bar of the strip, its height drawn from the row's total, as the mockup draws it (P8.3: for drawing only). */
+/** F3.14: a bar of the strip, its height drawn from the row's larger side, as the mockup draws it (P8.3: for drawing only). */
 function barHeight(a: Amount): string {
   return `${Math.max(8, Math.round(Math.sqrt(Number(centsForDrawing(a)) / 100) / 1.6))}px`;
 }
@@ -55,21 +55,31 @@ export function JournalScreen({ session }: { session: Session }) {
   const [journal, setJournal] = useState(ALL);
   const [picked, setPicked] = useState<string | null>(null);
   const [day, setDay] = useState<number | null>(null);
+  // P8.7: while the books are read again, what shows may be old: nothing is picked on it
+  const reading = useReading();
   const month = monthName(m?.as_of ?? session.today);
   if (!m) return <Header title="Journal" headline="" period={monthYear(session.today)} />;
 
   const rows = m.rows;
-  // F3.17: the panel opens on the month's latest draft, else its latest entry
-  const selected = rows.find((r) => r.key === picked) ?? rows.findLast((r) => r.kind === 'draft') ?? rows.at(-1);
-  const selDay = day ?? (selected ? dayOf(selected.date) : dayOf(m.as_of));
+  const shown = (r: Row) => journal === ALL || r.journal === journal;
+  // F3.17: the panel opens on the month's latest draft, else its latest entry. A picked row the new books no longer hold
+  // gives way to the first row of its day in the tab, else to the opening row, whose day then shows.
+  const explicit = rows.find((r) => r.key === picked);
+  const onDay = picked !== null && !explicit && day !== null ? rows.find((r) => dayOf(r.date) === day && shown(r)) : undefined;
+  const opening = rows.findLast((r) => r.kind === 'draft') ?? rows.at(-1);
+  const selected = explicit ?? onDay ?? opening;
+  const lost = picked !== null && !explicit && !onDay;
+  const selDay = (lost ? null : day) ?? (selected ? dayOf(selected.date) : dayOf(m.as_of));
   const today = dayOf(m.as_of);
   const days = dayOf(m.to);
-  const shown = (r: Row) => journal === ALL || r.journal === journal;
   const pick = (d: number) => {
+    if (reading) return;
     const first = rows.find((r) => dayOf(r.date) === d && shown(r));
     setDay(d);
     if (first) setPicked(first.key);
   };
+  const tab = (code: string) => { if (!reading) setJournal(code); };
+  const choose = (r: Row, d: number) => { if (!reading) { setPicked(r.key); setDay(d); } };
   const monday = selDay - weekday(m.from, selDay);
   const lastOfPrevious = dayOf(new Date(Date.UTC(Number(m.from.slice(0, 4)), Number(m.from.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10) as IsoDate);
   const week = Array.from({ length: 7 }, (_, i) => monday + i);
@@ -87,7 +97,7 @@ export function JournalScreen({ session }: { session: Session }) {
       <div className="j-bar">
         <div role="tablist" aria-label="Journals" className="j-tabs">
           {[{ code: ALL, label: 'All', count: m.count }, ...m.journals].map((j) => (
-            <button key={j.code} type="button" className="j-tab" role="tab" aria-selected={journal === j.code} onClick={() => setJournal(j.code)}>
+            <button key={j.code} type="button" className="j-tab" role="tab" aria-selected={journal === j.code} onClick={() => tab(j.code)}>
               {j.label}<span className="j-tab-n">{j.count}</span>
             </button>
           ))}
@@ -118,7 +128,7 @@ export function JournalScreen({ session }: { session: Session }) {
                     <span className="strip-bars">
                       {es.map((r) => (
                         <i key={r.key} className={`bar${r.kind === 'draft' ? ' draft' : r === selected ? ' selected' : r.journal === 'OD' ? ' general' : ''}`}
-                          ref={(el) => { el?.style.setProperty('--h', barHeight(r.debit)); }}></i>
+                          ref={(el) => { el?.style.setProperty('--h', barHeight(r.amount)); }}></i>
                       ))}
                     </span>
                     <span className={wd >= 5 ? 'strip-wd weekend' : 'strip-wd'}>{WEEKDAYS[wd]?.slice(0, 1)}</span>
@@ -148,11 +158,11 @@ export function JournalScreen({ session }: { session: Session }) {
                     const struck = r.reversed_by !== null;
                     return (
                       <button key={r.key} type="button" className={r.kind === 'draft' ? 'item draft' : 'item'} aria-pressed={r === selected}
-                        onClick={() => { setPicked(r.key); setDay(d); }}>
+                        onClick={() => choose(r, d)}>
                         <b className={struck ? 'item-piece struck' : 'item-piece'}>{piece(r)}</b>
                         <span className="item-text"><span className="item-party">{r.party ?? ''}</span> <span className="item-label">{r.label}</span></span>
                         {struck ? <i className="strike" aria-hidden="true"></i> : null}
-                        <span className={struck ? 'item-amt struck' : 'item-amt'}>{formatAmount(r.debit)}</span>
+                        <span className={struck ? 'item-amt struck' : 'item-amt'}>{formatAmount(r.amount)}</span>
                       </button>
                     );
                   })}
@@ -208,7 +218,9 @@ function Panel({ r, canValidate, canReverse }: { r: Row; canValidate: boolean; c
           </div>
         ))}
         <div className="line line-total">
-          <span>{r.balanced ? <span className="line-mark" role="img" aria-label="Debit equals credit"><EqualsIcon size={10} stroke="2.8" /></span> : null}</span>
+          {/* C7.9: an unbalanced draft shows its difference (P7.12: to approve) */}
+          <span>{r.balanced ? <span className="line-mark" role="img" aria-label="Debit equals credit"><EqualsIcon size={10} stroke="2.8" /></span>
+            : <span className="difference">{`Difference ${formatAmount(r.difference)}`}</span>}</span>
           <span className="line-amt">{formatAmount(r.debit)}</span>
           <span className="line-amt">{formatAmount(r.credit)}</span>
         </div>
