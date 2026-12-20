@@ -290,6 +290,26 @@ class Golden(unittest.TestCase):
                     ui.apply_patches(files, [amounts, patch(old="replace('.', ',')", new="replace('.', ';')",
                                                             **{"in": "n.toFixed(2).replace('.', ',')"})], rules)
 
+    def test_P7_2_fixes(self):
+        """P7.5: a fix of the mockup's code or markup is exactly an approved pair of design/additions/fixes.json under its
+        rule; a pair not listed, listed under another rule or without its reason → refused."""
+        files = {"app.html": "<template id=\"tpl-x\"><b>{{p.d}}</b></template><script>SCREENS[\"x\"] = class { v() {"
+                             " return { p: { d: e[2] + '/06/2025' } }; } }</script>"}
+        pair = {"old": "e[2] + '/06/2025'", "new": "String(e[2]).padStart(2, '0') + '/06/2025'"}
+        rules = RULES | {"G3.1"}
+        with tempfile.TemporaryDirectory() as d:
+            fixes = Path(d) / "fixes.json"
+            fixes.write_text(json.dumps([{**pair, "rule": "G3.1", "why": "dates as 02/06/2025"},
+                                         {"old": "e[2]", "new": "e[3]", "rule": "G3.1"}]))
+            with mock.patch.object(ui, "ADDITIONS_DIR", Path(d)):
+                out = ui.apply_patches(files, [patch(**pair, add="fix", rule="G3.1")], rules)["app.html"]
+                self.assertIn("String(e[2]).padStart(2, '0')", out)
+                for why, p in {"not listed": patch(old="e[2] + '/06/2025'", new="e[2] + '/07/2025'", add="fix", rule="G3.1"),
+                               "another rule": patch(**pair, add="fix", rule="P7.6"),
+                               "no reason": patch(old="e[2]", new="e[3]", add="fix", rule="G3.1", **{"in": "{ d: e[2]"})}.items():
+                    with self.subTest(why), self.assertRaisesRegex(ui.UIError, "exactly a pair of design/additions/fixes.json"):
+                        ui.apply_patches(files, [p], rules)
+
     def test_P7_2_text_field(self):
         """P7.4: the text a text field shows is content; any other value attribute stays code."""
         files = {"app.html": FILES["app.html"],
