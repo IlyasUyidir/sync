@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { ApiError, call, currentEpoch, onAuth, rpc, setToken } from '../api/client';
-import { invalidate } from '../api/useRpc';
+import { invalidate, onBooksChanged, reread } from '../api/useRpc';
 import type { IsoDate } from '../format';
 
 export type Role = 'accountant' | 'finance_manager' | 'auditor' | 'sysadmin';
@@ -21,11 +21,12 @@ type Token = { access_token: string; expires_in: number };
 type Login = Token & { user: { id: string; role: Role; must_change_password: boolean } };
 type Claims = { sub: string; role: Role; sid: string; exp: number };
 /** F1.5: a new token; a session ended (`sid` null: the user signed out, every tab; else that session's tabs only); an action
- * in another tab of the session (F1.4). */
+ * in another tab of the session (F1.4); the books changed in another tab of that session (P8.7). */
 type Message =
   | { kind: 'token'; token: string }
   | { kind: 'signout'; sid: string | null; reason: Reason | null }
-  | { kind: 'acted' };
+  | { kind: 'acted' }
+  | { kind: 'books'; sid: string };
 
 // F1.1: the reasons the UI knows itself; a refusal of the database comes with its own sentence and code.
 export const REASONS = {
@@ -234,6 +235,11 @@ export function createAuth(env: Env) {
       if (state.kind === 'in' || state.kind === 'change') act(false);
       return;
     }
+    // P8.7: what this tab shows was read before that change; read again, and tell no one
+    if (m.kind === 'books') {
+      if (state.kind === 'in' && m.sid === claims?.sid) void reread();
+      return;
+    }
     // a tab that is signed out stays so until its user signs in
     if (state.kind === 'out' || state.kind === 'loading' || m.token === token) return;
     const c = claimsOf(m.token);
@@ -253,6 +259,7 @@ export function createAuth(env: Env) {
     async start(): Promise<void> {
       env.channel?.listen(heard);
       env.onActivity(() => act(true));
+      onBooksChanged(() => { if (state.kind === 'in' && claims?.sid) env.channel?.post({ kind: 'books', sid: claims.sid }); });
       onAuth({
         refresh,
         signedOut: (e) => { if (state.kind !== 'out') ended(reasonOf(e)); },

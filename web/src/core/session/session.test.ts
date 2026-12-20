@@ -1,7 +1,14 @@
 // F1.2 to F1.5, P8.5, G6.2: the session against a fake server, one tab or two.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, hasToken, rpc } from '../api/client';
+import { refetch, reread } from '../api/useRpc';
 import { createAuth, REASONS, type Env } from './session';
+
+// P8.7: whether a tab read its books again, without a screen holding any query
+vi.mock('../api/useRpc', async (original) => {
+  const m = await original<typeof import('../api/useRpc')>();
+  return { ...m, reread: vi.fn(m.reread) };
+});
 
 const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 const jwt = (sub: string, role: string, n: number, sid = 's') =>
@@ -400,5 +407,36 @@ describe('F1.1', () => {
     expect(e.posted.at(-1)).toEqual({ kind: 'signout', sid: null, reason: null });
     server({ board: [refused(401, 'PT401', 'Session ended, sign in again', 'SYNC-AUTH-03')] });
     await expect(rpc('home', 'board')).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('P8.7 the other tabs of the session', () => {
+  it('a change of the books here is told to the other tabs of this session, once, with its id', async () => {
+    server({ refresh: [ok(token(1, 'u-ilyas', 'finance_manager', 's1'))], whoami: [ok(WHO)] });
+    const t = env();
+    const a = createAuth(t.env);
+    await a.start();
+    t.posted.length = 0;
+    await refetch();
+    expect(t.posted).toEqual([{ kind: 'books', sid: 's1' }]);
+  });
+
+  it('a tab of the same session reads its books again; another session, a signed-out tab, and a read on hearing tell no one', async () => {
+    server({ refresh: [ok(token(1, 'u-ilyas', 'finance_manager', 's1'))], whoami: [ok(WHO)] });
+    const t = env();
+    const a = createAuth(t.env);
+    await a.start();
+    vi.mocked(reread).mockClear();
+    t.posted.length = 0;
+    t.tell({ kind: 'books', sid: 's2' });
+    expect(reread).not.toHaveBeenCalled();
+    t.tell({ kind: 'books', sid: 's1' });
+    expect(reread).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(t.posted).toEqual([]);
+    await a.signOut();
+    vi.mocked(reread).mockClear();
+    t.tell({ kind: 'books', sid: 's1' });
+    expect(reread).not.toHaveBeenCalled();
   });
 });

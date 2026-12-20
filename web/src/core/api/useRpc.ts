@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ApiError, currentEpoch, rpc, type Schema } from './client';
 
-// P8.7: one fetch per query while the screen shows it; an action that changes the books calls `refetch`, a change of
-// session `invalidate`.
+// P8.7: one fetch per query while the screen shows it; an action that changes the books calls `refetch`, a tab told of
+// another tab's change `reread`, a change of session `invalidate`.
 type Entry = { promise: Promise<unknown>; value?: unknown; error?: unknown };
 const cache = new Map<string, Entry>();
 const listeners = new Set<() => void>();
@@ -29,12 +29,24 @@ export function invalidate(): void {
 
 let cleared = 0;
 let reading: Promise<void> | null = null;
+// P8.7: how the other tabs of the session hear that the books changed; set once by the session.
+let tellOthers: () => void = () => undefined;
 
-/** P8.7: after an action that changed the books, every query is read again. The screen keeps what it shows until all the
- * new answers have come, then shows them together, so no figure of the old read sits beside one of the new (P8.3); an
- * answer for a session that has ended, or for a cache cleared meanwhile, is dropped (F1.5). Resolves once the new answers
- * show, or are dropped; never rejects (a failed read shows as the screen's error). */
+export function onBooksChanged(f: () => void): void {
+  tellOthers = f;
+}
+
+/** P8.7: after an action that changed the books here: the other tabs of the session are told, and this one reads again. */
 export function refetch(): Promise<void> {
+  tellOthers();
+  return reread();
+}
+
+/** P8.7: every query is read again (after a change here, or one another tab of the session told). The screen keeps what it
+ * shows until all the new answers have come, then shows them together, so no figure of the old read sits beside one of
+ * the new (P8.3); an answer for a session that has ended, or for a cache cleared meanwhile, is dropped (F1.5). Resolves
+ * once the new answers show, or are dropped; never rejects (a failed read shows as the screen's error). Tells no one. */
+export function reread(): Promise<void> {
   const keys = [...cache.keys()];
   const sent = currentEpoch();
   const at = cleared;
