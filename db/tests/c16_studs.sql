@@ -50,7 +50,7 @@ DECLARE
       'draft_submit accountant', 'draft_withdraw accountant', 'draft_discard accountant',
       'draft_approve finance_manager', 'draft_reject finance_manager', 'entry_reverse accountant', 'period_close finance_manager', 'period_reopen finance_manager',
       'verify_integrity auditor,sync_ops', 'chain_head ' || readers,
-      'trial_balance ' || readers, 'account_balance ' || readers, 'party_balance ' || readers,
+      'trial_balance ' || readers, 'account_balance ' || readers, 'party_balance ' || readers, 'journal_month ' || readers,
       'fmt_amount ' || plugins, 'fmt_date ' || plugins, 'request_header ' || plugins, 'request_ip ' || plugins, 'error_body ' || plugins,
       'me ' || plugins, 'me_as ' || plugins,
       -- C16.3, C16.4, G5.4: a plugin holds a write of core only when its own functions call it

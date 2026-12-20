@@ -110,6 +110,11 @@ Status: optional
 Areas: journal
 Verify: F3 cannot lead a user to a state the ledger refuses, and shows every refusal the ledger can return.
 
+### journal-screen
+Status: next
+Areas: journal, drafts, frontend
+Verify: The Journal screen shows the month exactly as `core.journal_month()` gives it, its drafts as the drafts rules define them, pixel for pixel against the mockup's patched golden.
+
 ### reports
 Status: optional
 Areas: reports

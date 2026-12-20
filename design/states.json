@@ -7,5 +7,10 @@
   { "id": "home-bank", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Bank"] },
   { "id": "home-inbox", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Inbox"] },
   { "id": "home-late", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Late customers"] },
-  { "id": "home-remind", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Late customers", "Remind 3"], "moment": { "tab": "Late customers", "frames": [0, 225, 450] } }
+  { "id": "home-remind", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Late customers", "Remind 3"], "moment": { "tab": "Late customers", "frames": [0, 225, 450] } },
+  { "id": "journal-first", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": [] },
+  { "id": "journal-purchases", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Purchases"] },
+  { "id": "journal-general", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["General"] },
+  { "id": "journal-day", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["T 24"] },
+  { "id": "journal-item", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["ES-25-0624 Electricity June 430,20"] }
 ]

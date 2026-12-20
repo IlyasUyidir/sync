@@ -34,6 +34,47 @@
   flex-wrap: wrap;
 }
 
+/* after a pair of figures, the tools sit 8px further and never wrap */
+.header-tools.figured {
+  flex-wrap: nowrap;
+  margin-left: 8px;
+}
+
+.pair {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-14);
+  margin-bottom: 2px;
+}
+
+.pair-left {
+  text-align: right;
+}
+
+.pair-value {
+  font-size: var(--fs-30);
+  font-weight: var(--fw-600);
+  font-stretch: var(--fx-72);
+  line-height: var(--lh-1);
+}
+
+.pair-label {
+  font-size: var(--fs-14);
+  color: var(--c-muted);
+  margin-top: 4px;
+}
+
+/* the round mark between the two figures */
+.pair-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-50);
+  background: var(--c-ink);
+  color: var(--c-card);
+  display: grid;
+  place-items: center;
+}
+
 .period {
   display: inline-flex;
   align-items: center;

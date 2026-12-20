@@ -11,7 +11,7 @@
 .shell-main {
   flex: 999 1 560px;
   min-width: 0;
-  padding: 28px 48px 64px 16px;
+  padding: 40px 48px 64px 16px;
   box-sizing: border-box;
 }
 
@@ -32,4 +32,9 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--fs-12);
   color: var(--c-muted);
+}
+
+/* the mockup's Home sits 12px higher than its other screens */
+.shell-main.home {
+  padding-top: 28px;
 }

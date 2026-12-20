@@ -93,3 +93,20 @@ export const LockSmall = () => (
 export const ClockIcon = () => (
   <Stroke size={18} stroke="2"><path d="M3 12a9 9 0 109-9" /><path d="M3 4v5h5M12 7v5l3 2" /></Stroke>
 );
+
+// The Journal's (and the other screens') marks, from the mockup.
+export const StampIcon = () => (
+  <Stroke size={18} stroke="2"><path d="M9 13V9a3 3 0 116 0v4" /><path d="M5 13h14v4H5zM7 21h10" /></Stroke>
+);
+export const EqualsIcon = ({ size, stroke }: { size: number; stroke: string }) => (
+  <Stroke size={size} stroke={stroke} join={false}><path d="M6 9.5h12M6 14.5h12" /></Stroke>
+);
+export const ClipIcon = () => (
+  <svg className="clip" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7" />
+  </svg>
+);
+export const ReverseIcon = () => (
+  <Stroke size={16} stroke="2"><path d="M9 14L4 9l5-5" /><path d="M4 9h11a5 5 0 010 10h-3" /></Stroke>
+);
