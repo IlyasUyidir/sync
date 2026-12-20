@@ -80,7 +80,7 @@ Verify: An invoice's draft gets its label and piece reference from the invoice a
 ### invoices-reminders
 Status: next
 Areas: invoices
-SQL: `inv_reminder`
+SQL: `inv_reminder`, `inv_remind_party`
 Verify: A late customer is reminded at most once a day, only by an accountant or a finance manager, only while a sale of theirs is overdue, and a reminder never changes or goes.
 
 ### tva

@@ -156,3 +156,31 @@ BEGIN
   RETURN NEXT is((r.second).code, 'SYNC-INV-20', 'the match then sees it');
   RETURN NEXT is((SELECT open_amount FROM inv.v_invoice WHERE id = i), 120.00, 'the invoice is still open');
 END $$;
+
+CREATE FUNCTION test."F4-60 a payment and a reminder of its customer at once: the reminder waits and finds it paid"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid;
+  d uuid;
+  p uuid;
+  r record;
+BEGIN
+  PERFORM t.connect('s');
+  i := btrim((t.on('s', 'aya', format('SELECT inv.invoice_create(%L)', jsonb_build_object('kind', 'sale', 'party_id', t.party('Souk'),
+         'invoice_date', '2025-06-10', 'due_date', '2025-06-20', 'items', jsonb_build_array(jsonb_build_object('description', 'Goods',
+         'quantity', 1, 'unit_price', 1200, 'tva_code', 'EXO', 'account_no', '7111')))))).value, '"');
+  d := (SELECT draft_id FROM inv.invoice WHERE id = i);
+  PERFORM t.on('s', 'aya', format('SELECT core.draft_submit(%L)', d));
+  PERFORM t.on('s', 'ilyas', t.approve(d));
+  p := btrim((t.on('s', 'aya', format('SELECT inv.payment_draft(%L, %L, %L, %L)', t.party('Souk'),
+         jsonb_build_array(jsonb_build_object('invoice_id', i, 'amount', 1200)), 'transfer', 'VIR-60'))).value, '"');
+  PERFORM t.on('s', 'aya', format('SELECT core.draft_submit(%L)', p));
+  PERFORM t.disconnect('s');
+  RETURN NEXT is(t.must('ilyas', format('SELECT status FROM inv.v_invoice WHERE id = %L', i)), 'overdue', 'the sale is overdue before the payment');
+  -- The payment is validated and has not committed; the reminder starts: it must wait for it, then see the sale paid.
+  r := t.race('ilyas', t.approve(p), 'aya', format('SELECT inv.remind(%L)', t.party('Souk')));
+  RETURN NEXT ok(r.blocked, 'the reminder waits for the payment');
+  RETURN NEXT is((r.first).code, NULL, 'the payment posts');
+  RETURN NEXT is((r.second).code, 'SYNC-INV-23', 'the reminder finds nothing overdue');
+  RETURN NEXT is((SELECT count(*) FROM inv.reminder WHERE party_id = t.party('Souk')), 0::bigint, 'no reminder recorded');
+END $$;

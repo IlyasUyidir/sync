@@ -89,6 +89,15 @@ export async function rpc<T>(schema: Schema, name: string, args: Record<string, 
   }
 }
 
+/** P8.7: a write that answers with the id it made (an entry, a reminder). An answer without one (empty, null, another
+ * shape) is not an acceptance: the call may or may not have been done, so it takes the path of a lost answer. A large id
+ * comes as the text the database wrote (P8.3). */
+export async function rpcId(schema: Schema, name: string, args: Record<string, unknown> = {}): Promise<number | string> {
+  const id = await rpc<unknown>(schema, name, args);
+  if ((typeof id === 'number' && Number.isSafeInteger(id) && id > 0) || (typeof id === 'string' && /^[1-9]\d*$/.test(id))) return id;
+  throw new Error(`No id in the answer of ${name}`);
+}
+
 type Reviver = (key: string, value: unknown, context?: { source?: string }) => unknown;
 
 /** P8.3: a JSON number with decimals (an amount, 6790.20), or too large to be exact, stays the text the database wrote;

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { act, useOutcome } from '../../core/api/action';
-import { rpc } from '../../core/api/client';
+import { rpcId } from '../../core/api/client';
 import { peek, useRpc } from '../../core/api/useRpc';
 import { Refusal } from '../../core/Pages';
 import { SyncMark } from '../../core/components/SyncMark';
@@ -327,14 +327,14 @@ export function HomeScreen({ session }: { session: Session }) {
   // refusal stops the rest and shows as the database says it (F1.13). The moment plays only when all are accepted and the
   // new board shows the drafts in sync (P9.6).
   function validate(rows: DraftRow[]) {
-    void act('drafts', rows.map((r) => () => rpc('core', 'draft_approve', { id: r.draft_id, version: r.version })),
+    void act('drafts', rows.map((r) => () => rpcId('core', 'draft_approve', { id: r.draft_id, version: r.version })),
       () => peek<Board>('home', 'board')?.drafts.count === 0);
   }
   // F9.23, F4.71: each late customer not reminded today, once, in the board's order; the first refusal stops the rest. The
   // moment plays only when all are accepted and the new board shows every late customer reminded (P9.6).
   function remind(rows: LateRow[]) {
     const customers = [...new Set(rows.filter((r) => !r.reminded).map((r) => r.party_id))];
-    void act('late', customers.map((id) => () => rpc('inv', 'remind', { party_id: id })),
+    void act('late', customers.map((id) => () => rpcId('inv', 'remind', { party_id: id })),
       () => { const l = peek<Board>('home', 'board')?.late; return l !== undefined && l.reminded === l.customers; });
   }
   const run: Partial<Record<Kind, () => void>> = {

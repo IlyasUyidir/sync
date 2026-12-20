@@ -1094,6 +1094,7 @@ BEGIN
                  ARRAY[souk::text, souk::text], 'each one audited, on the customer');
   RETURN NEXT is((t.run('aya', format('SELECT inv.remind(%L)', souk))).code, 'SYNC-INV-24', 'once a day');
   RETURN NEXT is((t.run('ilyas', format('SELECT inv.remind(%L)', t.party('Amine')))).code, 'SYNC-INV-23', 'no overdue sale');
+  RETURN NEXT is((t.run('ilyas', format('SELECT inv.remind(%L)', '00000000-0000-0000-0000-000000000000'))).code, 'P0002', 'an unknown party: not found');
   RETURN NEXT is((t.run('omar', format('SELECT inv.remind(%L)', souk))).code, '42501', 'not the auditor: no grant');
   RETURN NEXT is((t.run('postgres', format('UPDATE inv.reminder SET on_date = on_date + 1 WHERE id = %s', a))).code, 'SYNC-ECR-00', 'never changes');
   RETURN NEXT is((t.run('postgres', format('DELETE FROM inv.reminder WHERE id = %s', b))).code, 'SYNC-ECR-00', 'never goes');

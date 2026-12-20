@@ -8,8 +8,8 @@ export type Said = { sentence: string; code: string };
 export type Outcome = { action: string; busy: boolean; refused: Said | null; moment: boolean };
 
 // C8.6, C8.7: what the screen showed has changed since it was read (another status, another version); F4.71: the
-// customer was reminded meanwhile
-const STALE = new Set(['SYNC-ECR-09', 'SYNC-ECR-10', 'SYNC-INV-24']);
+// customer was reminded meanwhile, or has nothing overdue any more (paid meanwhile)
+const STALE = new Set(['SYNC-ECR-09', 'SYNC-ECR-10', 'SYNC-INV-23', 'SYNC-INV-24']);
 const IDLE: Outcome = { action: '', busy: false, refused: null, moment: false };
 // P8.7: no answer, a gateway's error without the database's code, or an answer the database did not write: the call may
 // have been done. It is never sent again; the books are read again before anything can act on them.

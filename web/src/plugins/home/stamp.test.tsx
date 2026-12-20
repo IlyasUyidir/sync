@@ -108,13 +108,13 @@ describe('Home stamp', () => {
     const h = await open();
     close = h.close;
     // Validate 1: accepted, but B and C arrived meanwhile: the card stays open, nothing moves
-    s.on('draft_approve', json(null));
+    s.on('draft_approve', json(41));
     s.home(board([row('b', 2, '430.20'), row('c', 1, '100.00')], '530.20'), kpis('100.00'), weeks('100.00'));
     await h.click();
     expect(h.metric()).toBe('2');
     expect(h.moved()).toEqual([false, false]);
     // Validate 2: B accepted, C refused; the queue is empty after, but the batch was refused
-    s.on('draft_approve', json(null), refused(ECR_10));
+    s.on('draft_approve', json(41), refused(ECR_10));
     s.home(board([], '0.00'), kpis('100.00'), weeks('100.00'));
     await h.click();
     expect(s.approvals()).toEqual(['a/3', 'b/2', 'c/1']);
@@ -129,7 +129,7 @@ describe('Home stamp', () => {
     const h = await open();
     close = h.close;
     const next = held();
-    s.on('draft_approve', json(null), json(null));
+    s.on('draft_approve', json(41), json(41));
     s.home(next.answer, kpis('100.00'), weeks('100.00'));
     await h.click();
     expect(s.approvals()).toEqual(['a/3', 'b/2']);
@@ -167,7 +167,7 @@ describe('Home stamp', () => {
     const h = await open();
     close = h.close;
     const projection = held();
-    s.on('draft_approve', json(null));
+    s.on('draft_approve', json(41));
     s.home(board([], '0.00'), kpis('114922.40'), projection.answer);
     await h.click();
     const foot = () => h.el.querySelectorAll('.sofar .tile')[2]?.querySelector('.tile-foot')?.textContent;
@@ -187,7 +187,7 @@ describe('Home stamp', () => {
     s.home(board([], '0.00'), kpis('100.00'), weeks('100.00'));
     await h.click();
     await h.go('/journal');
-    await act(async () => { first.give(json(null) as { status: number; body: string }); });
+    await act(async () => { first.give(json(41) as { status: number; body: string }); });
     await flush();
     expect(s.approvals()).toEqual(['a/3', 'b/2']);
     await h.go('/home');
@@ -205,7 +205,7 @@ describe('Home stamp', () => {
     s.home(board([row('a', 3, '6360.00'), row('b', 2, '430.20')], '6790.20'), kpis('100.00'), weeks('100.00'));
     const h = await open();
     close = h.close;
-    s.on('draft_approve', json(null), refused(ECR_10));
+    s.on('draft_approve', json(41), refused(ECR_10));
     s.home('unreachable', kpis('100.00'), weeks('100.00'));
     await h.click();
     expect(h.el.textContent).toContain('Something went wrong. Reload the page.');
@@ -218,7 +218,7 @@ describe('Home stamp', () => {
     const h = await open();
     close = h.close;
     expect(h.el.querySelector('h1')?.textContent).toBe('June');
-    s.on('draft_approve', json(null));
+    s.on('draft_approve', json(41));
     const july = board([row('b', 1, '430.20')], '430.20') as { status: number; body: string };
     s.home({ ...july, body: july.body.replace('"as_of":"2025-06-29"', '"as_of":"2025-07-01"') }, kpis('100.00'), weeks('100.00'));
     await h.click();
@@ -234,11 +234,11 @@ describe('Home stamp', () => {
     const h = await open();
     close = h.close;
     const first = held();
-    s.on('draft_approve', first.answer, json(null));
+    s.on('draft_approve', first.answer, json(41));
     await h.click();
     await act(async () => { setToken(null); invalidate(); setToken('token of the next session'); });
     const before = s.calls.length;
-    await act(async () => { first.give(json(null) as { status: number; body: string }); });
+    await act(async () => { first.give(json(41) as { status: number; body: string }); });
     await flush();
     expect(s.approvals()).toEqual(['a/3']);
     expect(s.calls.slice(before).map((c) => c.fn).filter((f) => f !== 'board' && f !== 'kpis' && f !== 'cash_projection')).toEqual([]);
@@ -250,6 +250,9 @@ describe('Home stamp', () => {
     ['no answer', 'unreachable' as Answer],
     ['a gateway error with no database code', { status: 504, body: '' }],
     ['an answer that is not the database\'s', { status: 200, body: '<html>proxy</html>' }],
+    ['an accepted status with no body', { status: 200, body: '' }],
+    ['an accepted status with null', { status: 200, body: 'null' }],
+    ['an accepted status with no id', { status: 200, body: '{"ok":true}' }],
   ])('P8.7 %s on the first approval: the batch stops, the board is read again, nothing is sent twice', async (_, lost) => {
     const s = server();
     s.home(board([row('a', 3, '6360.00'), row('b', 2, '430.20')], '6790.20'), kpis('100.00'), weeks('100.00'));
@@ -277,7 +280,7 @@ describe('Home stamp', () => {
     s.home(withLatest(board([row('a', 3, '6360.00')], '6360.00'), [ev(101), ev(100)]), kpis('100.00'), weeks('100.00'));
     const h = await open();
     close = h.close;
-    s.on('draft_approve', json(null));
+    s.on('draft_approve', json(41));
     s.home(withLatest(board([], '0.00'), [ev(102), ev(101), ev(100)]), kpis('100.00'), weeks('100.00'));
     await h.click();
     expect(h.el.querySelectorAll('.latest-item')).toHaveLength(3);
@@ -333,13 +336,44 @@ describe('Home stamp', () => {
     expect(lateCard(h.el)?.classList.contains('flip')).toBe(false);
   });
 
+  test('P8.7 F4.71 a reminder accepted with no id: the batch stops, the board is read again, the next customer is not reminded', async () => {
+    const s = server();
+    s.home(withLate([['p2', 'Souk', false], ['p3', 'Medina', false]]), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    s.on('remind', { status: 200, body: '' }, json(2));
+    s.home(withLate([['p2', 'Souk', true], ['p3', 'Medina', false]]), kpis('100.00'), weeks('100.00'));
+    await act(async () => { remindButton(h.el)?.click(); });
+    await flush();
+    expect(s.calls.filter((c) => c.fn === 'remind').map((c) => c.args.party_id)).toEqual(['p2']);
+    expect(remindButton(h.el)?.textContent).toBe('Remind 1');
+    expect(h.alert()).toBe('No answer from the server: check the books before trying again');
+    expect(lateCard(h.el)?.classList.contains('flip')).toBe(false);
+  });
+
+  test('C8.6 F4.71 the first customer paid meanwhile: the refusal stays in view, the board is read again, nothing more is sent', async () => {
+    const s = server();
+    s.home(withLate([['p2', 'Souk', false], ['p3', 'Medina', false]]), kpis('100.00'), weeks('100.00'));
+    const h = await open();
+    close = h.close;
+    s.on('remind', refused({ code: 'PT422', message: 'This customer has no overdue sale', hint: 'SYNC-INV-23', details: null }));
+    // Souk paid elsewhere: the new board holds Medina alone
+    s.home(withLate([['p3', 'Medina', false]]), kpis('100.00'), weeks('100.00'));
+    await act(async () => { remindButton(h.el)?.click(); });
+    await flush();
+    expect(s.calls.filter((c) => c.fn === 'remind').map((c) => c.args.party_id)).toEqual(['p2']);
+    expect(s.calls.filter((c) => c.fn === 'board')).toHaveLength(2);
+    expect(remindButton(h.el)?.textContent).toBe('Remind 1');
+    expect(h.alert()).toBe('This customer has no overdue saleSYNC-INV-23');
+  });
+
   test('F9.14 P9.6 once nothing is out of sync, the mockup\'s panel lands: Go to Close, and Play again plays it again, sending nothing', async () => {
     const s = server();
     s.home(board([row('a', 3, '6360.00')], '6360.00'), kpis('100.00'), weeks('100.00'));
     const h = await open();
     close = h.close;
     expect(h.el.querySelector('section.land')).toBeNull();
-    s.on('draft_approve', json(null));
+    s.on('draft_approve', json(41));
     s.home(board([], '0.00'), kpis('100.00'), weeks('100.00'));
     await h.click();
     const land = () => h.el.querySelector<HTMLElement>('section.land');
