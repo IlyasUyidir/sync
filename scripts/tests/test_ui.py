@@ -200,6 +200,58 @@ class Golden(unittest.TestCase):
                     with self.subTest(why), self.assertRaisesRegex(ui.UIError, reason):
                         ui.apply_patches(files, [p], RULES | {"F9.12", "F9.4"})
 
+    def test_P7_2_amounts_and_maps(self):
+        """G2.1: the mockup's en-US amount format, replaced in its script by exactly design/additions/amounts.js; another
+        expression, other code, a format outside the script or the wrong rule → refused. P7.4: a map of the sample data
+        follows the books like a list: entries of its shapes, keys numbers or quoted strings; a name as key, another
+        shape, an array for a map or an empty map → refused."""
+        files = {"app.html": "<p>n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })</p>"
+                             "<script>SCREENS[\"journal\"] = class { v() { const A = { 3455: 'TVA', 4411: 'Customers' };\n"
+                             "const D = { 'VTE-0001': ['A', 'x'] };\n"
+                             "const num = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });\n"
+                             "const abs = (n) => Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });"
+                             " return { a: A[1], d: D[2], t: num(1) }; } }</script>"}
+        fmt = "{n}.toFixed(2).replace('.', ',').replace(/\\B(?=(\\d{3})+(?!\\d))/g, ' ')"
+        en = "toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"
+        rules = RULES | {"G2.1"}
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "amounts.js").write_text(fmt + "\n")
+            with mock.patch.object(ui, "ADDITIONS_DIR", Path(d)):
+                out = ui.apply_patches(files, [
+                    patch(old=f"n.{en}", new=fmt.replace("{n}", "n"), add="amounts", rule="G2.1", **{"in": f"(n) => n.{en}"}),
+                    patch(old=f"Math.abs(n).{en}", new=fmt.replace("{n}", "Math.abs(n)"), add="amounts", rule="G2.1"),
+                    patch(old="{ 3455: 'TVA', 4411: 'Customers' }", new="{ 3421: 'Clients', 34552: 'TVA', 5141: 'Banques' }",
+                          list=True),
+                    patch(old="{ 'VTE-0001': ['A', 'x'] }", new="{ '—': ['', ''] }", list=True),
+                ], rules)["app.html"]
+                self.assertIn("const num = (n) => n.toFixed(2)", out)
+                self.assertIn("const abs = (n) => Math.abs(n).toFixed(2)", out)
+                self.assertIn("<p>n.toLocaleString('en-US'", out)
+                self.assertIn("{ 3421: 'Clients', 34552: 'TVA', 5141: 'Banques' }", out)
+                refused = {
+                    "other code": (patch(old=f"n.{en}", new=fmt.replace("{n}", "n") + ".trim()", add="amounts", rule="G2.1",
+                                         **{"in": f"(n) => n.{en}"}), "writes exactly"),
+                    "another receiver": (patch(old=f"n.{en}", new=fmt.replace("{n}", "m"), add="amounts", rule="G2.1",
+                                               **{"in": f"(n) => n.{en}"}), "writes exactly"),
+                    "outside the script": (patch(old=f"<p>n.{en}", new="<p>" + fmt.replace("{n}", "n"), add="amounts",
+                                                 rule="G2.1"), "in the screens' script"),
+                    "another expression": (patch(old="num(1)", new="num(2)", add="amounts", rule="G2.1"), "en-US amount format"),
+                    "the wrong rule": (patch(old=f"n.{en}", new=fmt.replace("{n}", "n"), add="amounts", rule="P7.6",
+                                             **{"in": f"(n) => n.{en}"}), "needs rule G2.1"),
+                    "a name as key": (patch(old="{ 3455: 'TVA', 4411: 'Customers' }", new="{ x: 'TVA' }", list=True),
+                                      "keys that are numbers or quoted strings"),
+                    "another shape": (patch(old="{ 3455: 'TVA', 4411: 'Customers' }", new="{ 3455: ['TVA'] }", list=True),
+                                      "shape of none"),
+                    "a number for a string key": (patch(old="{ 'VTE-0001': ['A', 'x'] }", new="{ 12: ['A', 'x'] }", list=True),
+                                                  "shape of none"),
+                    "an array for a map": (patch(old="{ 3455: 'TVA', 4411: 'Customers' }", new="['TVA']", list=True),
+                                           "a map by a map"),
+                    "an empty map": (patch(old="{ 3455: 'TVA', 4411: 'Customers' }", new="{}", list=True), "at least one row"),
+                }
+                for why, (p, reason) in refused.items():
+                    with self.subTest(why), self.assertRaisesRegex(ui.UIError, reason):
+                        ui.apply_patches(files, [p], rules)
+
     def test_P7_2_text_field(self):
         """P7.4: the text a text field shows is content; any other value attribute stays code."""
         files = {"app.html": FILES["app.html"],

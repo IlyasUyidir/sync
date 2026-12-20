@@ -278,5 +278,68 @@
     "new": "{.snapq,.flip,",
     "rule": "P7.10",
     "add": "reduced-motion"
+  },
+  {
+    "file": "app.html",
+    "in": "const rev = st.rev || {};\n    const jf = st.jf || 'ALL';\n    const A = { 3455: 'TVA recoverable', 4111: 'Suppliers', 4411: 'Customers', 4455: 'TVA collected', 5121: 'Bank', 5161: 'Cash', 6111: 'Goods', 6125: 'Office supplies', 6126: 'Water and power', 6143: 'Transport', 6147: 'Bank fees', 7111: 'Sales' };\n    const num = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });\n    ",
+    "old": "n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })",
+    "new": "n.toFixed(2).replace('.', ',').replace(/\\B(?=(\\d{3})+(?!\\d))/g, ' ').replace('-', '−')",
+    "rule": "G2.1",
+    "add": "amounts"
+  },
+  {
+    "file": "app.html",
+    "old": "{ 3455: 'TVA recoverable', 4111: 'Suppliers', 4411: 'Customers', 4455: 'TVA collected', 5121: 'Bank', 5161: 'Cash', 6111: 'Goods', 6125: 'Office supplies', 6126: 'Water and power', 6143: 'Transport', 6147: 'Bank fees', 7111: 'Sales' }",
+    "new": "{ 3421: 'Clients', 4411: 'Fournisseurs', 4455: 'État, TVA facturée', 5141: 'Banques (soldes débiteurs)', 5161: 'Caisses', 6111: 'Achats de marchandises (groupe A)', 6122: 'Achats de matières et fournitures consommables', 6125: 'Achats non stockés de matières et de fournitures', 6142: 'Transports', 6147: 'Services bancaires', 7111: 'Ventes de marchandises au Maroc', 34552: 'État, TVA récupérable sur les charges' }",
+    "rule": "P7.6",
+    "list": true
+  },
+  {
+    "file": "app.html",
+    "old": "[\n      ['VTE-0001', 'VTE', 2, 'Acme SARL', 'Invoice FAC-0003', [[4411, 6000]], [[7111, 5000], [4455, 1000]], 'V'],\n      ['ACH-0001', 'ACH', 3, 'Marjane SA', 'Office supplies', [[6125, 1850], [3455, 370]], [[4111, 2220]], 'V'],\n      ['BQ-0001', 'BQ', 5, 'Acme SARL', 'Payment FAC-0003', [[5121, 6000]], [[4411, 6000]], 'V'],\n      ['VTE-0002', 'VTE', 8, 'Atlas Trading', 'Invoice FAC-0004', [[4411, 8880]], [[7111, 7400], [4455, 1480]], 'V'],\n      ['ACH-0002', 'ACH', 10, 'Imprimerie Nour', 'Printing', [[6111, 3200], [3455, 640]], [[4111, 3840]], 'V'],\n      ['CAI-0001', 'CAI', 12, 'Counter sale', 'Cash sale', [[5161, 960]], [[7111, 800], [4455, 160]], 'V'],\n      ['BQ-0002', 'BQ', 16, 'Marjane SA', 'Payment FF-0101', [[4111, 2220]], [[5121, 2220]], 'V'],\n      ['VTE-0003', 'VTE', 17, 'Sahara Foods', 'Invoice FAC-0005', [[4411, 15120]], [[7111, 12600], [4455, 2520]], 'V'],\n      ['ACH-0003', 'ACH', 19, 'Atlas Logistique', 'Transport', [[6143, 2400], [3455, 480]], [[4111, 2880]], 'V'],\n      ['BQ-0003', 'BQ', 20, 'Atlas Trading', 'Part payment FAC-0002', [[5121, 2400]], [[4411, 2400]], 'V'],\n      ['BQ-0004', 'BQ', 21, 'Attijariwafa', 'Account fees', [[6147, 180]], [[5121, 180]], 'V'],\n      ['VTE-0004', 'VTE', 24, 'Acme SARL', 'Invoice FAC-0006', [[4411, 6360]], [[7111, 5300], [4455, 1060]], 'D'],\n      ['BQ-0005', 'BQ', 24, 'ONEE', 'Electricity', [[6126, 430.2]], [[5121, 430.2]], 'D'],\n      ['ACH-0004', 'ACH', 26, 'Imprimerie Nour', 'Printing', [[6111, 1420], [3455, 284]], [[4111, 1704]], 'D', true],\n      ['BQ-0006', 'BQ', 26, 'Imprimerie Nour', 'Cheque 000417', [[4111, 3840]], [[5121, 3840]], 'V'],\n      ['BQ-0007', 'BQ', 27, 'Atlas Trading', 'Payment FAC-0004', [[5121, 8880]], [[4411, 8880]], 'V'],\n      ['VTE-0005', 'VTE', 28, 'Sahara Foods', 'Invoice FAC-0007', [[4411, 10560]], [[7111, 8800], [4455, 1760]], 'V']\n    ]",
+    "new": "[\n      ['VTE-0015', 'VTE', 2, 'Acme SARL', 'Sale Acme SARL', [[3421, 6000]], [[7111, 5000], [4455, 1000]], 'V'],\n      ['ACH-0013', 'ACH', 3, 'Al Baraka Market', 'Purchase Al Baraka Market', [[6122, 1850], [34552, 370]], [[4411, 2220]], 'V'],\n      ['BQ-0025', 'BQ', 5, 'Acme SARL', 'Payment Acme SARL', [[5141, 6000]], [[3421, 6000]], 'V'],\n      ['VTE-0016', 'VTE', 8, 'Atlas Trading', 'Sale Atlas Trading', [[3421, 8880]], [[7111, 7400], [4455, 1480]], 'V'],\n      ['ACH-0014', 'ACH', 10, 'Imprimerie Nour', 'Purchase Imprimerie Nour', [[6111, 3200], [34552, 640]], [[4411, 3840]], 'V'],\n      ['CAI-0001', 'CAI', 12, '', 'Counter sale', [[5161, 960]], [[7111, 800], [4455, 160]], 'V'],\n      ['BQ-0026', 'BQ', 16, 'Al Baraka Market', 'Payment Al Baraka Market', [[4411, 2220]], [[5141, 2220]], 'V'],\n      ['VTE-0017', 'VTE', 17, 'Sahara Foods', 'Sale Sahara Foods', [[3421, 15120]], [[7111, 12600], [4455, 2520]], 'V'],\n      ['ACH-0015', 'ACH', 19, 'Atlas Logistique', 'Purchase Atlas Logistique', [[6142, 2400], [34552, 480]], [[4411, 2880]], 'V'],\n      ['BQ-0027', 'BQ', 20, 'Atlas Trading', 'Payment Atlas Trading', [[5141, 2400]], [[3421, 2400]], 'V'],\n      ['BQ-0028', 'BQ', 21, '', 'Account fees', [[6147, 180]], [[5141, 180]], 'V'],\n      ['INV-000019', 'VTE', 24, 'Acme SARL', 'Sale Acme SARL', [[3421, 6360]], [[7111, 5300], [4455, 1060]], 'D'],\n      ['ES-25-0624', 'BQ', 24, '', 'Electricity June', [[6125, 377.37], [34552, 52.83]], [[5141, 430.2]], 'D', true],\n      ['', 'ACH', 26, 'Imprimerie Nour', 'Printing', [[6111, 1420], [34552, 284]], [[4411, 1704]], 'D', true],\n      ['BQ-0029', 'BQ', 26, 'Imprimerie Nour', 'Payment Imprimerie Nour', [[4411, 3840]], [[5141, 3840]], 'V'],\n      ['BQ-0030', 'BQ', 27, 'Atlas Trading', 'Payment Atlas Trading', [[5141, 8880]], [[3421, 8880]], 'V'],\n      ['VTE-0018', 'VTE', 28, 'Sahara Foods', 'Sale Sahara Foods', [[3421, 10560]], [[7111, 8800], [4455, 1760]], 'V']\n    ]",
+    "rule": "P7.6",
+    "list": true
+  },
+  {
+    "file": "app.html",
+    "in": "? st.sel : 'ACH-0004'",
+    "old": "'ACH-0004'",
+    "new": "''",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "date: e[2] + ' Jun',",
+    "old": "' Jun'",
+    "new": "'/06/2025'",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "who: e[1] === 'OD' ? 'Ilyas' : 'Salma → Ilyas'",
+    "old": "'Salma → Ilyas'",
+    "new": "'Aya → Ilyas'",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "border:2px dashed #85837D;color:#55534E;display:grid;place-items:center;font-size:15px;font-weight:700\">S</span>",
+    "old": "S",
+    "new": "AB",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "title=\"Draft by Salma\"",
+    "new": "title=\"Draft by Aya\"",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "'CAI-0001': 'till receipt 12 Jun'",
+    "old": "'till receipt 12 Jun'",
+    "new": "''",
+    "rule": "P7.6"
   }
 ]

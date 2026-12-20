@@ -123,9 +123,12 @@ ADDITIONS = {  # P7.5: the only additions, each with the rule that allows it
     "chart": "P7.6",
     "cash-label": "F9.4",
     "tva-alert": "F9.12",
+    "amounts": "G2.1",
 }
 FILE_ADDITIONS = ("demo-badge", "tva-link", "cash-label", "tva-alert")  # each inserts design/additions/<kind>.html
 CHART_ATTRS = ("d", "cx", "cy", "points")
+# P7.5, G2.1: the mockup's way of writing an amount, the only script code an addition replaces, by design/additions/amounts.js
+EN_US = re.compile(r"(?P<n>[\w.]+|Math\.abs\(\w+\))\.toLocaleString\('en-US', \{ minimumFractionDigits: 2, maximumFractionDigits: 2 \}\)")
 CHART_VALUE = re.compile(r"[MLHVZmlhvz0-9 .,-]*")
 _N = r"-?\d+(?:\.\d+)?"
 CHART_GRAMMAR = {  # P7.5: a move, then at least one straight segment; a circle at a number
@@ -264,7 +267,8 @@ def js_shape(src, locked_keys, classes=frozenset(), row=False, code=None):
         w = WORD.match(src, i)
         if w:
             word = w.group(0)
-            if lock_depth is None and word in locked_keys and re.match(r"\s*:(?!:)", src[w.end():w.end() + 20]):
+            # a key of an object literal, not a property read before a ternary's `:` (`? st.sel : 'x'`)
+            if lock_depth is None and word in locked_keys and prev != "." and re.match(r"\s*:(?!:)", src[w.end():w.end() + 20]):
                 lock_depth = depth
             out.append(word)
             i, prev = w.end(), word
@@ -318,8 +322,11 @@ def fingerprint(html, chart=False):
 
 
 def array_items(array):
-    """The top-level elements of one JS array literal that is the whole of `array`; quotes are read as quotes.
-    Refuses a comment, a hole, a template string and anything after the closing bracket."""
+    """The top-level elements of one JS array literal that is the whole of `array`, or the `key: value` entries of one
+    object literal; quotes are read as quotes. Refuses a comment, a hole, a template string and anything after the
+    closing bracket."""
+    if array.startswith("{"):
+        return object_items(array)
     if not array.startswith("["):
         raise UIError("a list patch replaces one JS array literal by another")
     items, depth, start, i, quote = [], 0, 1, 0, None
@@ -359,6 +366,30 @@ def array_items(array):
     return items
 
 
+OBJECT_KEY = re.compile(r"\s*(\d+|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\")\s*:(?!:)\s*", re.S)
+
+
+def object_items(obj):
+    """P7.4: a map of the sample data ({ 3455: 'TVA recoverable' }), read as entries `key: value`; a key is a number or a
+    quoted string, never a name (a name is code)."""
+    inner = array_items("[" + obj[1:-1] + "]") if obj.endswith("}") else None
+    if inner is None:
+        raise UIError("a list patch replaces one JS array literal by another")
+    for x in inner:
+        if not OBJECT_KEY.match(x):
+            raise UIError("a map of the sample data has keys that are numbers or quoted strings")
+    return inner
+
+
+def entry_shape(x, keys, classes, code):
+    """An object entry's shape: the kind of its key (number or string) and its value's shape."""
+    m = OBJECT_KEY.match(x)
+    if not m:
+        return js_shape(x, keys, classes=classes, row=True, code=code)
+    kind = "#" if m.group(1)[0].isdigit() else "'"
+    return kind + ":" + js_shape(x[m.end():], keys, classes=classes, row=True, code=code)
+
+
 def in_script(html, at):
     m = None
     for m in re.finditer(r"<script\b[^>]*>", html[:at]):
@@ -381,11 +412,15 @@ def check_list(text, at, old, new):
     keys, classes = style_keys(text), class_names(text)
     script = text[text.rfind("<script", 0, at):text.find("</script>", at)]
     code = code_strings(script)
-    shapes = {js_shape(x, keys, classes=classes, row=True, code=code) for x in rows}
+    if old.startswith("{") != new.startswith("{"):
+        raise UIError("a list patch replaces an array by an array, a map by a map")
+    shape = (lambda x: entry_shape(x, keys, classes, code)) if old.startswith("{") else (
+        lambda x: js_shape(x, keys, classes=classes, row=True, code=code))
+    shapes = {shape(x) for x in rows}
     if not items:
         raise UIError("a list keeps at least one row")
     for x in items:
-        if js_shape(x, keys, classes=classes, row=True, code=code) not in shapes:
+        if shape(x) not in shapes:
             raise UIError(f"row {x[:40]!r} has the shape of none of the list's rows")
     # rows that carry keys of the code (a screen's tabs, steps) keep them, each in its place
     key_rows = lambda xs: [tuple(m.group(0)[1:-1] for m in JS_STRING.finditer(x) if m.group(0)[1:-1] in code) for x in xs]
@@ -454,6 +489,16 @@ def check_addition(kind, before, after, at):
         if fingerprint(before, chart=True) != fingerprint(after, chart=True) or any(
                 not CHART_GRAMMAR[a].fullmatch(v.strip()) for a, v in drawn):
             raise UIError("a chart patch changes only the numbers of d, cx, cy and points (straight lines)")
+    elif kind == "amounts":
+        f = ADDITIONS_DIR / "amounts.js"
+        m = EN_US.match(before, at)
+        if not m or not in_script(before, at) or in_css(before, at):
+            raise UIError("amounts replaces the mockup's en-US amount format in the screens' script")
+        if not f.exists():
+            raise UIError("design/additions/amounts.js does not exist yet")
+        want = f.read_text().strip().replace("{n}", m.group("n"))
+        if after[at:at + len(want)] != want or after[:at] + after[at + len(want):] != before[:at] + before[m.end():]:
+            raise UIError("amounts writes exactly design/additions/amounts.js in place of the en-US format")
     elif kind in FILE_ADDITIONS:
         f = ADDITIONS_DIR / f"{kind}.html"
         if not f.exists():

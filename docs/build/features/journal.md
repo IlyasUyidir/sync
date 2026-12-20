@@ -1,22 +1,30 @@
 # Journal screen
 
-Touches: `core/ledger.md`
+Touches: `core/ledger.md`, `core/drafts.md`, `platform/frontend.md`
+
+SQL: `core_journal_month`
 
 ## F3 Journal
 
-- F3.1: Tabs: Entries (validated), Drafts (mine / all), To validate (`finance_manager`).
+- F3.1: The screen shows the month of the books' day (G3.3), from `core.journal_month()`. Tabs: All, then each active journal in the order purchases, sales, bank, cash, general, opening, each with the count of the month's entries and drafts in it; a journal only for the system (the opening journal) shows only in a month that holds its rows. A tab filters the day strip and the week; the header and the week's counts stay the month's.
 - F3.2: Filters: journal, period or date range, account (number or prefix), party, status, amount range, text (label, piece ref, entry ref).
 - F3.3: Pages of 50 rows, keyset pagination, indexed.
 - F3.4: First page of a filter over 50 000 lines in under 1 second.
 - F3.5: Entry panel: lines with TVA codes, maker and checker with times, piece viewer, seal status, reversal links, plugin links (invoice, bank match, TVA return), audit history (`auditor`).
 - F3.6: T-account panel: one account over a period; opening, debits, credits, closing.
 - F3.7: Draft editor (maker, own drafts): header, line grid, balance bar ("Difference 120,00", orange), live problems list, "From template", attach document, submit / withdraw / discard.
-- F3.8: Drafts show "Number given at validation".
+- F3.8: A draft has no number until it is validated: where an entry shows its number, a draft shows its piece reference.
 - F3.9: Validation panel (`finance_manager`): opens the draft at its current version; Validate, or Reject with a reason of at least 10 characters.
 - F3.10: "Validate selected" reports skipped drafts with the reason: own, changed, blocked.
 - F3.11: A refused validation reloads the draft.
 - F3.12: Reverse (`accountant`): shows the mirror lines before confirming; plugin refusals shown as returned.
 - F3.13: The `auditor` reads everything and writes nothing.
+- F3.14: The month view, as the mockup draws it: a strip of the month's days, each with a bar per row (a draft's dashed), as high as the square root of its total allows, and the week of the selected day, each day with its rows (number or piece reference, party, label, total; a reversed entry struck through) or "Nothing booked".
+- F3.15: The month's rows: its entries, and its drafts in `draft`, `submitted` or `rejected`; by date, then by the journals' order of F3.1, an entry before a draft, entries by number, drafts by creation.
+- F3.16: The header: the month's count of rows, and its debit and credit, entries and drafts together, as the database adds them (P8.3); the mark "Debit equals credit" only when they are equal.
+- F3.17: The panel opens on the month's latest draft, else its latest entry. Picking a day selects its first row in the tab; picking a row selects its day.
+- F3.18: The panel: the party, the number or piece reference, the date, who made it and who validates it (an entry: its checker and the time it was validated, G3.4; a draft: the finance managers who may, R.6, then "waiting"), its document, "no receipt" for a draft with neither a document nor a source in a plugin, and its lines with their accounts' labels. Validate and Send back show to a `finance_manager` on a draft; Reverse to an `accountant` on an entry that is neither reversed nor a reversal.
+- F3.19: A row's party is the party of its first line that has one; a row without one shows none.
 
 ## Tests
 
@@ -27,3 +35,6 @@ Touches: `core/ledger.md`
 - [F3-5] an Auditor's session has no write action available, and the API refuses each one.
 - [F3-6] validating a draft the maker has withdrawn → `SYNC-ECR-10`, and the panel reloads it.
 - [F3-7] first page of a filter over 50 000 lines in under 1 second.
+- [F3-8] the month holds its entries and its drafts not posted nor discarded, by day then journal, an entry before a draft; its counts, its debit and credit, its journals in order without the opening one; the accountant and the auditor read the same month.
+- [F3-9] an entry shows its party, number, lines in their order, maker, checker and validation time; a draft by hand has no number, party or receipt, and names the finance managers who may validate it; a draft from a plugin, or with a document, has its receipt.
+- [F3-10] the sysadmin cannot read the month; a reversed entry names its reversal, and the reversal its original.

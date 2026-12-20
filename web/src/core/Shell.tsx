@@ -17,7 +17,7 @@ export function Shell() {
   return (
     <div className="shell">
       <Rail session={session} />
-      <main className="shell-main"><div className="shell-page">
+      <main className={screen === 'home' ? 'shell-main home' : 'shell-main'}><div className="shell-page">
         {screen && !allowed(session.role, pathname) ? <NotAllowed session={session} screen={screen} /> : <Outlet context={session} />}
       </div></main>
     </div>

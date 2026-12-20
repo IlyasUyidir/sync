@@ -76,6 +76,7 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.account_balance(account_no text, date_from date, date_to date, upto_seal bigint DEFAULT NULL)` → `rows (opening numeric, debit numeric, credit numeric, closing numeric)` · accountant, finance_manager, auditor · C13.12
 - `core.party_balance(party_id uuid, as_of date, upto_seal bigint DEFAULT NULL)` → `rows (account_no text, balance numeric)` · accountant, finance_manager, auditor · C13.13
 - `core.export_log(kind text, params jsonb)` → `json` · accountant, finance_manager, auditor, sysadmin · C15.11, C15.4
+- `core.journal_month()` → `json` · accountant, finance_manager, auditor
 
 ## Types
 

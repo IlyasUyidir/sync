@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, RouterProvider, type RouteObject } from 'react-router';
 import './core/tokens.css';
 import './core/base.css';
+import { JournalScreen } from './core/journal/JournalScreen';
 import { Failed, Settings, Unbuilt } from './core/Pages';
 import { PAGES, type Screen } from './core/routes';
 import { Shell, useSession } from './core/Shell';
@@ -14,9 +15,14 @@ function Home() {
   return <RoleHome session={useSession()} />;
 }
 
+function Journal() {
+  return <JournalScreen session={useSession()} />;
+}
+
 // P8.6: every route; the shell lets each role open only its own (F1.10). A screen whose slice is not built shows its title.
 const BUILT: Partial<Record<Screen, RouteObject>> = {
   home: { element: <Home /> },
+  journal: { element: <Journal /> },
   settings: { element: <Settings /> },
 };
 
