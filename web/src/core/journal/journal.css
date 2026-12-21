@@ -529,6 +529,113 @@
   color: var(--c-muted);
 }
 
+/* F3.9: Send back's reason; F3.18: the reason a draft was sent back with (P7.12: to approve) */
+.j-out:disabled,
+.j-outv:disabled {
+  opacity: .45;
+  cursor: default;
+  background: transparent;
+}
+
+.reason {
+  margin-top: 16px;
+}
+
+.reason-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-600);
+  color: var(--c-ink);
+}
+
+.reason textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 88px;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: var(--r-12);
+  border: 1px solid var(--c-line);
+  background: var(--c-ffffff);
+  color: var(--c-ink);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-15);
+  line-height: var(--lh-1p3);
+  outline: 0;
+}
+
+.reason textarea:hover {
+  border-color: var(--c-85837d);
+}
+
+.reason textarea:focus {
+  border-color: var(--c-violet);
+  box-shadow: var(--sh-7);
+}
+
+.reason-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: var(--fs-13);
+  color: var(--c-muted);
+}
+
+.sent {
+  color: var(--c-orange);
+}
+
+.sent-back {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--r-12);
+  background: var(--c-f1f0ec);
+  font-size: var(--fs-14);
+  line-height: var(--lh-1p3);
+  color: var(--c-ink);
+}
+
+.sent-back b {
+  display: block;
+  color: var(--c-orange);
+  font-weight: var(--fw-600);
+}
+
+/* F3.12: the mirror lines before Reverse (P7.12: to approve) */
+.mirror {
+  margin-top: 16px;
+}
+
+.mirror-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gap-8);
+  font-size: var(--fs-14);
+  font-weight: var(--fw-600);
+}
+
+.mirror-head span {
+  color: var(--c-muted);
+  font-weight: var(--fw-400);
+}
+
+.mirror .lines {
+  margin-top: 8px;
+  border-style: dashed;
+  border-color: var(--c-85837d);
+}
+
+.mirror .line:first-child {
+  border-top: 0;
+}
+
+.mirror-note {
+  margin: 8px 0 0;
+  font-size: var(--fs-13);
+  color: var(--c-muted);
+}
+
 /* F3.10: what Validate all skipped (P7.12: to approve) */
 .j-skipped {
   margin: 0 0 16px;
@@ -606,10 +713,22 @@
   }
 }
 
+/* F3.14, P9.6: the mockup's strike, keyframes unchanged, on an entry whose reversal was just validated */
+.strike.play {
+  animation: strike var(--t-500) var(--t-100) cubic-bezier(.6, 0, .3, 1) both;
+}
+
+@keyframes strike {
+  from {
+    transform: scaleX(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .stampin,
   .thunk,
-  .mini {
+  .mini,
+  .strike.play {
     animation: none;
   }
 }

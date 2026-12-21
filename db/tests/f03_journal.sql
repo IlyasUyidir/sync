@@ -134,3 +134,28 @@ BEGIN
                  (SELECT ref FROM core.entry WHERE id = e), 'the reversal names the original');
 END
 $$;
+
+CREATE FUNCTION test."F3-11 a draft sent back shows its reason; an entry gives its id"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid;
+  e bigint;
+  row_of jsonb;
+BEGIN
+  PERFORM t.today('2025-06-29');
+  e := t.posted('2025-06-05', 80);
+  d := t.submitted('2025-06-11', 'aya', 70);
+  RETURN NEXT is((SELECT r ->> 'reason' FROM jsonb_array_elements(t.month() -> 'rows') r WHERE r ->> 'draft_id' = d::text), NULL,
+                 'a submitted draft has no reason');
+  PERFORM t.must('ilyas', format('SELECT core.draft_reject(%L, version, ''  Wrong account used  '') FROM core.draft_entry WHERE id = %1$L', d));
+  row_of := (SELECT r FROM jsonb_array_elements(t.month('aya') -> 'rows') r WHERE r ->> 'draft_id' = d::text);
+  RETURN NEXT is(ARRAY[row_of ->> 'status', row_of ->> 'reason'], ARRAY['rejected', 'Wrong account used'],
+                 'sent back: its reason, as the database kept it, read by its maker');
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  RETURN NEXT is((SELECT r ->> 'reason' FROM jsonb_array_elements(t.month() -> 'rows') r WHERE r ->> 'draft_id' = d::text), NULL,
+                 'submitted again: the reason no longer shows');
+  row_of := (SELECT r FROM jsonb_array_elements(t.month() -> 'rows') r WHERE r ->> 'kind' = 'entry');
+  RETURN NEXT is(ARRAY[row_of ->> 'entry_id', row_of ->> 'reason'], ARRAY[e::text, NULL], 'an entry: its id, and no reason');
+  RETURN NEXT is((t.run('aya', format('SELECT core.entry_reverse(%s)', row_of ->> 'entry_id'))).code, NULL, 'which core.entry_reverse takes');
+END
+$$;

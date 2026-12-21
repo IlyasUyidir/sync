@@ -2,7 +2,7 @@
 
 Touches: `core/ledger.md`, `core/drafts.md`, `platform/frontend.md`
 
-SQL: `core_journal_month`, `core_journal_month_fixes`
+SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reason`
 
 ## F3 Journal
 
@@ -14,16 +14,16 @@ SQL: `core_journal_month`, `core_journal_month_fixes`
 - F3.6: T-account panel: one account over a period; opening, debits, credits, closing.
 - F3.7: Draft editor (maker, own drafts): header, line grid, balance bar ("Difference 120,00", orange), live problems list, "From template", attach document, submit / withdraw / discard.
 - F3.8: A draft has no number until it is validated: where an entry shows its number, a draft shows its piece reference.
-- F3.9: Validation panel (`finance_manager`): opens the draft at its current version; Validate, or Reject with a reason of at least 10 characters.
+- F3.9: Validation panel (`finance_manager`): opens the draft at its current version; Validate, or Reject with a reason of at least 10 characters. In the Journal Reject is "Send back": it opens a field for the reason in the panel, and sends it once the reason holds 10 characters without its outer spaces, as `core.draft_reject` counts them.
 - F3.10: "Validate all" tries each draft of the month in its order: one not submitted is skipped before any call; one the database refuses as its own maker's, changed or blocked is skipped with that reason; the others are validated and stamped. It reports what it skipped and why; a lost answer stops it (P8.7).
 - F3.11: A refused validation reloads the draft.
-- F3.12: Reverse (`accountant`): shows the mirror lines before confirming; plugin refusals shown as returned.
+- F3.12: Reverse (`accountant`): shows the mirror lines before confirming; plugin refusals shown as returned. Confirming creates the reversal draft (C9.1) and submits it (C7.19), so that a finance manager can validate it; a refused submit leaves it a draft, and the refusal shows. While the reversal of an entry waits as a draft of the month, the entry shows "reversal waiting" in place of Reverse.
 - F3.13: The `auditor` reads everything and writes nothing.
-- F3.14: The month view, as the mockup draws it: a strip of the month's days, each with a bar per row (a draft's dashed), as high as the square root of its larger side allows, and the week of the selected day, each day with its rows (number or piece reference, party, label, its larger side, from the database; a reversed entry struck through) or "Nothing booked".
+- F3.14: The month view, as the mockup draws it: a strip of the month's days, each with a bar per row (a draft's dashed), as high as the square root of its larger side allows, and the week of the selected day, each day with its rows (number or piece reference, party, label, its larger side, from the database; a reversed entry struck through) or "Nothing booked". The validation of a reversal plays the mockup's strike once on the entry it reverses, the first time that entry shows after it (P9.6).
 - F3.15: The month's rows: its entries, and its drafts in `draft`, `submitted` or `rejected`; by date, then by the journals' order of F3.1, an entry before a draft, entries by number, drafts by creation.
 - F3.16: The header: the month's count of rows, "17 rows, 3 drafts" while drafts are among them, else "14 entries", and its debit and credit, entries and drafts together, as the database adds them (P8.3); the mark "Debit equals credit" only when they are equal. The month line and the week count rows too.
 - F3.17: The panel opens on the month's latest draft, else its latest entry. Picking a day selects its first row in the tab; picking a row selects its day.
-- F3.18: The panel: the party, the number or piece reference, the date, who made it and who validates it (an entry: its checker and the time it was validated, G3.4; a draft: the finance managers who may, R.6, then "waiting", for its stamp, saved or submitted: F3.10 says which Validate all skips), its document, "no receipt" for a draft with neither a document nor a source in a plugin, and its lines with their accounts' labels; an unbalanced draft shows its difference (C7.9). Validate and Send back show to a `finance_manager` on a draft; Reverse to an `accountant` on an entry that is neither reversed nor a reversal.
+- F3.18: The panel: the party, the number or piece reference, the date, who made it and who validates it (an entry: its checker and the time it was validated, G3.4; a draft: the finance managers who may, R.6, then "waiting", for its stamp, saved or submitted: F3.10 says which Validate all skips), its document, "no receipt" for a draft with neither a document nor a source in a plugin, and its lines with their accounts' labels; an unbalanced draft shows its difference (C7.9); a draft sent back shows the reason it was sent back with, until it is submitted again. Validate and Send back show to a `finance_manager` on a draft; Reverse to an `accountant` on an entry that is neither reversed nor a reversal.
 - F3.19: A row's party is the party of its first line that has one; a row without one shows none.
 
 ## Tests
@@ -38,3 +38,5 @@ SQL: `core_journal_month`, `core_journal_month_fixes`
 - [F3-8] the month holds its entries and its drafts not posted nor discarded (a rejected one too), by day then journal, an entry before a draft of the same journal; its counts, its debit and credit, its journals in order without the opening one; the accountant and the auditor read the same month to the byte; a draft with one side only unbalances the month and shows its larger side and its difference.
 - [F3-9] an entry shows its party, number, lines in their order, maker, checker and validation time; a draft by hand has no number, party or receipt, and names the active finance managers who may validate it, never its maker; a draft from a plugin, or with a document, has its receipt and the document's name.
 - [F3-10] the sysadmin cannot read the month; a reversed entry names its reversal, and the reversal its original.
+- [F3-11] a draft sent back shows its reason, read by its maker, until it is submitted again; an entry gives its id, which `core.entry_reverse` takes.
+- [F3-12] Reverse shows the mirror lines before anything is written; confirming creates the reversal draft submitted, and the entry shows "reversal waiting"; once a finance manager validates the reversal, the entry is struck through and names it.
