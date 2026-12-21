@@ -14,7 +14,7 @@ What code outside core can call and read. The rule ids after a function hold its
 - `core.me_as(role core.app_role)` → `uuid` · every plugin
 - `core.audit(category text, action text, object_type text, object_id text, before jsonb, after jsonb, reason text, actor_id uuid DEFAULT NULL, actor_email text DEFAULT NULL, actor_session uuid DEFAULT NULL)` → `bigint` · sync_inbox, sync_inv, sync_bank, sync_tva, sync_close
 - `core.refusal(fn text, object_type text, object_id text, state text, message text, hint text)` → `json` · sync_tva, sync_close
-- `core.today()` → `date` · sync_inv, sync_tva, sync_close · G3.3
+- `core.today()` → `date` · sync_inv, sync_tva, sync_close · G3.3, F3.13
 - `core.is_postable(number text)` → `boolean` · sync_bank, sync_tva · C3.8
 - `core.company_ready_for_sales()` → `SETOF text` · sync_inv · C5.6
 - `core.draft_from_template(code text, params jsonb)` → `uuid` · sync_inv, sync_bank, sync_tva, sync_inbox · C7.17
@@ -45,7 +45,7 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.user_reset_password(id uuid, temp_password text)` → `json` · sysadmin · C2.14
 - `core.session_list(user_id uuid)` → `rows (id uuid, created_at timestamptz, last_refresh_at timestamptz, expires_at timestamptz, revoked_at timestamptz, revoked_reason text, ip inet, user_agent text, active boolean)` · sysadmin · C2.15
 - `core.session_revoke(id uuid)` → `json` · sysadmin
-- `core.today()` → `date` · accountant, finance_manager · G3.3
+- `core.today()` → `date` · accountant, finance_manager, auditor · G3.3, F3.13
 - `core.company_update(fields jsonb)` → `void` · finance_manager · C5.23
 - `core.company_ready_for_sales()` → `SETOF text` · accountant, finance_manager, auditor · C5.6
 - `core.journal_create(code text, label text, kind text, account_no text DEFAULT NULL)` → `void` · finance_manager · C5.22, C5.8
@@ -77,6 +77,8 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.party_balance(party_id uuid, as_of date, upto_seal bigint DEFAULT NULL)` → `rows (account_no text, balance numeric)` · accountant, finance_manager, auditor · C13.13
 - `core.export_log(kind text, params jsonb)` → `json` · accountant, finance_manager, auditor, sysadmin · C15.11, C15.4
 - `core.journal_month()` → `json` · accountant, finance_manager, auditor
+- `core.journal_lines(journal text DEFAULT NULL, date_from date DEFAULT NULL, date_to date DEFAULT NULL, account text DEFAULT NULL, party text DEFAULT NULL, status text DEFAULT NULL, amount_from numeric DEFAULT NULL, amount_to numeric DEFAULT NULL, search text DEFAULT NULL, after text DEFAULT NULL)` → `json` · accountant, finance_manager, auditor · F3.21, F3.3
+- `core.journal_entry(entry_id bigint)` → `json` · accountant, finance_manager, auditor
 
 ## Types
 

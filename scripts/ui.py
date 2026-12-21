@@ -124,9 +124,10 @@ ADDITIONS = {  # P7.5: the only additions, each with the rule that allows it
     "cash-label": "F9.4",
     "tva-alert": "F9.12",
     "amounts": "G2.1",
+    "journal-view": "F3.22",
     "fix": None,  # P7.5: any rule; the pair and its rule are listed in design/additions/fixes.json
 }
-FILE_ADDITIONS = ("demo-badge", "tva-link", "cash-label", "tva-alert")  # each inserts design/additions/<kind>.html
+FILE_ADDITIONS = ("demo-badge", "tva-link", "cash-label", "tva-alert", "journal-view")  # each inserts design/additions/<kind>.html
 CHART_ATTRS = ("d", "cx", "cy", "points")
 # P7.5, G2.1: the mockup's way of writing an amount, the only script code an addition replaces, by design/additions/amounts.js
 EN_US = re.compile(r"(?P<n>[\w.]+|Math\.abs\(\w+\))\.toLocaleString\('en-US', \{ minimumFractionDigits: 2, maximumFractionDigits: 2 \}\)")
