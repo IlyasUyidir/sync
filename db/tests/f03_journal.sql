@@ -125,6 +125,10 @@ DECLARE
 BEGIN
   PERFORM t.today('2025-06-29');
   RETURN NEXT is((t.run('admin', 'SELECT core.journal_month()')).code, '42501', 'the sysadmin cannot call it');
+  -- in a session of its own: no plan another role cached earlier in this session is reused
+  DISCARD PLANS;
+  RETURN NEXT is((t.run('omar', 'SELECT core.journal_month()')).code, NULL, 'the auditor reads it');
+  RETURN NEXT is((t.run('omar', 'SELECT core.journal_lines()')).code, NULL, 'and the list');
   e := t.posted('2025-06-05', 80);
   PERFORM t.reversed(e);
   m := t.month();
@@ -170,5 +174,107 @@ BEGIN
   row_of := (SELECT r FROM jsonb_array_elements(t.month() -> 'rows') r WHERE r ->> 'kind' = 'entry');
   RETURN NEXT is(ARRAY[row_of ->> 'entry_id', row_of ->> 'reason'], ARRAY[e::text, NULL], 'an entry: its id, and no reason');
   RETURN NEXT is((t.run('aya', format('SELECT core.entry_reverse(%s)', row_of ->> 'entry_id'))).code, NULL, 'which core.entry_reverse takes');
+END
+$$;
+
+CREATE FUNCTION t.lines(who text, args text DEFAULT '') RETURNS jsonb
+  LANGUAGE sql
+  RETURN t.must(who, format('SELECT core.journal_lines(%s)', args))::jsonb;
+
+CREATE FUNCTION test."F3-1 filter by account prefix 61 returns only lines on accounts starting with 61"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  m jsonb;
+BEGIN
+  PERFORM t.today('2025-06-29');
+  PERFORM t.posted('2025-06-05', 80, '6131');
+  PERFORM t.posted('2025-06-06', 40, '6125');
+  PERFORM t.posted('2025-06-07', 25, '7111');
+  PERFORM t.draft('2025-06-08', 'aya', 60);                           -- a draft is not in the list (F3.20)
+  m := t.lines('aya', 'account => ''61''');
+  RETURN NEXT is((SELECT array_agg(l ->> 'account_no' ORDER BY n) FROM jsonb_array_elements(m -> 'lines') WITH ORDINALITY x(l, n)),
+                 ARRAY['6125', '6131'], 'only lines on 61… accounts, newest first');
+  RETURN NEXT is((SELECT count(*)::int FROM jsonb_array_elements(t.lines('aya', 'account => ''6131''') -> 'lines')), 1,
+                 'a whole number is its own prefix');
+  RETURN NEXT is(t.lines('aya', 'account => ''61%''') -> 'lines', '[]'::jsonb, 'a pattern character is only a character');
+END
+$$;
+
+CREATE FUNCTION test."F3-7 first page of a filter over 50 000 lines in under 1 second"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  start timestamptz;
+  m jsonb;
+BEGIN
+  PERFORM t.today('2025-06-29');
+  -- 12 500 entries of 4 lines, written with the triggers off: only the reading is timed (as C13-2)
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO core.entry (fiscal_year_id, journal_code, number, entry_date, label, piece_ref, draft_id, created_by, validated_by, validated_at)
+  SELECT y.id, 'OD', n, date '2025-01-01' + n % 180, 'Rent ' || n, 'P-' || n, gen_random_uuid(), t.uid('aya'), t.uid('ilyas'), now()
+    FROM core.fiscal_year y, generate_series(1, 12500) n WHERE date '2025-01-01' BETWEEN y.starts_on AND y.ends_on;
+  INSERT INTO core.entry_line (entry_id, line_no, account_no, debit, credit)
+  SELECT e.id, v.n, v.a, v.d, v.c FROM core.entry e,
+         (VALUES (1, '6131', 100, 0), (2, '6125', 50, 0), (3, '34552', 30, 0), (4, '5141', 0, 180)) v(n, a, d, c);
+  SET LOCAL session_replication_role = origin;
+  ANALYZE core.entry, core.entry_line;
+  RETURN NEXT is((SELECT count(*) FROM core.entry_line), 50000::bigint, '50 000 lines');
+  start := clock_timestamp();
+  m := t.lines('aya', 'account => ''6125'', amount_from => 50, search => ''rent''');
+  RETURN NEXT cmp_ok(clock_timestamp() - start, '<', interval '1 second', 'the first page of a filter, under a second');
+  RETURN NEXT is(jsonb_array_length(m -> 'lines'), 50, 'a page of 50');
+  start := clock_timestamp();
+  m := t.lines('aya', format('account => ''34552'', after => %L', m ->> 'next'));
+  RETURN NEXT cmp_ok(clock_timestamp() - start, '<', interval '1 second', 'and the next page too');
+  start := clock_timestamp();
+  m := t.lines('aya', 'search => ''nothing like this''');
+  RETURN NEXT cmp_ok(clock_timestamp() - start, '<', interval '1 second', 'a filter nothing matches reads every line, under a second');
+END
+$$;
+
+CREATE FUNCTION test."F3-13 the list pages by keyset, newest first, every line once; each filter; one entry for the panel"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  p1 jsonb;
+  p2 jsonb;
+  e bigint;
+  keys text[];
+BEGIN
+  PERFORM t.today('2025-06-29');
+  FOR i IN 1..30 LOOP PERFORM t.posted('2025-06-01'::date + (i % 20), 10 * i); END LOOP;    -- 60 lines
+  p1 := t.lines('omar');
+  RETURN NEXT is(jsonb_array_length(p1 -> 'lines'), 50, 'a page holds 50 lines');
+  RETURN NEXT ok(p1 ->> 'next' IS NOT NULL, 'and says where the next starts');
+  PERFORM t.posted('2025-06-25', 7);                                                          -- a newer entry meanwhile
+  p2 := t.lines('omar', format('after => %L', p1 ->> 'next'));
+  RETURN NEXT is(jsonb_array_length(p2 -> 'lines'), 10, 'the next page: the 10 left, not the new one');
+  RETURN NEXT is(p2 -> 'next', 'null'::jsonb, 'and no page after it');
+  keys := ARRAY(SELECT l ->> 'key' FROM jsonb_array_elements((p1 -> 'lines') || (p2 -> 'lines')) l);
+  RETURN NEXT is((SELECT count(DISTINCT k)::int FROM unnest(keys) k), 60, 'every line once, none twice');
+  RETURN NEXT is(keys, ARRAY(SELECT 'l' || l.id FROM core.entry_line l JOIN core.entry x ON x.id = l.entry_id
+                              WHERE x.id <> (SELECT max(id) FROM core.entry) ORDER BY x.entry_date DESC, x.id DESC, l.line_no),
+                 'newest first: by date, then the later entry, its lines in order');
+  e := (SELECT min(id) FROM core.entry);
+  PERFORM t.reversed(e);
+  RETURN NEXT is((SELECT array_agg(DISTINCT l ->> 'entry_id') FROM jsonb_array_elements(t.lines('omar', 'status => ''reversed''') -> 'lines') l),
+                 ARRAY[e::text], 'status reversed: the entry that has a reversal');
+  RETURN NEXT ok(NOT EXISTS (SELECT 1 FROM jsonb_array_elements(t.lines('omar', 'status => ''validated''') -> 'lines') l WHERE l ->> 'entry_id' = e::text),
+                 'status validated: not it');
+  RETURN NEXT is(jsonb_array_length(t.lines('omar', 'date_from => ''2025-06-25'', date_to => ''2025-06-25'', amount_from => 7, amount_to => 7') -> 'lines'), 2,
+                 'a date range and an amount range');
+  RETURN NEXT is(jsonb_array_length(t.lines('omar', 'journal => ''ACH''') -> 'lines'), 0, 'another journal');
+  RETURN NEXT is(jsonb_array_length(t.lines('omar', 'party => ''atl''') -> 'lines'), 0, 'a party name nobody has');
+  RETURN NEXT ok(jsonb_array_length(t.lines('omar', format('search => %L', (SELECT lower(ref) FROM core.entry WHERE id = e))) -> 'lines') >= 2,
+                 'text: the entry ref, in any case');
+  RETURN NEXT is((t.run('omar', 'SELECT core.journal_lines(status => ''posted'')')).code, '22023', 'an unknown status is refused');
+  RETURN NEXT is((t.run('omar', 'SELECT core.journal_lines(after => ''1; DROP'')')).code, '22023', 'so is a page key it did not give');
+  RETURN NEXT is((t.run('admin', 'SELECT core.journal_lines()')).code, '42501', 'the sysadmin cannot read the list');
+  -- F3.22: one entry, as a row of the month
+  RETURN NEXT is(t.must('omar', format('SELECT core.journal_entry(%s)', e))::jsonb - 'validated_at',
+                 (SELECT r FROM jsonb_array_elements(t.month('omar') -> 'rows') r WHERE r ->> 'key' = 'e' || e) - 'validated_at'
+                   || '{"reversal_waiting": false}', 'one entry: the panel''s row, as the month gives it');
+  e := (SELECT max(id) FROM core.entry WHERE reverses_entry_id IS NULL AND id NOT IN (SELECT reverses_entry_id FROM core.entry WHERE reverses_entry_id IS NOT NULL));
+  PERFORM t.must('aya', format('SELECT core.entry_reverse(%s)', e));
+  RETURN NEXT is(t.must('aya', format('SELECT core.journal_entry(%s)', e))::jsonb ->> 'reversal_waiting', 'true', 'its reversal waiting, as a draft');
+  RETURN NEXT is((t.run('admin', format('SELECT core.journal_entry(%s)', e))).code, '42501', 'the sysadmin cannot read it');
 END
 $$;

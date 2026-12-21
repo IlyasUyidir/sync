@@ -3,15 +3,21 @@ import { ApiError, currentEpoch, rpc, type Schema } from './client';
 
 // P8.7: one fetch per query while the screen shows it; an action that changes the books calls `refetch`, a tab told of
 // another tab's change `reread`, a change of session `invalidate`.
-type Entry = { promise: Promise<unknown>; value?: unknown; error?: unknown };
+// A query with arguments (a filtered list, one entry) is cached under them; a function keeps only its latest arguments, so
+// what is read again after a change is what shows.
+type Args = Record<string, unknown>;
+type Entry = { promise: Promise<unknown>; value?: unknown; error?: unknown; args?: Args | undefined };
 const cache = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 
-function load(schema: Schema, name: string): Entry {
-  const key = `${schema}.${name}`;
+const keyOf = (schema: Schema, name: string, args?: Args) => (args ? `${schema}.${name}?${JSON.stringify(args)}` : `${schema}.${name}`);
+
+function load(schema: Schema, name: string, args?: Args): Entry {
+  const key = keyOf(schema, name, args);
   let e = cache.get(key);
   if (!e) {
-    const entry: Entry = { promise: rpc(schema, name) };
+    if (args) for (const k of [...cache.keys()]) if (k.startsWith(`${schema}.${name}?`)) cache.delete(k);
+    const entry: Entry = { promise: rpc(schema, name, args), args };
     entry.promise.then((v) => { entry.value = v; }, (err: unknown) => { entry.error = err; })
       .finally(() => listeners.forEach((l) => l()));
     cache.set(key, entry);
@@ -78,8 +84,8 @@ export function reread(): Promise<void> {
   const sent = currentEpoch();
   const at = cleared;
   const settled = Promise.allSettled(keys.map((key) => {
-    const [schema = 'core', name = ''] = key.split('.') as [Schema, string];
-    return rpc(schema, name);
+    const [schema = 'core', name = ''] = key.split('?')[0]?.split('.') as [Schema, string];
+    return rpc(schema, name, cache.get(key)?.args);
   }));
   const mine: Promise<void> = settled.then((answers) => {
     // a later read began meanwhile: its answers are newer than these, and show when it ends
@@ -92,9 +98,12 @@ export function reread(): Promise<void> {
     answers.forEach((a, i) => {
       const key = keys[i];
       if (key === undefined) return;
+      // a key a newer query of the same function replaced meanwhile is not brought back
+      if (!cache.has(key)) return;
+      const args = cache.get(key)?.args;
       const entry: Entry = a.status === 'fulfilled'
-        ? { promise: Promise.resolve(a.value), value: a.value }
-        : { promise: Promise.reject(a.reason as Error), error: a.reason };
+        ? { promise: Promise.resolve(a.value), value: a.value, args }
+        : { promise: Promise.reject(a.reason as Error), error: a.reason, args };
       entry.promise.catch(() => undefined);
       cache.set(key, entry);
     });
@@ -111,15 +120,16 @@ export function peek<T>(schema: Schema, name: string): T | undefined {
   return e && !e.error ? e.value as T : undefined;
 }
 
-/** The result of a database function without arguments, or undefined while it loads. */
-export function useRpc<T>(schema: Schema, name: string): T | undefined {
+/** The result of a database function, or undefined while it loads; with `args` null, nothing is read. */
+export function useRpc<T>(schema: Schema, name: string, args?: Args | null): T | undefined {
   const [, tick] = useState(0);
   useEffect(() => {
     const l = () => tick((n) => n + 1);
     listeners.add(l);
     return () => { listeners.delete(l); };
   }, []);
-  const e = load(schema, name);
+  if (args === null) return undefined;
+  const e = load(schema, name, args);
   // a 401 has already signed the session out (P8.5): the sign-in page replaces the screen
   if (e.error instanceof ApiError && e.error.status === 401) return undefined;
   if (e.error) throw e.error;

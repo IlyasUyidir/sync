@@ -9,6 +9,7 @@ import {
 import { Header, Pair } from '../header/Header';
 import { ClipIcon, EqualsIcon, ReverseIcon, StampIcon } from '../icons';
 import { firstName, initials, type Session } from '../session/session';
+import { JournalList, noFilters, type Filters, type ListLine } from './JournalList';
 import './journal.css';
 
 // F3.1, F3.14 to F3.19: core.journal_month(), as the caller reads it.
@@ -19,6 +20,8 @@ type Row = {
   credit: Amount; balanced: boolean; amount: Amount; difference: Amount; maker: string | null; checker: string | null; validated_at: string | null;
   checkers: string[] | null; reversed_by: string | null; reverses: string | null; reverses_id: number | string | null; draft_id: string | null;
   version: number | null; entry_id: number | string | null; reason: string | null; lines: Line[];
+  // core.journal_entry() only: its reversal waits as a draft, in any month
+  reversal_waiting?: boolean;
 };
 export type Month = {
   as_of: IsoDate; from: IsoDate; to: IsoDate; journals: { code: string; label: string; count: number }[]; count: number;
@@ -53,7 +56,8 @@ function pendingStrikes(): Set<string> {
 const sameId = (a: number | string | null, b: number | string | null) => a !== null && b !== null && String(a) === String(b);
 
 /** F3.12: the entry's reversal waits as a draft of the month. */
-const waitsReversal = (rows: Row[], r: Row) => r.kind === 'entry' && rows.some((x) => x.kind === 'draft' && sameId(x.reverses_id, r.entry_id));
+const waitsReversal = (rows: Row[], r: Row) => r.kind === 'entry'
+  && (r.reversal_waiting === true || rows.some((x) => x.kind === 'draft' && sameId(x.reverses_id, r.entry_id)));
 
 /** F3.14, P9.6: the strike of a reversed entry; it plays the first time the entry shows after its reversal was validated,
  * and only then: shown again, or under reduced motion, it is drawn at once. */
@@ -104,6 +108,11 @@ export function JournalScreen({ session }: { session: Session }) {
   const [just, setJust] = useState<string[]>([]);
   const [skipped, setSkipped] = useState<Skipped[]>([]);
   const [asking, setAsking] = useState<Asking | null>(null);
+  // F3.22: the month, or the list of lines with its filters and the entry a line picked
+  const [view, setView] = useState<'month' | 'list'>('month');
+  const [filters, setFilters] = useState<Filters | null>(null);
+  const [linePick, setLinePick] = useState<ListLine | null>(null);
+  const lineEntry = useRpc<Row>('core', 'journal_entry', view === 'list' && linePick ? { entry_id: linePick.entry_id } : null);
   const [reason, setReason] = useState('');
   // P8.7: while the books are read again, what shows may be old: nothing is picked on it
   const reading = useReading();
@@ -112,6 +121,7 @@ export function JournalScreen({ session }: { session: Session }) {
   if (!m) return <Header title="Journal" headline="" period={monthYear(session.today)} />;
 
   const rows = m.rows;
+  const shownFilters = filters ?? noFilters(m.from, m.to);
   const shown = (r: Row) => journal === ALL || r.journal === journal;
   // F3.17: the panel opens on the month's latest draft, else its latest entry. A picked row the new books no longer hold
   // gives way to the first row of its day in the tab, else to the opening row, whose day then shows.
@@ -148,7 +158,7 @@ export function JournalScreen({ session }: { session: Session }) {
   const ask = (what: Asking['what'], r: Row) => { if (!busy && askable(what, r)) { setAsking({ what, key: r.key }); setReason(''); } };
   const close = () => { setAsking(null); setReason(''); };
   // the new books no longer allow what the panel asks for (reversed meanwhile, its reversal waiting, posted): it closes
-  const askedRow = asking ? rows.find((r) => r.key === asking.key) : undefined;
+  const askedRow = asking ? rows.find((r) => r.key === asking.key) ?? (lineEntry?.key === asking.key ? lineEntry : undefined) : undefined;
   if (asking && !reading && !(askedRow && askable(asking.what, askedRow))) close();
   // F3.14: once the database accepts the validation of a reversal, the entry it reverses strikes the first time it shows
   const willStrike = (r: Row) => { if (r.reverses_id !== null) pendingStrikes().add(`e${String(r.reverses_id)}`); };
@@ -224,6 +234,14 @@ export function JournalScreen({ session }: { session: Session }) {
             </button>
           ))}
         </div>
+        {/* F3.22: the month or the list (journal-view, P7.5) */}
+        <div role="group" aria-label="View" className="j-tabs">
+          {(['month', 'list'] as const).map((v) => (
+            <button key={v} type="button" className="j-tab" aria-pressed={view === v} onClick={() => { setView(v); close(); }}>
+              {v === 'month' ? 'Month' : 'List'}
+            </button>
+          ))}
+        </div>
         <span className="j-space"></span>
         {m.drafts > 0 ? (
           <>
@@ -238,6 +256,12 @@ export function JournalScreen({ session }: { session: Session }) {
         <p className="j-skipped" role="status">{`Skipped ${skipped.length}: ${skipped.map((s) => `${s.what}, ${s.why}`).join('; ')}`}</p>
       ) : null}
       <div className="jwrap">
+        {view === 'list' ? (
+          <div className="jlist">
+            <JournalList journal={journal} filters={shownFilters} onFilters={setFilters} onClear={() => { setFilters(null); }}
+              picked={linePick?.entry_key ?? null} onPick={(l) => { if (!reading) { setLinePick(l); close(); } }} />
+          </div>
+        ) : (
         <section className="cal" aria-label={monthYear(m.as_of)}>
           <div className="cal-head">
             <span className="cal-month">{month}</span>
@@ -304,8 +328,14 @@ export function JournalScreen({ session }: { session: Session }) {
             );
           })}
         </section>
+        )}
         <aside aria-label="Selected entry" className="sel">
-          {selected ? (
+          {view === 'list' ? (lineEntry && linePick && lineEntry.key === linePick.entry_key ? (
+            <Panel r={lineEntry} today={m.as_of} canValidate={false} canReverse={canReverse} stamped={false}
+              waiting={waitsReversal(rows, lineEntry)} asking={asking?.key === lineEntry.key && askable(asking.what, lineEntry) ? asking.what : null}
+              reason={reason} busy={busy} onReason={setReason} onAsk={(what) => ask(what, lineEntry)} onCancel={close}
+              onValidate={() => undefined} onSendBack={() => undefined} onReverse={() => reverse(lineEntry)} />
+          ) : null) : selected ? (
             <Panel r={selected} today={m.as_of} canValidate={canValidate} canReverse={canReverse}
               stamped={stamping && just.includes(selected.key)} waiting={waitsReversal(rows, selected)}
               asking={asking?.key === selected.key && askable(asking.what, selected) ? asking.what : null} reason={reason} busy={busy} onReason={setReason}

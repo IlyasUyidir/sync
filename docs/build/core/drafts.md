@@ -6,7 +6,7 @@ SQL: `core_documents`, `core_drafts`, `core_draft_status_at`
 
 ## C7 Drafts
 
-- C7.1: Transitions: `draft` →submit→ `submitted`; `submitted` →withdraw→ `draft`; `submitted` →validate→ `posted`; `submitted` →reject (reason)→ `rejected`; `rejected` →edit and submit→ `submitted`; `draft` or `rejected` →discard→ `discarded`. No other transition.
+- C7.1: Transitions: `draft` →submit→ `submitted`; `submitted` →withdraw→ `draft`; `submitted` →validate→ `posted`; `submitted` →reject (reason)→ `rejected`; `rejected` →submit→ `submitted` (its maker may edit it first); `draft` or `rejected` →discard→ `discarded`. No other transition.
 - C7.2: Draft sources: by hand, from a template, from a plugin (invoice, bank line, TVA return), as a reversal (C9).
 - C7.3: Only the maker edits a draft, only in `draft` or `rejected`. A line edit that waits for a concurrent submit of the same draft fails with `SYNC-ECR-10` and changes nothing.
 - C7.4: `accountant` writes directly only `core.draft_entry` columns `journal_code`, `entry_date`, `label`, `piece_ref`, `document_id`, and `core.draft_line` rows, of own drafts in `draft` or `rejected`.

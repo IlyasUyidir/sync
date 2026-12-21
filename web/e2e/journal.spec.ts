@@ -4,6 +4,7 @@ import { callAs, freshCopy, psql, serveBooks, type Api } from './support/books';
 
 const ILYAS = ['ilyas@sync-demo.ma', 'Ilyas-demo-2025'] as const;
 const AYA = ['aya@sync-demo.ma', 'Aya-demo-2025'] as const;
+const OMAR = ['omar@sync-demo.ma', 'Omar-demo-2025'] as const;
 
 async function openJournal(page: Page, db: string): Promise<Api> {
   await page.context().clearCookies();
@@ -195,4 +196,70 @@ test('F3-12 Reverse shows the mirror first; the reversal waits submitted; once v
     await page.waitForTimeout(700);
     expect(await starts()).toBe(1);
   });
+});
+
+const lines = (page: Page) => page.getByRole('region', { name: 'Lines' }).locator('button.lrow');
+
+async function openAs(page: Page, db: string, who: readonly [string, string]): Promise<Api> {
+  await page.context().clearCookies();
+  await page.unrouteAll();
+  const api = await serveBooks(page, db, ...who);
+  await page.goto('/journal');
+  await expect(page.getByText('Week of')).toBeVisible();
+  return api;
+}
+
+test('F3-14 the List view: filters narrow the lines, Clear brings them back, a line opens its entry, Reverse leaves it waiting', async ({ page }) => {
+  const db = freshCopy('sync_june_0', 'f3_14');
+  await openAs(page, db, AYA);
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'List', exact: true }).click();
+  const june = Number(psql(db, "SELECT count(*) FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id WHERE e.entry_date BETWEEN '2025-06-01' AND '2025-06-30'"));
+  await expect(lines(page)).toHaveCount(june);
+  await expect(page.getByRole('button', { name: 'Next 50' })).toHaveCount(0);
+  await page.getByLabel('Account', { exact: true }).fill('61');
+  await expect(lines(page)).toHaveCount(4);
+  expect((await lines(page).allTextContents()).every((t) => /^\d\d\/06\/2025[A-Z]+-\d{4}61\d*/.test(t))).toBe(true);
+  await page.getByLabel('Text', { exact: true }).fill('logistique');
+  await expect(lines(page)).toHaveCount(1);
+  await page.getByLabel('Text', { exact: true }).fill('no such thing');
+  await expect(page.getByText('No lines match these filters.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(lines(page)).toHaveCount(june);
+  await lines(page).filter({ hasText: 'ACH-0015' }).first().click();
+  await expect(panel(page).locator('.sel-meta')).toContainText('ACH-0015');
+  await panel(page).getByRole('button', { name: 'Reverse', exact: true }).click();
+  await panel(page).getByRole('button', { name: 'Reverse', exact: true }).click();
+  await expect(panel(page).locator('.reversed-by')).toHaveText('reversal waiting');
+  expect(psql(db, "SELECT status FROM core.draft_entry WHERE label = 'Reversal of ACH-0015'")).toBe('submitted');
+  // back to the month: the same books, the reversal draft on today
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Month', exact: true }).click();
+  await expect(page.getByRole('button', { name: / Atlas Logistique Reversal of ACH-0015 2 880,00$/ })).toBeVisible();
+});
+
+test('F3-5 an Auditor\'s session has no write action available, and the API refuses each one', async ({ page }) => {
+  const db = freshCopy('sync_june_0', 'f3_5');
+  await openAs(page, db, OMAR);
+  const writes = /^(Validate|Validate all.*|Send back|Reverse)$/;
+  await expect(page.getByRole('button', { name: writes })).toHaveCount(0);
+  await page.getByRole('button', { name: 'T 19', exact: true }).click();
+  await page.getByRole('button', { name: 'ACH-0015 Atlas Logistique Purchase Atlas Logistique 2 880,00', exact: true }).click();
+  await expect(panel(page).locator('.sel-meta')).toContainText('ACH-0015');
+  await expect(page.getByRole('button', { name: writes })).toHaveCount(0);
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'List', exact: true }).click();
+  await lines(page).filter({ hasText: 'ACH-0015' }).first().click();
+  await expect(panel(page).locator('.sel-meta')).toContainText('ACH-0015');
+  await expect(page.getByRole('button', { name: writes })).toHaveCount(0);
+  // F3.13: and the database refuses each write from the auditor
+  const draft = psql(db, "SELECT id || ' ' || version FROM core.draft_entry WHERE piece_ref = 'INV-000019'").split(' ');
+  const entry = psql(db, "SELECT id FROM core.entry WHERE ref = 'ACH-0015'");
+  for (const [fn, args] of [
+    ['draft_approve', { id: draft[0], version: draft[1] }],
+    ['draft_reject', { id: draft[0], version: draft[1], reason: 'Not the auditor\'s to say' }],
+    ['entry_reverse', { entry_id: entry }],
+    ['draft_submit', { id: draft[0] }],
+  ] as const) {
+    const r = callAs(db, OMAR, 'core', fn, args);
+    expect([fn, r.status]).toEqual([fn, 403]);
+  }
+  expect(status(db, 'INV-000019')).toBe('submitted');
 });

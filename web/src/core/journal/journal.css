@@ -34,7 +34,8 @@
   gap: var(--gap-8);
 }
 
-.j-tab[aria-selected='true'] {
+.j-tab[aria-selected='true'],
+.j-tab[aria-pressed='true'] {
   background: var(--c-e7e4f6);
   color: var(--c-violet);
 }
@@ -634,6 +635,158 @@
   margin: 8px 0 0;
   font-size: var(--fs-13);
   color: var(--c-muted);
+}
+
+/* F3.20 to F3.22: the list and its filters (P7.12: to approve) */
+.jlist {
+  min-width: 0;
+}
+
+.fbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-10);
+  align-items: end;
+  background: var(--c-card);
+  border-radius: var(--r-20);
+  padding: 12px 14px;
+  box-shadow: var(--sh-10);
+  margin-bottom: 16px;
+}
+
+.f {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-4);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-600);
+  color: var(--c-muted);
+}
+
+.f input,
+.f select {
+  box-sizing: border-box;
+  height: 40px;
+  width: 136px;
+  padding: 0 10px;
+  border-radius: var(--r-10);
+  border: 1px solid var(--c-line);
+  background: var(--c-ffffff);
+  color: var(--c-ink);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-14);
+  outline: 0;
+}
+
+.f input:focus,
+.f select:focus {
+  border-color: var(--c-violet);
+  box-shadow: var(--sh-7);
+}
+
+.f input[aria-invalid='true'] {
+  border-color: var(--c-orange);
+}
+
+.f.fs input,
+.f.fs select {
+  width: 104px;
+}
+
+.f.fw {
+  flex: 1;
+  min-width: 180px;
+}
+
+.f.fw input {
+  width: 100%;
+}
+
+.lcard {
+  padding: 18px;
+}
+
+.lhead {
+  font-size: var(--fs-20);
+  font-weight: var(--fw-700);
+}
+
+.clear {
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-14);
+  color: var(--c-violet);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.lrow {
+  display: grid;
+  grid-template-columns: 92px 82px minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 92px 92px;
+  gap: var(--gap-10);
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 10px;
+  border: 0;
+  border-top: 1px solid var(--c-e4e3de);
+  border-left: 3px solid transparent;
+  background: transparent;
+  text-align: left;
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-14);
+  color: var(--c-ink);
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.lrow > span,
+.lrow > b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lrow b {
+  font-weight: var(--fw-700);
+}
+
+.lrow[aria-pressed='true'] {
+  background: var(--c-f3f1fc);
+  border-left-color: var(--c-violet);
+}
+
+.lth {
+  border-top: 0;
+  min-height: 30px;
+  color: var(--c-muted);
+  font-size: var(--fs-13);
+  cursor: default;
+}
+
+.lamt {
+  text-align: right;
+}
+
+.llabel {
+  color: var(--c-muted);
+}
+
+.lempty {
+  margin: 0;
+  padding: 28px 10px;
+  border-top: 1px solid var(--c-e4e3de);
+  color: var(--c-6b6a65);
+  font-size: var(--fs-14);
+}
+
+.lfoot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--gap-8);
+  margin-top: 12px;
 }
 
 /* F3.10: what Validate all skipped (P7.12: to approve) */

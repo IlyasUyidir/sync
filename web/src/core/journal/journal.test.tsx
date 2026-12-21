@@ -5,12 +5,21 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { parseJson } from '../api/client';
 import type { IsoDate } from '../format';
 import type { Session } from '../session/session';
+import { amountArg } from './JournalList';
 import { JournalScreen, reasonLength, type Month } from './JournalScreen';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const books: { month: Month | undefined; reading: boolean } = { month: undefined, reading: false };
-vi.mock('../api/useRpc', () => ({ useRpc: () => books.month, useReading: () => books.reading }));
+const books: { month: Month | undefined; reading: boolean; lines: unknown; entry: unknown; asked: Record<string, unknown> } =
+  { month: undefined, reading: false, lines: undefined, entry: undefined, asked: {} };
+vi.mock('../api/useRpc', () => ({
+  useRpc: (_schema: string, name: string, args?: unknown) => {
+    if (args !== undefined) books.asked[name] = args;
+    if (args === null) return undefined;
+    return name === 'journal_month' ? books.month : name === 'journal_lines' ? books.lines : books.entry;
+  },
+  useReading: () => books.reading,
+}));
 
 const ilyas: Session = { userId: 'u1', fullName: 'Ilyas Bouazza', role: 'finance_manager', today: '2025-06-29' as IsoDate, demo: true };
 const aya: Session = { userId: 'u2', fullName: 'Aya Baha', role: 'accountant', today: '2025-06-29' as IsoDate, demo: true };
@@ -42,7 +51,7 @@ function month(rows: R[]): Month {
 }
 
 let cleanup: () => void = () => undefined;
-afterEach(() => { cleanup(); books.month = undefined; books.reading = false; });
+afterEach(() => { cleanup(); Object.assign(books, { month: undefined, reading: false, lines: undefined, entry: undefined, asked: {} }); });
 
 async function open(m: Month, session: Session = ilyas) {
   books.month = m;
@@ -166,5 +175,33 @@ describe('Journal', () => {
     await j.click('OD-0001');
     const actions = [...j.el.querySelectorAll('aside .sel-actions > *')].map((b) => b.textContent);
     expect([j.el.querySelector('.mirror'), actions]).toEqual([null, ['reversal waiting']]);
+  });
+
+  test('F3.21 an amount as typed reaches the database as text, or not at all', () => {
+    expect([amountArg('1 200,50'), amountArg('480'), amountArg('0.5'), amountArg('\u202f2\u202f880,00')]).toEqual(['1200.50', '480', '0.5', '2880.00']);
+    expect([amountArg(''), amountArg('  '), amountArg('12,345'), amountArg('1e3'), amountArg('-5')]).toEqual([null, null, undefined, undefined, undefined]);
+  });
+
+  test('F3.22 List shows the lines; the filters reach the database once typing pauses; a line opens its entry', async () => {
+    const m = month([{ key: 'OD-0001', day: 27, id: 44 }]);
+    books.lines = { next: null, lines: [{ key: 'l1', entry_id: 44, entry_key: 'e44', ref: 'OD-0001', journal: 'OD', date: '2025-06-27',
+      label: 'Rent', piece_ref: 'P-1', account_no: '6131', account: 'Locations', party: null, line_label: null, debit: '100.00',
+      credit: '0', reversed: false }] };
+    const j = await open(m, aya);
+    await j.click('List');
+    expect([...j.el.querySelectorAll('section[aria-label="Lines"] button.lrow')].map((b) => b.textContent)).toEqual(['27/06/2025OD-00016131 LocationsRent100,00']);
+    expect(books.asked.journal_lines).toEqual({ journal: null, date_from: '2025-06-01', date_to: '2025-06-30', account: null, party: null,
+      status: null, amount_from: null, amount_to: null, search: null, after: null });
+    const account = j.el.querySelector<HTMLInputElement>('input[placeholder="61 or 6111"]');
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await act(async () => { set?.call(account, '61'); account?.dispatchEvent(new Event('input', { bubbles: true })); });
+    expect((books.asked.journal_lines as { account: string | null }).account).toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, 350)); });
+    expect((books.asked.journal_lines as { account: string | null }).account).toBe('61');
+    books.entry = { ...m.rows[0], key: 'e44' };
+    await j.click('27/06/2025');
+    expect(books.asked.journal_entry).toEqual({ entry_id: 44 });
+    expect(j.el.querySelector('aside .sel-meta span')?.textContent).toBe('OD-0001');
+    expect(j.button('Reverse')?.textContent).toBe('Reverse');
   });
 });
