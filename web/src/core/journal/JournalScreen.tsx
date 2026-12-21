@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { act, useOutcome } from '../api/action';
-import { ApiError, rpc, rpcId } from '../api/client';
+import { ApiError, currentEpoch, rpc, rpcId } from '../api/client';
 import { peek, useReading, useRpc } from '../api/useRpc';
 import { Refusal } from '../Pages';
 import {
@@ -17,7 +17,7 @@ type Row = {
   key: string; kind: 'entry' | 'draft'; journal: string; date: IsoDate; number: string | null; piece_ref: string | null;
   label: string; party: string | null; status: string; receipt: boolean; document: string | null; debit: Amount;
   credit: Amount; balanced: boolean; amount: Amount; difference: Amount; maker: string | null; checker: string | null; validated_at: string | null;
-  checkers: string[] | null; reversed_by: string | null; reverses: string | null; draft_id: string | null;
+  checkers: string[] | null; reversed_by: string | null; reverses: string | null; reverses_id: number | string | null; draft_id: string | null;
   version: number | null; entry_id: number | string | null; reason: string | null; lines: Line[];
 };
 export type Month = {
@@ -39,6 +39,28 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** F3.9: the reason as `core.draft_reject` counts it: characters, without the spaces around it (btrim). */
 export function reasonLength(reason: string): number {
   return [...reason.replace(/^ +| +$/g, '')].length;
+}
+
+// F3.14, P9.6: the entries whose reversal this session validated, until each first shows; kept across screens, dropped
+// with the session (F1.5)
+let strikes: { epoch: number; keys: Set<string> } = { epoch: -1, keys: new Set() };
+function pendingStrikes(): Set<string> {
+  if (strikes.epoch !== currentEpoch()) strikes = { epoch: currentEpoch(), keys: new Set() };
+  return strikes.keys;
+}
+
+/** C8.22: refs repeat each fiscal year, so a reversal is tied to its entry by id. */
+const sameId = (a: number | string | null, b: number | string | null) => a !== null && b !== null && String(a) === String(b);
+
+/** F3.12: the entry's reversal waits as a draft of the month. */
+const waitsReversal = (rows: Row[], r: Row) => r.kind === 'entry' && rows.some((x) => x.kind === 'draft' && sameId(x.reverses_id, r.entry_id));
+
+/** F3.14, P9.6: the strike of a reversed entry; it plays the first time the entry shows after its reversal was validated,
+ * and only then: shown again, or under reduced motion, it is drawn at once. */
+function Strike({ entry }: { entry: string }) {
+  const [play] = useState(() => pendingStrikes().has(entry));
+  useEffect(() => { pendingStrikes().delete(entry); }, [entry]);
+  return <i className={play ? 'strike play' : 'strike'} aria-hidden="true"></i>;
 }
 
 /** P8.7: core.entry_reverse answers with the reversal draft's id; an answer without one takes the path of a lost answer. */
@@ -83,8 +105,6 @@ export function JournalScreen({ session }: { session: Session }) {
   const [skipped, setSkipped] = useState<Skipped[]>([]);
   const [asking, setAsking] = useState<Asking | null>(null);
   const [reason, setReason] = useState('');
-  // F3.14, P9.6: the entries whose reversal this session validated: the strike plays once, when each first shows
-  const [strikes, setStrikes] = useState<string[]>([]);
   // P8.7: while the books are read again, what shows may be old: nothing is picked on it
   const reading = useReading();
   const outcome = useOutcome(ACTIONS);
@@ -119,45 +139,49 @@ export function JournalScreen({ session }: { session: Session }) {
   const canValidate = session.role === 'finance_manager';
   const canReverse = session.role === 'accountant';
   const busy = outcome.busy || reading;
-  // F3.14: the entries a validation just reversed (`made`: the keys of the new entries)
-  const reversedBy = (made: string[]) => {
-    const now = peek<Month>('core', 'journal_month')?.rows ?? [];
-    const refs = now.filter((x) => made.includes(x.key) && x.reverses !== null).map((x) => x.reverses);
-    return now.filter((x) => x.kind === 'entry' && refs.includes(x.number) && x.reversed_by !== null).map((x) => x.key);
-  };
-  const strike = (made: string[]) => {
-    const keys = reversedBy(made);
-    if (keys.length) setStrikes((s) => [...s, ...keys]);
-  };
-  const ask = (what: Asking['what'], r: Row) => { if (!busy) { setAsking({ what, key: r.key }); setReason(''); } };
+  // P9.6: the stamp is the moment of a validation, never of another action
+  const stamping = outcome.moment && (outcome.action === 'validate' || outcome.action === 'validate-all');
+  // F3.9, F3.12: what the panel may still ask for, on the books as they show now
+  const reversible = (r: Row) => canReverse && r.kind === 'entry' && r.entry_id !== null && r.reversed_by === null && r.reverses === null
+    && !waitsReversal(rows, r);
+  const askable = (what: Asking['what'], r: Row) => (what === 'reverse' ? reversible(r) : canValidate && r.kind === 'draft');
+  const ask = (what: Asking['what'], r: Row) => { if (!busy && askable(what, r)) { setAsking({ what, key: r.key }); setReason(''); } };
   const close = () => { setAsking(null); setReason(''); };
+  // the new books no longer allow what the panel asks for (reversed meanwhile, its reversal waiting, posted): it closes
+  const askedRow = asking ? rows.find((r) => r.key === asking.key) : undefined;
+  if (asking && !reading && !(askedRow && askable(asking.what, askedRow))) close();
+  // F3.14: once the database accepts the validation of a reversal, the entry it reverses strikes the first time it shows
+  const willStrike = (r: Row) => { if (r.reverses_id !== null) pendingStrikes().add(`e${String(r.reverses_id)}`); };
   // F3.9, C8.3, P8.4: one approval at the version the panel shows; the panel follows the draft into its entry, and the
   // stamp plays once the new month shows it validated (P9.6). F3.11: a refusal reads the books again.
   const validate = (r: Row) => {
     if (r.draft_id === null || r.version === null || busy) return;
     const made: string[] = [];
-    void act('validate', [async () => { made.push(`e${await rpcId('core', 'draft_approve', { id: r.draft_id, version: r.version })}`); }],
-      () => made.every((k) => peek<Month>('core', 'journal_month')?.rows.some((x) => x.key === k) ?? false))
-      .then(() => { if (made.length) { setJust(made); setPicked(made[0] ?? null); strike(made); } });
+    void act('validate', [async () => {
+      made.push(`e${await rpcId('core', 'draft_approve', { id: r.draft_id, version: r.version })}`);
+      willStrike(r);
+    }], () => made.every((k) => peek<Month>('core', 'journal_month')?.rows.some((x) => x.key === k) ?? false), { refusalRereads: true })
+      .then(() => { if (made.length) { setJust(made); setPicked(made[0] ?? null); } });
   };
   // F3.9: Send back, with its reason, at the version the panel shows; the draft stays, sent back (C7.1)
   const sendBack = (r: Row) => {
     if (r.draft_id === null || r.version === null || busy || reasonLength(reason) < 10) return;
     let sent = false;
     void act('send-back', [async () => { await rpc('core', 'draft_reject', { id: r.draft_id, version: r.version, reason }); sent = true; }],
-      () => peek<Month>('core', 'journal_month')?.rows.some((x) => x.key === r.key && x.status === 'rejected') ?? false)
+      () => peek<Month>('core', 'journal_month')?.rows.some((x) => x.key === r.key && x.status === 'rejected') ?? false,
+      { refusalRereads: true })
       .then(() => { if (sent) close(); });
   };
   // F3.12, C9.1: the reversal draft, then its submit (C7.19), so that a finance manager can validate it; the panel follows it.
   // A refused submit leaves it a draft, and the refusal shows.
   const reverse = (r: Row) => {
-    if (r.entry_id === null || busy) return;
+    if (r.entry_id === null || busy || !reversible(r)) return;
     let made = '';
     void act('reverse', [
       async () => { made = await reverseId(r.entry_id as number | string); },
       async () => { await rpc('core', 'draft_submit', { id: made }); },
     ], () => peek<Month>('core', 'journal_month')?.rows.some((x) => x.key === `d${made}` && x.status === 'submitted') ?? false)
-      .then(() => { if (made) { close(); setPicked(`d${made}`); } });
+      .then(() => { if (made) { close(); setPicked(`d${made}`); setDay(null); } });
   };
   // F3.10: every draft of the month, in its order; one not submitted is skipped before any call, one the database refuses
   // as the maker's own, changed or blocked is skipped with that reason, and the others are validated. A lost answer stops
@@ -176,13 +200,14 @@ export function JournalScreen({ session }: { session: Session }) {
       return [async () => {
         try {
           made.push(`e${await rpcId('core', 'draft_approve', { id: r.draft_id, version: r.version })}`);
+          willStrike(r);
         } catch (e) {
           if (!(e instanceof ApiError) || e.code === '') throw e;
           skip.push({ what: what(r), why: SKIP[e.code] ?? 'blocked' });
         }
       }];
     });
-    void act('validate-all', calls, () => made.length > 0).then(() => { setJust(made); setSkipped(skip); strike(made); });
+    void act('validate-all', calls, () => made.length > 0).then(() => { setJust(made); setSkipped(skip); });
   };
 
   return (
@@ -257,18 +282,14 @@ export function JournalScreen({ session }: { session: Session }) {
                 <div className="wday-items">
                   {items.map((r) => {
                     const struck = r.reversed_by !== null;
-                    const plays = struck && strikes.includes(r.key);
                     return (
                       <button key={r.key} type="button" className={r.kind === 'draft' ? 'item draft' : 'item'} aria-pressed={r === selected}
                         onClick={() => choose(r, d)}>
                         <b className={struck ? 'item-piece struck' : 'item-piece'}>{piece(r)}</b>
                         <span className="item-text"><span className="item-party">{r.party ?? ''}</span> <span className="item-label">{r.label}</span></span>
-                        {struck ? (
-                          <i className={plays ? 'strike play' : 'strike'} aria-hidden="true"
-                            onAnimationEnd={plays ? () => setStrikes((s) => s.filter((k) => k !== r.key)) : undefined}></i>
-                        ) : null}
+                        {struck ? <Strike entry={r.key} /> : null}
                         <span className={struck ? 'item-amt struck' : 'item-amt'}>
-                          {outcome.moment && just.includes(r.key) ? (
+                          {stamping && just.includes(r.key) ? (
                             <span className="mini" ref={(el) => { el?.style.setProperty('--delay', `${just.indexOf(r.key) * 0.22}s`); }}>
                               {r.checker ? initials(r.checker) : ''}
                             </span>
@@ -286,9 +307,8 @@ export function JournalScreen({ session }: { session: Session }) {
         <aside aria-label="Selected entry" className="sel">
           {selected ? (
             <Panel r={selected} today={m.as_of} canValidate={canValidate} canReverse={canReverse}
-              stamped={outcome.moment && just.includes(selected.key)}
-              waiting={rows.some((x) => x.kind === 'draft' && selected.kind === 'entry' && x.reverses === selected.number)}
-              asking={asking?.key === selected.key ? asking.what : null} reason={reason} busy={busy} onReason={setReason}
+              stamped={stamping && just.includes(selected.key)} waiting={waitsReversal(rows, selected)}
+              asking={asking?.key === selected.key && askable(asking.what, selected) ? asking.what : null} reason={reason} busy={busy} onReason={setReason}
               onAsk={(what) => ask(what, selected)} onCancel={close} onValidate={() => validate(selected)}
               onSendBack={() => sendBack(selected)} onReverse={() => reverse(selected)} />
           ) : null}

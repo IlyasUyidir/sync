@@ -16,21 +16,21 @@ const ilyas: Session = { userId: 'u1', fullName: 'Ilyas Bouazza', role: 'finance
 const aya: Session = { userId: 'u2', fullName: 'Aya Baha', role: 'accountant', today: '2025-06-29' as IsoDate, demo: true };
 
 type R = { key: string; day: number; kind?: 'entry' | 'draft'; debit?: string; credit?: string; label?: string; status?: string;
-  reason?: string; reverses?: string };
+  reason?: string; reverses?: string; id?: number; reversesId?: number; number?: string };
 
 /** A month as the API client reads it: amounts keep the text the database wrote. */
 function month(rows: R[]): Month {
-  const rs = rows.map((r) => {
+  const rs = rows.map((r, i) => {
     const [debit = '100.00', credit = debit] = [r.debit, r.credit];
     const kind = r.kind ?? 'entry';
     return {
-      key: r.key, kind, journal: 'OD', date: `2025-06-${String(r.day).padStart(2, '0')}`, number: kind === 'entry' ? r.key : null,
+      key: r.key, kind, journal: 'OD', date: `2025-06-${String(r.day).padStart(2, '0')}`, number: kind === 'entry' ? r.number ?? r.key : null,
       piece_ref: kind === 'draft' ? r.key : null, label: r.label ?? r.key, party: null, status: r.status ?? (kind === 'entry' ? 'validated' : 'draft'),
       receipt: false, document: null, debit: `__A${debit}`, credit: `__A${credit}`, balanced: debit === credit,
       amount: `__A${Number(debit) > Number(credit) ? debit : credit}`, difference: `__A${(Number(debit) - Number(credit)).toFixed(2)}`,
       maker: 'Aya Baha', checker: kind === 'entry' ? 'Ilyas Bouazza' : null, validated_at: null,
-      checkers: kind === 'draft' ? ['Ilyas Bouazza'] : null, reversed_by: null, reverses: r.reverses ?? null,
-      draft_id: kind === 'draft' ? `id-${r.key}` : null, version: kind === 'draft' ? 1 : null, entry_id: kind === 'entry' ? 7 : null,
+      checkers: kind === 'draft' ? ['Ilyas Bouazza'] : null, reversed_by: null, reverses: r.reverses ?? null, reverses_id: r.reversesId ?? null,
+      draft_id: kind === 'draft' ? `id-${r.key}` : null, version: kind === 'draft' ? 1 : null, entry_id: kind === 'entry' ? r.id ?? i + 1 : null,
       reason: r.reason ?? null,
       lines: [{ account_no: '6131', account: 'Locations', label: null, tax_code: null, debit: `__A${debit}`, credit: '__A0.00' },
         { account_no: '5141', account: 'Banques', label: null, tax_code: null, debit: '__A0.00', credit: `__A${credit}` }],
@@ -135,7 +135,8 @@ describe('Journal', () => {
     expect(j.el.querySelector('.mirror .line .line-amt')?.textContent).toBe('120,00');
     await j.click('Cancel');
     expect(j.el.querySelector('.mirror')).toBeNull();
-    const w = await open(month([{ key: 'OD-0001', day: 27 }, { key: 'R-1', day: 29, kind: 'draft', status: 'submitted', reverses: 'OD-0001' }]), aya);
+    const w = await open(month([{ key: 'OD-0001', day: 27, id: 44 },
+      { key: 'R-1', day: 29, kind: 'draft', status: 'submitted', reverses: 'OD-0001', reversesId: 44 }]), aya);
     await w.click('OD-0001');
     expect([w.button('Reverse'), w.el.querySelector('aside .reversed-by')?.textContent]).toEqual([undefined, 'reversal waiting']);
   });
@@ -145,5 +146,25 @@ describe('Journal', () => {
     expect([fm.button('Reverse'), fm.button('Send back')]).toEqual([undefined, undefined]);
     const acc = await open(month([{ key: 'D-1', day: 24, kind: 'draft', status: 'submitted' }]), aya);
     expect(acc.el.querySelectorAll('aside .sel-actions button')).toHaveLength(0);
+  });
+
+  test('C8.22, F3.12 refs repeat each fiscal year: a reversal waits for the entry of its id, not for another of the same ref', async () => {
+    // entry 44 of 2025 (out of this month) is being reversed; entry 45 of this year has the same ref
+    const j = await open(month([{ key: 'e45', number: 'OD-0001', day: 27, id: 45 },
+      { key: 'R-1', day: 29, kind: 'draft', status: 'submitted', reverses: 'OD-0001', reversesId: 44 }]), aya);
+    await j.click('OD-0001');
+    expect([j.el.querySelector('aside .reversed-by'), j.button('Reverse')?.textContent]).toEqual([null, 'Reverse']);
+  });
+
+  test('F3.12 an open mirror closes once the books show the entry\'s reversal waiting (another session, a lost answer)', async () => {
+    const j = await open(month([{ key: 'OD-0001', day: 27, id: 44 }]), aya);
+    await j.click('Reverse');
+    expect(j.el.querySelector('.mirror')).not.toBeNull();
+    books.month = month([{ key: 'OD-0001', day: 27, id: 44 },
+      { key: 'R-1', day: 29, kind: 'draft', status: 'draft', reverses: 'OD-0001', reversesId: 44 }]);
+    await j.render();
+    await j.click('OD-0001');
+    const actions = [...j.el.querySelectorAll('aside .sel-actions > *')].map((b) => b.textContent);
+    expect([j.el.querySelector('.mirror'), actions]).toEqual([null, ['reversal waiting']]);
   });
 });

@@ -54,6 +54,12 @@ export function isReading(): boolean {
   return reading !== null;
 }
 
+/** P8.7: resolves once no read of the books is under way: a later step of an action waits for it, so it never acts on what
+ * a read now under way may change. */
+export async function settled(): Promise<void> {
+  while (reading !== null) await reading;
+}
+
 function subscribe(f: () => void): () => void {
   listeners.add(f);
   return () => { listeners.delete(f); };

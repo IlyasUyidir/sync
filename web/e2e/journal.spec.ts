@@ -57,18 +57,41 @@ test('F3-6 validating a draft the maker has withdrawn → SYNC-ECR-10, and the p
   await expect(panel(page)).toContainText('INV-000019');
   await expect(panel(page).locator('.stampin')).toHaveCount(0);
   expect(status(db, 'INV-000019')).toBe('draft');
+
+  await test.step('a validation refused as the finance manager\'s own draft reloads it too', async () => {
+    const own = freshCopy('sync_june_0', 'f3_6_own');
+    const api = await openJournal(page, own);
+    psql(own, "UPDATE core.draft_entry SET created_by = (SELECT id FROM core.app_user WHERE email = 'ilyas@sync-demo.ma') WHERE piece_ref = 'INV-000019'");
+    await page.getByRole('button', { name: 'INV-000019 Acme SARL Sale Acme SARL 6 360,00', exact: true }).click();
+    await panel(page).getByRole('button', { name: 'Validate', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('SYNC-PERM-02');
+    await expect.poll(() => api.calls.slice(api.calls.lastIndexOf('draft_approve'))).toEqual(['draft_approve', 'journal_month']);
+  });
 });
 
 test('F3-4 reject without a reason → refused', async ({ page }) => {
   const db = freshCopy('sync_june_0', 'f3_4');
-  await openJournal(page, db);
+  const api = await openJournal(page, db);
+  // a validation first: its stamp must not play again when another draft is sent back (P9.6)
+  await page.getByRole('button', { name: /^ES-25-0624 .* 430,20$/ }).click();
+  await panel(page).getByRole('button', { name: 'Validate', exact: true }).click();
+  await expect(page.locator('.mini')).toHaveCount(1);
   await page.getByRole('button', { name: 'INV-000019 Acme SARL Sale Acme SARL 6 360,00', exact: true }).click();
   await panel(page).getByRole('button', { name: 'Send back', exact: true }).click();
   const send = panel(page).getByRole('button', { name: 'Send back', exact: true });
   const reason = panel(page).getByLabel('Why it goes back');
-  await reason.fill('   Too short   ');
-  await expect(panel(page)).toContainText('1 more character');
   await expect(send).toBeDisabled();
+  for (const r of ['          ', '   Too short   ']) {
+    await reason.fill(r);
+    await expect(send).toBeDisabled();
+  }
+  await expect(panel(page)).toContainText('1 more character');
+  await reason.fill('Ten chars!');
+  await expect(send).toBeEnabled();
+  await reason.fill('');
+  await expect(send).toBeDisabled();
+  await send.click({ force: true });
+  expect(api.calls).not.toContain('draft_reject');
   // the database refuses it too, from any client
   const id = psql(db, "SELECT id FROM core.draft_entry WHERE piece_ref = 'INV-000019'");
   const version = psql(db, "SELECT version FROM core.draft_entry WHERE piece_ref = 'INV-000019'");
@@ -83,6 +106,7 @@ test('F3-4 reject without a reason → refused', async ({ page }) => {
   await expect(panel(page).locator('.sent-back')).toHaveText('Sent backThe amount is 6 630,00 on the invoice');
   expect(status(db, 'INV-000019')).toBe('rejected');
   await expect(panel(page).getByLabel('Why it goes back')).toHaveCount(0);
+  await expect(page.locator('.mini')).toHaveCount(0);
 });
 
 test('F3-12 Reverse shows the mirror first; the reversal waits submitted; once validated, the entry is struck and names it', async ({ page }) => {
@@ -99,15 +123,32 @@ test('F3-12 Reverse shows the mirror first; the reversal waits submitted; once v
     await row.click();
     await panel(page).getByRole('button', { name: 'Reverse', exact: true }).click();
     await expect(panel(page).locator('.mirror-head')).toHaveText('Reversal of ACH-001529/06/2025');
-    await expect(panel(page).locator('.mirror .line')).toHaveText([/^4411 Fournisseurs\s*2 880,00$/, /^6142 Transports\s*2 400,00$/, /^34552 .*480,00$/]);
+    // each amount in its column: 4411 now on the debit side, 6142 and 34552 on the credit side
+    const cells = await panel(page).locator('.mirror .line').evaluateAll((ls) =>
+      ls.map((l) => [...l.children].map((c) => c.textContent?.trim() ?? '')).map(([name = '', d, c]) => [name.split(' ')[0], d, c]));
+    expect(cells).toEqual([['4411', '2 880,00', ''], ['6142', '', '2 400,00'], ['34552', '', '480,00']]);
     expect(reversal()).toBe('');
     await panel(page).getByRole('button', { name: 'Reverse', exact: true }).click();
     await expect(panel(page).locator('.sel-meta')).toContainText('29/06/2025');
+    // F3.17: the panel follows the reversal draft, and its day shows
+    await expect(page.locator('.strip-day[aria-pressed="true"] .strip-d')).toHaveText('29');
     expect(reversal()).toBe('submitted');
     await page.getByRole('button', { name: 'T 19', exact: true }).click();
     await row.click();
     await expect(panel(page).locator('.reversed-by')).toHaveText('reversal waiting');
     await expect(panel(page).getByRole('button', { name: 'Reverse', exact: true })).toHaveCount(0);
+  });
+
+  await test.step('reversed meanwhile in another session: the refusal, then the books read again show it waiting', async () => {
+    await page.getByRole('button', { name: 'T 12', exact: true }).click();
+    await page.getByRole('button', { name: /^CAI-0001 .* 960,00$/ }).click();
+    await panel(page).getByRole('button', { name: 'Reverse', exact: true }).click();
+    const id = psql(db, "SELECT id FROM core.entry WHERE ref = 'CAI-0001'");
+    expect(callAs(db, AYA, 'core', 'entry_reverse', { entry_id: id }).status).toBe(200);
+    await panel(page).getByRole('button', { name: 'Reverse', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('SYNC-ECR-11');
+    await expect(panel(page).locator('.sel-actions')).toHaveText('reversal waiting');
+    await expect(panel(page).locator('.mirror')).toHaveCount(0);
   });
 
   await test.step('a plugin refusal shows as returned, and nothing is written', async () => {
@@ -126,18 +167,32 @@ test('F3-12 Reverse shows the mirror first; the reversal waits submitted; once v
     await expect(panel(page).locator('.stampin')).toHaveCount(1);
     expect(reversal()).toBe('posted');
     const ref = psql(db, "SELECT ref FROM core.entry WHERE label = 'Reversal of ACH-0015'");
-    // P9.7: with reduced motion the strike shows its end at once, and stays the moment's until motion plays it
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => {
+      const w = window as unknown as { starts: number };
+      w.starts = 0;
+      document.addEventListener('animationstart', (e) => { if (e.animationName === 'strike') w.starts += 1; }, true);
+    });
+    const starts = () => page.evaluate(() => (window as unknown as { starts: number }).starts);
+    // kept across screens until the entry first shows
+    await page.getByRole('link', { name: 'Inbox' }).click();
+    await page.getByRole('link', { name: 'Journal' }).click();
     await page.getByRole('button', { name: 'T 19', exact: true }).click();
-    await expect(page.locator('.item .strike.play')).toHaveCount(1);
+    const play = page.locator('.item .strike.play');
+    expect(await play.evaluate((el) => { const c = getComputedStyle(el); return [c.animationName, c.animationDuration, c.animationDelay, c.animationTimingFunction]; }))
+      .toEqual(['strike', '0.5s', '0.1s', 'cubic-bezier(0.6, 0, 0.3, 1)']);
+    await expect.poll(starts).toBe(1);
     await row.click();
     await expect(panel(page).locator('.reversed-by')).toHaveText(`reversed by ${ref}`);
-    // the strike plays once: once drawn, shown again, it is there at once
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await expect(page.locator('.strike.play')).toHaveCount(0);
+    // once: shown again, or under reduced motion, it is drawn at once
     await page.getByRole('button', { name: 'T 26', exact: true }).click();
+    await page.getByRole('button', { name: 'T 19', exact: true }).click();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'T 26', exact: true }).click();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.getByRole('button', { name: 'T 19', exact: true }).click();
     await expect(page.locator('.item .strike')).toHaveCount(1);
     await expect(page.locator('.strike.play')).toHaveCount(0);
+    await page.waitForTimeout(700);
+    expect(await starts()).toBe(1);
   });
 });
