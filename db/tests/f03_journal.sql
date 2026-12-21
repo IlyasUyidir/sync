@@ -223,8 +223,11 @@ BEGIN
   RETURN NEXT cmp_ok(clock_timestamp() - start, '<', interval '1 second', 'the first page of a filter, under a second');
   RETURN NEXT is(jsonb_array_length(m -> 'lines'), 50, 'a page of 50');
   start := clock_timestamp();
-  m := t.lines('aya', format('account => ''34552'', after => %L', m ->> 'next'));
-  RETURN NEXT cmp_ok(clock_timestamp() - start, '<', interval '1 second', 'and the next page too');
+  m := t.lines('aya', format('account => ''6125'', amount_from => 50, search => ''rent'', after => %L', m ->> 'next'));
+  RETURN NEXT cmp_ok(clock_timestamp() - start, '<', interval '1 second', 'and its next page too');
+  RETURN NEXT is(ARRAY(SELECT l ->> 'key' FROM jsonb_array_elements(m -> 'lines') l),
+                 ARRAY(SELECT 'l' || l.id FROM core.entry_line l JOIN core.entry x ON x.id = l.entry_id WHERE l.account_no = '6125'
+                        ORDER BY x.entry_date DESC, x.id DESC LIMIT 50 OFFSET 50), 'the 50 lines after them');
   start := clock_timestamp();
   m := t.lines('aya', 'search => ''nothing like this''');
   RETURN NEXT cmp_ok(clock_timestamp() - start, '<', interval '1 second', 'a filter nothing matches reads every line, under a second');
@@ -238,6 +241,7 @@ DECLARE
   p2 jsonb;
   e bigint;
   keys text[];
+  bad text;
 BEGIN
   PERFORM t.today('2025-06-29');
   FOR i IN 1..30 LOOP PERFORM t.posted('2025-06-01'::date + (i % 20), 10 * i); END LOOP;    -- 60 lines
@@ -259,22 +263,85 @@ BEGIN
                  ARRAY[e::text], 'status reversed: the entry that has a reversal');
   RETURN NEXT ok(NOT EXISTS (SELECT 1 FROM jsonb_array_elements(t.lines('omar', 'status => ''validated''') -> 'lines') l WHERE l ->> 'entry_id' = e::text),
                  'status validated: not it');
-  RETURN NEXT is(jsonb_array_length(t.lines('omar', 'date_from => ''2025-06-25'', date_to => ''2025-06-25'', amount_from => 7, amount_to => 7') -> 'lines'), 2,
-                 'a date range and an amount range');
-  RETURN NEXT is(jsonb_array_length(t.lines('omar', 'journal => ''ACH''') -> 'lines'), 0, 'another journal');
-  RETURN NEXT is(jsonb_array_length(t.lines('omar', 'party => ''atl''') -> 'lines'), 0, 'a party name nobody has');
-  RETURN NEXT ok(jsonb_array_length(t.lines('omar', format('search => %L', (SELECT lower(ref) FROM core.entry WHERE id = e))) -> 'lines') >= 2,
-                 'text: the entry ref, in any case');
   RETURN NEXT is((t.run('omar', 'SELECT core.journal_lines(status => ''posted'')')).code, '22023', 'an unknown status is refused');
-  RETURN NEXT is((t.run('omar', 'SELECT core.journal_lines(after => ''1; DROP'')')).code, '22023', 'so is a page key it did not give');
+  RETURN NEXT is((t.run('omar', 'SELECT core.journal_lines(after => ''1; DROP'')')).code, '22023', 'so is a malformed page key');
+  FOREACH bad IN ARRAY ARRAY['amount_from => 2.700', 'amount_to => 2.700', 'amount_from => -5', 'amount_to => -5'] LOOP
+    RETURN NEXT is((t.run('omar', format('SELECT core.journal_lines(%s)', bad))).code, '22023', 'refused, as the screen does (G2): ' || bad);
+  END LOOP;
   RETURN NEXT is((t.run('admin', 'SELECT core.journal_lines()')).code, '42501', 'the sysadmin cannot read the list');
   -- F3.22: one entry, as a row of the month
-  RETURN NEXT is(t.must('omar', format('SELECT core.journal_entry(%s)', e))::jsonb - 'validated_at',
-                 (SELECT r FROM jsonb_array_elements(t.month('omar') -> 'rows') r WHERE r ->> 'key' = 'e' || e) - 'validated_at'
+  RETURN NEXT is(t.must('omar', format('SELECT core.journal_entry(%s)', e))::jsonb,
+                 (SELECT r FROM jsonb_array_elements(t.month('omar') -> 'rows') r WHERE r ->> 'key' = 'e' || e)
                    || '{"reversal_waiting": false}', 'one entry: the panel''s row, as the month gives it');
   e := (SELECT max(id) FROM core.entry WHERE reverses_entry_id IS NULL AND id NOT IN (SELECT reverses_entry_id FROM core.entry WHERE reverses_entry_id IS NOT NULL));
   PERFORM t.must('aya', format('SELECT core.entry_reverse(%s)', e));
   RETURN NEXT is(t.must('aya', format('SELECT core.journal_entry(%s)', e))::jsonb ->> 'reversal_waiting', 'true', 'its reversal waiting, as a draft');
   RETURN NEXT is((t.run('admin', format('SELECT core.journal_entry(%s)', e))).code, '42501', 'the sysadmin cannot read it');
+END
+$$;
+
+-- The lines a filter gives, as `entry label:line number`, in the list's order.
+CREATE FUNCTION t.found(args text) RETURNS text
+  LANGUAGE sql
+  RETURN (SELECT coalesce(string_agg(format('%s:%s', x.label, l.line_no), ' ' ORDER BY n), '')
+            FROM jsonb_array_elements(t.lines('omar', args) -> 'lines') WITH ORDINALITY j(v, n)
+            JOIN core.entry_line l ON 'l' || l.id = v ->> 'key' JOIN core.entry x ON x.id = l.entry_id);
+
+CREATE FUNCTION test."F3-15 each filter gives the lines that match and no other; a page may end inside an entry"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  r record;
+  p jsonb;
+  k text;
+  keys text[] := '{}';
+BEGIN
+  PERFORM t.today('2025-06-29');
+  -- three entries that differ in every filter, written with the triggers off: only the reading is tested (as F3-7)
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO core.entry (fiscal_year_id, journal_code, number, entry_date, label, piece_ref, draft_id, created_by, validated_by, validated_at)
+  SELECT y.id, v.j, v.n, v.d, v.l, v.p, gen_random_uuid(), t.uid('aya'), t.uid('ilyas'), now()
+    FROM core.fiscal_year y, (VALUES ('ACH', 71, date '2025-06-10', 'One', 'PX-1'), ('OD', 72, date '2025-06-11', 'Two', 'PX-2'),
+                                     ('OD', 73, date '2025-06-12', 'Three', 'PY-3')) v(j, n, d, l, p)
+   WHERE v.d BETWEEN y.starts_on AND y.ends_on;
+  INSERT INTO core.entry_line (entry_id, line_no, account_no, debit, credit, party_id, label)
+  SELECT e.id, v.n, v.a, v.d, v.c, CASE WHEN v.party THEN t.party('Atlas') END, v.l
+    FROM core.entry e JOIN (VALUES
+      ('One', 1, '6131', 10, 0, false, NULL), ('One', 2, '4411', 0, 10, true, NULL),
+      ('Two', 1, '6125', 20, 0, false, 'Water bill'), ('Two', 2, '5141', 0, 20, false, NULL),
+      ('Three', 1, '6131', 30, 0, false, NULL), ('Three', 2, '5141', 0, 30, false, NULL)) v(e, n, a, d, c, party, l) ON v.e = e.label;
+  SET LOCAL session_replication_role = origin;
+  FOR r IN SELECT * FROM (VALUES
+      ('', 'Three:1 Three:2 Two:1 Two:2 One:1 One:2'),
+      ('journal => ''ACH''', 'One:1 One:2'),
+      ('date_from => ''2025-06-11''', 'Three:1 Three:2 Two:1 Two:2'),
+      ('date_to => ''2025-06-11''', 'Two:1 Two:2 One:1 One:2'),
+      ('account => ''61''', 'Three:1 Two:1 One:1'),
+      ('party => ''aTL''', 'One:2'),
+      ('amount_from => 20', 'Three:1 Three:2 Two:1 Two:2'),
+      ('amount_to => 20', 'Two:1 Two:2 One:1 One:2'),
+      ('search => ''tHREE''', 'Three:1 Three:2'),
+      ('search => ''water''', 'Two:1'),
+      ('search => ''px-''', 'Two:1 Two:2 One:1 One:2'),
+      ('search => ''ach-0071''', 'One:1 One:2')) v(args, want) LOOP
+    RETURN NEXT is(t.found(r.args), r.want, coalesce(nullif(r.args, ''), 'no filter'));
+  END LOOP;
+  -- F3.3: 20 entries of 3 lines after these: line 50 is the second of its entry, and the next page starts at its third
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO core.entry (fiscal_year_id, journal_code, number, entry_date, label, piece_ref, draft_id, created_by, validated_by, validated_at)
+  SELECT y.id, 'OD', 100 + n, '2025-06-20', 'Long ' || n, 'L-' || n, gen_random_uuid(), t.uid('aya'), t.uid('ilyas'), now()
+    FROM core.fiscal_year y, generate_series(1, 20) n WHERE date '2025-06-20' BETWEEN y.starts_on AND y.ends_on;
+  INSERT INTO core.entry_line (entry_id, line_no, account_no, debit, credit)
+  SELECT e.id, v.n, v.a, v.d, v.c FROM core.entry e, (VALUES (1, '6131', 100, 0), (2, '34552', 20, 0), (3, '5141', 0, 120)) v(n, a, d, c)
+   WHERE e.label LIKE 'Long %';
+  SET LOCAL session_replication_role = origin;
+  LOOP
+    p := t.lines('omar', format('after => %L', k));
+    keys := keys || ARRAY(SELECT l ->> 'key' FROM jsonb_array_elements(p -> 'lines') l);
+    k := p ->> 'next';
+    EXIT WHEN k IS NULL;
+    RETURN NEXT matches(k, '\.2$', 'the page ends inside an entry');
+  END LOOP;
+  RETURN NEXT is(keys, ARRAY(SELECT 'l' || l.id FROM core.entry_line l JOIN core.entry x ON x.id = l.entry_id
+                              ORDER BY x.entry_date DESC, x.id DESC, l.line_no), 'every line once, in order, across it');
 END
 $$;

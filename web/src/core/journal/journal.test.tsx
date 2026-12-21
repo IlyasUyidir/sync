@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { parseJson } from '../api/client';
 import type { IsoDate } from '../format';
 import type { Session } from '../session/session';
-import { amountArg } from './JournalList';
+import { amountArg, dateArg } from './JournalList';
 import { JournalScreen, reasonLength, type Month } from './JournalScreen';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -180,6 +180,53 @@ describe('Journal', () => {
   test('F3.21 an amount as typed reaches the database as text, or not at all', () => {
     expect([amountArg('1 200,50'), amountArg('480'), amountArg('0.5'), amountArg('\u202f2\u202f880,00')]).toEqual(['1200.50', '480', '0.5', '2880.00']);
     expect([amountArg(''), amountArg('  '), amountArg('12,345'), amountArg('1e3'), amountArg('-5')]).toEqual([null, null, undefined, undefined, undefined]);
+  });
+
+  test('G3.1 a date is typed as dd/mm/yyyy, and is one only if a calendar has it', () => {
+    expect([dateArg('12/06/2025'), dateArg(' 29/02/2024 '), dateArg('')]).toEqual(['2025-06-12', '2024-02-29', null]);
+    expect(['31/06/2025', '29/02/2025', '06/31/2025', '12/06/25', '12/06', '2025-06-12', '01/01/0000'].map(dateArg)).toEqual(Array(7).fill(undefined));
+  });
+
+  test('F3.22 on untouched filters a next page stays, though the screen renders again', async () => {
+    books.lines = { next: '2025-06-01.1.2', lines: [] };
+    const j = await open(month([{ key: 'OD-0001', day: 27 }]), aya);
+    await j.click('List');
+    await j.click('Next 50');
+    const after = () => (books.asked.journal_lines as { after: string | null }).after;
+    expect(after()).toBe('2025-06-01.1.2');
+    await j.render();
+    await act(async () => { await new Promise((r) => setTimeout(r, 350)); });
+    await j.render();
+    expect(after()).toBe('2025-06-01.1.2');
+  });
+
+  test('F1.12, F3.22 an amount shows as it was read; a date or an amount that is not one is marked, and nothing is asked', async () => {
+    books.lines = { next: null, lines: [] };
+    const j = await open(month([{ key: 'OD-0001', day: 27 }]), aya);
+    await j.click('List');
+    const field = (label: string) => {
+      const id = [...j.el.querySelectorAll('label')].find((l) => l.textContent === label)?.htmlFor;
+      return j.el.querySelector<HTMLInputElement>(`[id="${id ?? ''}"]`);
+    };
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    const type = async (label: string, v: string) => {
+      await act(async () => { set?.call(field(label), v); field(label)?.dispatchEvent(new Event('input', { bubbles: true })); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 350)); });
+      const hint = field(label)?.getAttribute('aria-describedby');
+      return [field(label)?.getAttribute('aria-invalid'), hint ? j.el.querySelector(`[id="${hint}"]`)?.textContent : null];
+    };
+    const asked = () => books.asked.journal_lines as { amount_to: string | null; date_from: string | null } | null;
+    expect([field('From')?.value, field('To')?.value]).toEqual(['01/06/2025', '30/06/2025']);
+    expect(await type('to', '1200,5')).toEqual(['false', '1 200,50']);
+    expect(asked()?.amount_to).toBe('1200.5');
+    expect(await type('to', '2,700')).toEqual(['true', 'As 2 700,00']);
+    expect([asked(), j.el.querySelector('.lempty')?.textContent]).toEqual([null, 'One of the filters is not a date or an amount.']);
+    expect(await type('to', '')).toEqual(['false', null]);
+    expect(asked()?.amount_to).toBeNull();
+    expect(await type('From', '31/06/2025')).toEqual(['true', 'As 29/06/2025']);
+    expect(asked()).toBeNull();
+    await type('From', '12/06/2025');
+    expect(asked()?.date_from).toBe('2025-06-12');
   });
 
   test('F3.22 List shows the lines; the filters reach the database once typing pauses; a line opens its entry', async () => {

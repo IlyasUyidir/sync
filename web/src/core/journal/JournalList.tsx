@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useRpc } from '../api/useRpc';
 import { formatAmount, formatDate, isZero, type Amount, type IsoDate } from '../format';
 
@@ -10,72 +10,113 @@ export type ListLine = {
 };
 type Page = { lines: ListLine[]; next: string | null };
 
-/** F3.2: the filters as typed; empty means left out. */
+/** F3.2: the filters as typed (a date as dd/mm/yyyy, G3.1); empty means left out. */
 export type Filters = {
   from: string; to: string; account: string; party: string; status: '' | 'validated' | 'reversed'; amountFrom: string;
   amountTo: string; text: string;
 };
 export const noFilters = (from: IsoDate, to: IsoDate): Filters =>
-  ({ from, to, account: '', party: '', status: '', amountFrom: '', amountTo: '', text: '' });
+  ({ from: formatDate(from), to: formatDate(to), account: '', party: '', status: '', amountFrom: '', amountTo: '', text: '' });
 
-/** F3.21: an amount as typed (spaces between thousands, a comma or a point), as text the database reads; null if it is
- * not one (P8.3: never through a float). */
+/** F3.21: an amount as typed (spaces between thousands, a comma or a point), as text the database reads; null when empty,
+ * undefined if it is not one (P8.3: never through a float). */
 export function amountArg(typed: string): string | null | undefined {
   const t = typed.replace(/[\s\u00a0\u202f]/g, '');
   if (t === '') return null;
   return /^\d+(?:[.,]\d{1,2})?$/.test(t) ? t.replace(',', '.') : undefined;
 }
 
+/** G3.1: a date typed as dd/mm/yyyy, as the database reads it; null when empty, undefined if no calendar has it. */
+export function dateArg(typed: string): string | null | undefined {
+  const t = typed.trim();
+  if (t === '') return null;
+  const [, d, m, y] = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t) ?? [];
+  if (d === undefined || m === undefined || y === undefined) return undefined;
+  const iso = `${y}-${m}-${d}`;
+  const day = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  return day.toISOString().startsWith(iso) ? iso : undefined;
+}
+
 const orNull = (s: string) => (s.trim() === '' ? null : s.trim());
 
-/** F3.21: the call's arguments, always in the same order (the cache keys them). */
-function argsOf(journal: string, f: Filters, after: string | null): Record<string, unknown> {
-  return {
-    journal: journal === '' ? null : journal, date_from: f.from || null, date_to: f.to || null, account: orNull(f.account),
-    party: orNull(f.party), status: f.status || null, amount_from: amountArg(f.amountFrom) ?? null,
-    amount_to: amountArg(f.amountTo) ?? null, search: orNull(f.text), after,
+/** F3.21: the filters of the call as text, always in the same order (the cache keys them); null while a date or an amount
+ * is not one: a filter that cannot be read is never taken for one left out (F3.22). */
+function query(journal: string, f: Filters): string | null {
+  const q = {
+    journal: journal === '' ? null : journal, date_from: dateArg(f.from), date_to: dateArg(f.to), account: orNull(f.account),
+    party: orNull(f.party), status: f.status || null, amount_from: amountArg(f.amountFrom), amount_to: amountArg(f.amountTo),
+    search: orNull(f.text),
   };
+  return Object.values(q).includes(undefined) ? null : JSON.stringify(q);
 }
 
 const WAIT = 300;
+
+/** One filter: its label, its field and, under it, what the field was read as or what it takes. */
+function Field({ label, size, hint, children }: { label: string; size?: string; hint?: string; children: (id: string, hintId: string) => ReactNode }) {
+  const id = useId();
+  return (
+    <div className={size ? `f ${size}` : 'f'}>
+      <label htmlFor={id}>{label}</label>
+      {children(id, `${id}h`)}
+      {hint === undefined ? null : <span id={`${id}h`} className="fhint">{hint}</span>}
+    </div>
+  );
+}
 
 /** F3.2 to F3.4, F3.20 to F3.22: the filter bar and a page of lines; a line picks its entry. */
 export function JournalList({ journal, filters, onFilters, onClear, picked, onPick }: {
   journal: string; filters: Filters; onFilters: (f: Filters) => void; onClear: () => void; picked: string | null;
   onPick: (l: ListLine) => void;
 }) {
-  // the filters apply once typing pauses; a new filter starts at the first page
-  const [applied, setApplied] = useState({ journal, filters });
+  // the filters apply once typing pauses; a new filter, and only a new one, starts at the first page
+  const asked = query(journal, filters);
+  const [applied, setApplied] = useState(asked);
   const [pages, setPages] = useState<(string | null)[]>([null]);
   useEffect(() => {
-    const t = setTimeout(() => { setApplied({ journal, filters }); setPages([null]); }, WAIT);
+    if (asked === applied) return undefined;
+    const t = setTimeout(() => { setApplied(asked); setPages([null]); }, WAIT);
     return () => { clearTimeout(t); };
-  }, [journal, filters]);
-  const page = useRpc<Page>('core', 'journal_lines', argsOf(applied.journal, applied.filters, pages.at(-1) ?? null));
+  }, [asked, applied]);
+  const page = useRpc<Page>('core', 'journal_lines',
+    applied === null ? null : { ...JSON.parse(applied) as Record<string, unknown>, after: pages.at(-1) ?? null });
   const set = (k: keyof Filters) => (e: { target: { value: string } }) => { onFilters({ ...filters, [k]: e.target.value }); };
-  const bad = (typed: string) => amountArg(typed) === undefined;
+  const date = (label: string, k: 'from' | 'to') => {
+    const bad = dateArg(filters[k]) === undefined;
+    return (
+      <Field label={label} size="fs" {...(bad ? { hint: 'As 29/06/2025' } : {})}>{(id, hintId) => (
+        <input id={id} value={filters[k]} inputMode="numeric" placeholder="dd/mm/yyyy" aria-invalid={bad}
+          aria-describedby={bad ? hintId : undefined} onChange={set(k)} />)}</Field>
+    );
+  };
+  // F1.12: the amount as it was read
+  const amount = (label: string, k: 'amountFrom' | 'amountTo') => {
+    const read = amountArg(filters[k]);
+    const hint = read === undefined ? 'As 2 700,00' : read === null ? undefined : formatAmount(read as unknown as Amount);
+    return (
+      <Field label={label} size="fs" {...(hint === undefined ? {} : { hint })}>{(id, hintId) => (
+        <input id={id} value={filters[k]} inputMode="decimal" placeholder="0,00" aria-invalid={read === undefined}
+          aria-describedby={hint === undefined ? undefined : hintId} onChange={set(k)} />)}</Field>
+    );
+  };
 
   return (
     <>
       {/* P7.12: to approve */}
       <div className="fbar" role="search" aria-label="Filters">
-        <label className="f"><span>From</span><input type="date" value={filters.from} onChange={set('from')} /></label>
-        <label className="f"><span>To</span><input type="date" value={filters.to} onChange={set('to')} /></label>
-        <label className="f fs"><span>Account</span>
-          <input value={filters.account} inputMode="numeric" placeholder="61 or 6111" onChange={set('account')} /></label>
-        <label className="f"><span>Party</span><input value={filters.party} placeholder="Name" onChange={set('party')} /></label>
-        <label className="f fs"><span>Status</span>
-          <select value={filters.status} onChange={set('status')}>
+        {date('From', 'from')}
+        {date('To', 'to')}
+        <Field label="Account" size="fs">{(id) => (
+          <input id={id} value={filters.account} inputMode="numeric" placeholder="61 or 6111" onChange={set('account')} />)}</Field>
+        <Field label="Party">{(id) => <input id={id} value={filters.party} placeholder="Name" onChange={set('party')} />}</Field>
+        <Field label="Status" size="fs">{(id) => (
+          <select id={id} value={filters.status} onChange={set('status')}>
             <option value="">All</option><option value="validated">Validated</option><option value="reversed">Reversed</option>
-          </select></label>
-        <label className="f fs"><span>Amount from</span>
-          <input value={filters.amountFrom} inputMode="decimal" placeholder="0,00" aria-invalid={bad(filters.amountFrom)}
-            onChange={set('amountFrom')} /></label>
-        <label className="f fs"><span>to</span>
-          <input value={filters.amountTo} inputMode="decimal" placeholder="0,00" aria-invalid={bad(filters.amountTo)}
-            onChange={set('amountTo')} /></label>
-        <label className="f fw"><span>Text</span>
-          <input value={filters.text} placeholder="Label, piece or entry ref" onChange={set('text')} /></label>
+          </select>)}</Field>
+        {amount('Amount from', 'amountFrom')}
+        {amount('to', 'amountTo')}
+        <Field label="Text" size="fw">{(id) => (
+          <input id={id} value={filters.text} placeholder="Label, piece or entry ref" onChange={set('text')} />)}</Field>
       </div>
       <section className="cal lcard" aria-label="Lines">
         <div className="cal-head">
@@ -97,6 +138,7 @@ export function JournalList({ journal, filters, onFilters, onClear, picked, onPi
             <span className="mono lamt">{isZero(l.credit) ? '' : formatAmount(l.credit)}</span>
           </button>
         ))}
+        {applied === null ? <p className="lempty">One of the filters is not a date or an amount.</p> : null}
         {page && page.lines.length === 0 ? <p className="lempty">No lines match these filters.</p> : null}
         {page && (pages.length > 1 || page.next !== null) ? (
           <div className="lfoot">
