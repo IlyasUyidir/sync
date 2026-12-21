@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { parseJson } from '../api/client';
 import type { IsoDate } from '../format';
 import type { Session } from '../session/session';
-import { JournalScreen, type Month } from './JournalScreen';
+import { JournalScreen, reasonLength, type Month } from './JournalScreen';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -13,8 +13,10 @@ const books: { month: Month | undefined; reading: boolean } = { month: undefined
 vi.mock('../api/useRpc', () => ({ useRpc: () => books.month, useReading: () => books.reading }));
 
 const ilyas: Session = { userId: 'u1', fullName: 'Ilyas Bouazza', role: 'finance_manager', today: '2025-06-29' as IsoDate, demo: true };
+const aya: Session = { userId: 'u2', fullName: 'Aya Baha', role: 'accountant', today: '2025-06-29' as IsoDate, demo: true };
 
-type R = { key: string; day: number; kind?: 'entry' | 'draft'; debit?: string; credit?: string; label?: string };
+type R = { key: string; day: number; kind?: 'entry' | 'draft'; debit?: string; credit?: string; label?: string; status?: string;
+  reason?: string; reverses?: string };
 
 /** A month as the API client reads it: amounts keep the text the database wrote. */
 function month(rows: R[]): Month {
@@ -23,11 +25,13 @@ function month(rows: R[]): Month {
     const kind = r.kind ?? 'entry';
     return {
       key: r.key, kind, journal: 'OD', date: `2025-06-${String(r.day).padStart(2, '0')}`, number: kind === 'entry' ? r.key : null,
-      piece_ref: kind === 'draft' ? r.key : null, label: r.label ?? r.key, party: null, status: kind === 'entry' ? 'validated' : 'draft',
+      piece_ref: kind === 'draft' ? r.key : null, label: r.label ?? r.key, party: null, status: r.status ?? (kind === 'entry' ? 'validated' : 'draft'),
       receipt: false, document: null, debit: `__A${debit}`, credit: `__A${credit}`, balanced: debit === credit,
       amount: `__A${Number(debit) > Number(credit) ? debit : credit}`, difference: `__A${(Number(debit) - Number(credit)).toFixed(2)}`,
       maker: 'Aya Baha', checker: kind === 'entry' ? 'Ilyas Bouazza' : null, validated_at: null,
-      checkers: kind === 'draft' ? ['Ilyas Bouazza'] : null, reversed_by: null, reverses: null, draft_id: null, version: null,
+      checkers: kind === 'draft' ? ['Ilyas Bouazza'] : null, reversed_by: null, reverses: r.reverses ?? null,
+      draft_id: kind === 'draft' ? `id-${r.key}` : null, version: kind === 'draft' ? 1 : null, entry_id: kind === 'entry' ? 7 : null,
+      reason: r.reason ?? null,
       lines: [{ account_no: '6131', account: 'Locations', label: null, tax_code: null, debit: `__A${debit}`, credit: '__A0.00' },
         { account_no: '5141', account: 'Banques', label: null, tax_code: null, debit: '__A0.00', credit: `__A${credit}` }],
     };
@@ -40,18 +44,25 @@ function month(rows: R[]): Month {
 let cleanup: () => void = () => undefined;
 afterEach(() => { cleanup(); books.month = undefined; books.reading = false; });
 
-async function open(m: Month) {
+async function open(m: Month, session: Session = ilyas) {
   books.month = m;
   const el = document.createElement('div');
   document.body.append(el);
   const root = createRoot(el);
-  const render = async () => { await act(async () => { root.render(<JournalScreen session={ilyas} />); }); };
+  const render = async () => { await act(async () => { root.render(<JournalScreen session={session} />); }); };
   await render();
   cleanup = () => { act(() => { root.unmount(); }); el.remove(); };
   const button = (name: string) => [...el.querySelectorAll('button')].find((b) => b.textContent?.startsWith(name));
   return {
     el, render,
     click: async (name: string) => { await act(async () => { button(name)?.click(); }); },
+    button,
+    type: async (text: string) => {
+      const t = el.querySelector('textarea');
+      if (!t) throw new Error('no reason field');
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+      await act(async () => { set?.call(t, text); t.dispatchEvent(new Event('input', { bubbles: true })); });
+    },
     panel: () => el.querySelector('aside .sel-meta span')?.textContent,
     pressedDay: () => el.querySelector('.strip-day[aria-pressed="true"] .strip-d')?.textContent,
   };
@@ -84,5 +95,55 @@ describe('Journal', () => {
     books.month = month([{ key: 'C', day: 26, kind: 'draft' }]);
     await j.render();
     expect([j.pressedDay(), j.panel()]).toEqual(['26', 'C']);
+  });
+
+  test('F3.9 the reason counts as core.draft_reject counts it: without the spaces around it, one per character', () => {
+    expect(reasonLength('  Wrong account  ')).toBe(13);
+    expect(reasonLength('\nabc\n')).toBe(5);
+    expect(reasonLength('TVA à 20 %')).toBe(10);
+    expect(reasonLength('🙂'.repeat(10))).toBe(10);
+  });
+
+  test('F3.9 Send back opens a field for the reason, and sends nothing before it holds 10 characters', async () => {
+    const j = await open(month([{ key: 'D-1', day: 24, kind: 'draft', status: 'submitted' }]));
+    const actions = () => [...j.el.querySelectorAll('aside .sel-actions button')].map((b) => b.textContent);
+    await j.click('Send back');
+    expect(actions()).toEqual(['Cancel', 'Send back']);
+    expect(j.el.querySelector('label[for="reason"]')?.textContent).toBe('Why it goes back');
+    await j.type('  No VAT   ');
+    expect(j.el.querySelector('.reason-hint')?.textContent).toBe('4 more characters');
+    expect(j.button('Send back')?.disabled).toBe(true);
+    await j.type('VAT is 71,70');
+    expect(j.el.querySelector('.reason-hint')).toBeNull();
+    expect(j.button('Send back')?.disabled).toBe(false);
+    await j.click('Cancel');
+    expect([j.el.querySelector('textarea'), actions()]).toEqual([null, ['Send back', 'Validate']]);
+  });
+
+  test('F3.18 a draft sent back shows its reason', async () => {
+    const j = await open(month([{ key: 'D-1', day: 24, kind: 'draft', status: 'rejected', reason: 'Wrong account used' }]), aya);
+    expect(j.el.querySelector('.sent-back')?.textContent).toBe('Sent backWrong account used');
+    expect(j.el.querySelector('.sel-meta .sent')?.textContent).toBe('sent back');
+  });
+
+  test('F3.12 Reverse shows the mirror lines before anything is written; a waiting reversal takes its place', async () => {
+    const j = await open(month([{ key: 'OD-0001', day: 5, debit: '120.00' }]), aya);
+    await j.click('Reverse');
+    const mirror = [...j.el.querySelectorAll('.mirror .line')].map((l) => l.textContent);
+    expect(mirror).toEqual(['5141 Banques120,00', '6131 Locations120,00']);
+    expect(j.el.querySelector('.mirror-head')?.textContent).toBe('Reversal of OD-000129/06/2025');
+    expect(j.el.querySelector('.mirror .line .line-amt')?.textContent).toBe('120,00');
+    await j.click('Cancel');
+    expect(j.el.querySelector('.mirror')).toBeNull();
+    const w = await open(month([{ key: 'OD-0001', day: 27 }, { key: 'R-1', day: 29, kind: 'draft', status: 'submitted', reverses: 'OD-0001' }]), aya);
+    await w.click('OD-0001');
+    expect([w.button('Reverse'), w.el.querySelector('aside .reversed-by')?.textContent]).toEqual([undefined, 'reversal waiting']);
+  });
+
+  test('F3.12, F3.18 the finance manager neither reverses nor sends back an entry; the accountant neither validates nor sends back', async () => {
+    const fm = await open(month([{ key: 'OD-0001', day: 5 }]));
+    expect([fm.button('Reverse'), fm.button('Send back')]).toEqual([undefined, undefined]);
+    const acc = await open(month([{ key: 'D-1', day: 24, kind: 'draft', status: 'submitted' }]), aya);
+    expect(acc.el.querySelectorAll('aside .sel-actions button')).toHaveLength(0);
   });
 });

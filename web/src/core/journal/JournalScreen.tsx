@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { act, useOutcome } from '../api/action';
-import { ApiError, rpcId } from '../api/client';
+import { ApiError, rpc, rpcId } from '../api/client';
 import { peek, useReading, useRpc } from '../api/useRpc';
 import { Refusal } from '../Pages';
 import {
@@ -18,7 +18,7 @@ type Row = {
   label: string; party: string | null; status: string; receipt: boolean; document: string | null; debit: Amount;
   credit: Amount; balanced: boolean; amount: Amount; difference: Amount; maker: string | null; checker: string | null; validated_at: string | null;
   checkers: string[] | null; reversed_by: string | null; reverses: string | null; draft_id: string | null;
-  version: number | null; lines: Line[];
+  version: number | null; entry_id: number | string | null; reason: string | null; lines: Line[];
 };
 export type Month = {
   as_of: IsoDate; from: IsoDate; to: IsoDate; journals: { code: string; label: string; count: number }[]; count: number;
@@ -28,10 +28,25 @@ export type Month = {
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 const ALL = '';
 // the actions the Journal runs: their outcome shows here (F1.13)
-const ACTIONS = ['validate', 'validate-all'] as const;
+const ACTIONS = ['validate', 'validate-all', 'send-back', 'reverse'] as const;
 // F3.10: why Validate all skipped a draft, from what the books say of it or from the database's refusal
 type Skipped = { what: string; why: string };
 const SKIP: Record<string, string> = { 'SYNC-PERM-02': 'your own', 'SYNC-ECR-09': 'changed', 'SYNC-ECR-10': 'changed' };
+// F3.9, F3.12: the panel asks for a reason before Send back, or shows the mirror before Reverse
+type Asking = { what: 'send-back' | 'reverse'; key: string };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** F3.9: the reason as `core.draft_reject` counts it: characters, without the spaces around it (btrim). */
+export function reasonLength(reason: string): number {
+  return [...reason.replace(/^ +| +$/g, '')].length;
+}
+
+/** P8.7: core.entry_reverse answers with the reversal draft's id; an answer without one takes the path of a lost answer. */
+async function reverseId(entryId: number | string): Promise<string> {
+  const id = await rpc<unknown>('core', 'entry_reverse', { entry_id: entryId });
+  if (typeof id === 'string' && UUID.test(id)) return id;
+  throw new Error('No id in the answer of entry_reverse');
+}
 
 function dayOf(d: IsoDate): number {
   return Number(d.slice(8, 10));
@@ -66,6 +81,10 @@ export function JournalScreen({ session }: { session: Session }) {
   // P9.6: the entries the last validation made, which the stamp moment plays on
   const [just, setJust] = useState<string[]>([]);
   const [skipped, setSkipped] = useState<Skipped[]>([]);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [reason, setReason] = useState('');
+  // F3.14, P9.6: the entries whose reversal this session validated: the strike plays once, when each first shows
+  const [strikes, setStrikes] = useState<string[]>([]);
   // P8.7: while the books are read again, what shows may be old: nothing is picked on it
   const reading = useReading();
   const outcome = useOutcome(ACTIONS);
@@ -100,6 +119,18 @@ export function JournalScreen({ session }: { session: Session }) {
   const canValidate = session.role === 'finance_manager';
   const canReverse = session.role === 'accountant';
   const busy = outcome.busy || reading;
+  // F3.14: the entries a validation just reversed (`made`: the keys of the new entries)
+  const reversedBy = (made: string[]) => {
+    const now = peek<Month>('core', 'journal_month')?.rows ?? [];
+    const refs = now.filter((x) => made.includes(x.key) && x.reverses !== null).map((x) => x.reverses);
+    return now.filter((x) => x.kind === 'entry' && refs.includes(x.number) && x.reversed_by !== null).map((x) => x.key);
+  };
+  const strike = (made: string[]) => {
+    const keys = reversedBy(made);
+    if (keys.length) setStrikes((s) => [...s, ...keys]);
+  };
+  const ask = (what: Asking['what'], r: Row) => { if (!busy) { setAsking({ what, key: r.key }); setReason(''); } };
+  const close = () => { setAsking(null); setReason(''); };
   // F3.9, C8.3, P8.4: one approval at the version the panel shows; the panel follows the draft into its entry, and the
   // stamp plays once the new month shows it validated (P9.6). F3.11: a refusal reads the books again.
   const validate = (r: Row) => {
@@ -107,7 +138,26 @@ export function JournalScreen({ session }: { session: Session }) {
     const made: string[] = [];
     void act('validate', [async () => { made.push(`e${await rpcId('core', 'draft_approve', { id: r.draft_id, version: r.version })}`); }],
       () => made.every((k) => peek<Month>('core', 'journal_month')?.rows.some((x) => x.key === k) ?? false))
-      .then(() => { if (made.length) { setJust(made); setPicked(made[0] ?? null); } });
+      .then(() => { if (made.length) { setJust(made); setPicked(made[0] ?? null); strike(made); } });
+  };
+  // F3.9: Send back, with its reason, at the version the panel shows; the draft stays, sent back (C7.1)
+  const sendBack = (r: Row) => {
+    if (r.draft_id === null || r.version === null || busy || reasonLength(reason) < 10) return;
+    let sent = false;
+    void act('send-back', [async () => { await rpc('core', 'draft_reject', { id: r.draft_id, version: r.version, reason }); sent = true; }],
+      () => peek<Month>('core', 'journal_month')?.rows.some((x) => x.key === r.key && x.status === 'rejected') ?? false)
+      .then(() => { if (sent) close(); });
+  };
+  // F3.12, C9.1: the reversal draft, then its submit (C7.19), so that a finance manager can validate it; the panel follows it.
+  // A refused submit leaves it a draft, and the refusal shows.
+  const reverse = (r: Row) => {
+    if (r.entry_id === null || busy) return;
+    let made = '';
+    void act('reverse', [
+      async () => { made = await reverseId(r.entry_id as number | string); },
+      async () => { await rpc('core', 'draft_submit', { id: made }); },
+    ], () => peek<Month>('core', 'journal_month')?.rows.some((x) => x.key === `d${made}` && x.status === 'submitted') ?? false)
+      .then(() => { if (made) { close(); setPicked(`d${made}`); } });
   };
   // F3.10: every draft of the month, in its order; one not submitted is skipped before any call, one the database refuses
   // as the maker's own, changed or blocked is skipped with that reason, and the others are validated. A lost answer stops
@@ -132,7 +182,7 @@ export function JournalScreen({ session }: { session: Session }) {
         }
       }];
     });
-    void act('validate-all', calls, () => made.length > 0).then(() => { setJust(made); setSkipped(skip); });
+    void act('validate-all', calls, () => made.length > 0).then(() => { setJust(made); setSkipped(skip); strike(made); });
   };
 
   return (
@@ -207,12 +257,16 @@ export function JournalScreen({ session }: { session: Session }) {
                 <div className="wday-items">
                   {items.map((r) => {
                     const struck = r.reversed_by !== null;
+                    const plays = struck && strikes.includes(r.key);
                     return (
                       <button key={r.key} type="button" className={r.kind === 'draft' ? 'item draft' : 'item'} aria-pressed={r === selected}
                         onClick={() => choose(r, d)}>
                         <b className={struck ? 'item-piece struck' : 'item-piece'}>{piece(r)}</b>
                         <span className="item-text"><span className="item-party">{r.party ?? ''}</span> <span className="item-label">{r.label}</span></span>
-                        {struck ? <i className="strike" aria-hidden="true"></i> : null}
+                        {struck ? (
+                          <i className={plays ? 'strike play' : 'strike'} aria-hidden="true"
+                            onAnimationEnd={plays ? () => setStrikes((s) => s.filter((k) => k !== r.key)) : undefined}></i>
+                        ) : null}
                         <span className={struck ? 'item-amt struck' : 'item-amt'}>
                           {outcome.moment && just.includes(r.key) ? (
                             <span className="mini" ref={(el) => { el?.style.setProperty('--delay', `${just.indexOf(r.key) * 0.22}s`); }}>
@@ -231,8 +285,12 @@ export function JournalScreen({ session }: { session: Session }) {
         </section>
         <aside aria-label="Selected entry" className="sel">
           {selected ? (
-            <Panel r={selected} canValidate={canValidate} canReverse={canReverse} stamped={outcome.moment && just.includes(selected.key)}
-              onValidate={() => validate(selected)} />
+            <Panel r={selected} today={m.as_of} canValidate={canValidate} canReverse={canReverse}
+              stamped={outcome.moment && just.includes(selected.key)}
+              waiting={rows.some((x) => x.kind === 'draft' && selected.kind === 'entry' && x.reverses === selected.number)}
+              asking={asking?.key === selected.key ? asking.what : null} reason={reason} busy={busy} onReason={setReason}
+              onAsk={(what) => ask(what, selected)} onCancel={close} onValidate={() => validate(selected)}
+              onSendBack={() => sendBack(selected)} onReverse={() => reverse(selected)} />
           ) : null}
         </aside>
       </div>
@@ -240,14 +298,43 @@ export function JournalScreen({ session }: { session: Session }) {
   );
 }
 
-/** F3.5, F3.18: the selected entry or draft; Validate (F3.9). Send back and Reverse come with the next part of this slice. */
-function Panel({ r, canValidate, canReverse, stamped, onValidate }: {
-  r: Row; canValidate: boolean; canReverse: boolean; stamped: boolean; onValidate: () => void;
+/** The lines of a row, debits first, as the panel lists them. */
+function LineRows({ lines }: { lines: Line[] }) {
+  const debits = lines.filter((l) => !isZero(l.debit));
+  const credits = lines.filter((l) => !isZero(l.credit));
+  return (
+    <>
+      {debits.map((l, i) => (
+        <div key={`d${i}`} className="line">
+          <span className="line-name">{`${l.account_no} `}<span className="line-account">{l.account}</span></span>
+          <span className="line-amt">{formatAmount(l.debit)}</span><span></span>
+        </div>
+      ))}
+      {credits.map((l, i) => (
+        <div key={`c${i}`} className="line">
+          <span className="line-name">{`${l.account_no} `}<span className="line-account">{l.account}</span></span>
+          <span></span><span className="line-amt">{formatAmount(l.credit)}</span>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** C9.2: the reversal's lines: the same, debit and credit swapped. */
+const mirror = (lines: Line[]): Line[] => lines.map((l) => ({ ...l, debit: l.credit, credit: l.debit }));
+
+/** F3.5, F3.18: the selected entry or draft; Validate and Send back (F3.9), Reverse (F3.12). */
+function Panel({ r, today, canValidate, canReverse, stamped, waiting, asking, reason, busy, onReason, onAsk, onCancel, onValidate,
+  onSendBack, onReverse }: {
+  r: Row; today: IsoDate; canValidate: boolean; canReverse: boolean; stamped: boolean; waiting: boolean;
+  asking: Asking['what'] | null; reason: string; busy: boolean; onReason: (v: string) => void; onAsk: (what: Asking['what']) => void;
+  onCancel: () => void; onValidate: () => void; onSendBack: () => void; onReverse: () => void;
 }) {
   const draft = r.kind === 'draft';
   const struck = r.reversed_by !== null;
-  const debits = r.lines.filter((l) => !isZero(l.debit));
-  const credits = r.lines.filter((l) => !isZero(l.credit));
+  const sentBack = draft && r.status === 'rejected';
+  const short = 10 - reasonLength(reason);
+  const reversible = !draft && !struck && r.reverses === null && canReverse;
   return (
     <article className={`sel-card${draft ? ' draft' : ''}${stamped ? ' thunk' : ''}`}>
       <div className="sel-head">
@@ -259,26 +346,19 @@ function Panel({ r, canValidate, canReverse, stamped, onValidate }: {
       <div className="sel-meta mono">
         <span>{piece(r)}</span>
         <span>{formatDate(r.date)}</span>
-        {draft || r.validated_at === null
-          ? <span>{`${who(r)} `}waiting</span>
-          : <span>{`${who(r)} `}<span data-mask>{formatStamp(r.validated_at)}</span></span>}
+        {sentBack
+          ? <span>{`${who(r)} `}<span className="sent">sent back</span></span>
+          : draft || r.validated_at === null
+            ? <span>{`${who(r)} `}waiting</span>
+            : <span>{`${who(r)} `}<span data-mask>{formatStamp(r.validated_at)}</span></span>}
         {r.document ? <span><ClipIcon />{` ${r.document}`}</span> : null}
         {draft && !r.receipt ? <span className="no-receipt">no receipt</span> : null}
       </div>
+      {/* F3.18: the reason it was sent back with (P7.12: to approve) */}
+      {sentBack && r.reason !== null ? <p className="sent-back"><b>Sent back</b>{r.reason}</p> : null}
       <div className="lines mono">
         <div className="line line-head"><span className="line-name">{r.label}</span><span className="line-amt">debit</span><span className="line-amt">credit</span></div>
-        {debits.map((l, i) => (
-          <div key={`d${i}`} className="line">
-            <span className="line-name">{`${l.account_no} `}<span className="line-account">{l.account}</span></span>
-            <span className="line-amt">{formatAmount(l.debit)}</span><span></span>
-          </div>
-        ))}
-        {credits.map((l, i) => (
-          <div key={`c${i}`} className="line">
-            <span className="line-name">{`${l.account_no} `}<span className="line-account">{l.account}</span></span>
-            <span></span><span className="line-amt">{formatAmount(l.credit)}</span>
-          </div>
-        ))}
+        <LineRows lines={r.lines} />
         <div className="line line-total">
           {/* C7.9: an unbalanced draft shows its difference (P7.12: to approve) */}
           <span>{r.balanced ? <span className="line-mark" role="img" aria-label="Debit equals credit"><EqualsIcon size={10} stroke="2.8" /></span>
@@ -287,12 +367,38 @@ function Panel({ r, canValidate, canReverse, stamped, onValidate }: {
           <span className="line-amt">{formatAmount(r.credit)}</span>
         </div>
       </div>
+      {/* F3.9: the reason, before Send back (P7.12: to approve) */}
+      {asking === 'send-back' ? (
+        <div className="reason">
+          <label className="reason-label" htmlFor="reason">Why it goes back</label>
+          <textarea id="reason" value={reason} autoFocus onChange={(e) => { onReason(e.target.value); }}></textarea>
+          {short > 0 ? <span className="reason-hint">{plural(short, 'more character', 'more characters')}</span> : null}
+        </div>
+      ) : null}
+      {/* F3.12: the mirror lines, before anything is written (P7.12: to approve) */}
+      {asking === 'reverse' ? (
+        <div className="mirror">
+          <div className="mirror-head">{`Reversal of ${r.number ?? ''}`}<span>{formatDate(today)}</span></div>
+          <div className="lines mono"><LineRows lines={mirror(r.lines)} /></div>
+          <p className="mirror-note">{`Goes to a finance manager to validate. ${r.number ?? ''} stays as it is.`}</p>
+        </div>
+      ) : null}
       <div className="sel-actions">
-        {draft && canValidate ? (
-          <><button type="button" className="j-out" disabled>Send back</button><button type="button" className="j-outv" onClick={onValidate}>Validate</button></>
+        {asking !== null ? (
+          <>
+            <button type="button" className="j-out" onClick={onCancel}>Cancel</button>
+            {asking === 'send-back'
+              ? <button type="button" className="j-outv" disabled={busy || short > 0} onClick={onSendBack}>Send back</button>
+              : <button type="button" className="j-outv" disabled={busy} onClick={onReverse}><ReverseIcon />Reverse</button>}
+          </>
         ) : null}
-        {!draft && !struck && r.reverses === null && canReverse
-          ? <button type="button" className="j-out" disabled><ReverseIcon />Reverse</button> : null}
+        {asking === null && draft && canValidate ? (
+          <><button type="button" className="j-out" onClick={() => { onAsk('send-back'); }}>Send back</button>
+            <button type="button" className="j-outv" onClick={onValidate}>Validate</button></>
+        ) : null}
+        {asking === null && reversible && !waiting
+          ? <button type="button" className="j-out" onClick={() => { onAsk('reverse'); }}><ReverseIcon />Reverse</button> : null}
+        {reversible && waiting ? <span className="reversed-by mono">reversal waiting</span> : null}
         {struck ? <span className="reversed-by mono">{`reversed by ${r.reversed_by ?? ''}`}</span> : null}
       </div>
     </article>
