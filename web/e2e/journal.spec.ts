@@ -225,6 +225,20 @@ test('F3-14 the List view: filters narrow the lines, Clear brings them back, a l
   await expect(page.getByText('No lines match these filters.')).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(lines(page)).toHaveCount(june);
+
+  await test.step('G3.1 a date is typed day first, whatever the browser\'s language; one no calendar has shows no line', async () => {
+    const from = page.getByLabel('From', { exact: true });
+    await from.fill('');
+    await from.pressSequentially('12/06/2025');
+    const since = Number(psql(db, "SELECT count(*) FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id WHERE e.entry_date BETWEEN '2025-06-12' AND '2025-06-30'"));
+    await expect(lines(page)).toHaveCount(since);
+    await from.fill('31/06/2025');
+    await expect(page.getByText('One of the filters is not a date or an amount.')).toBeVisible();
+    await expect(lines(page)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(lines(page)).toHaveCount(june);
+  });
+
   await lines(page).filter({ hasText: 'ACH-0015' }).first().click();
   await expect(panel(page).locator('.sel-meta')).toContainText('ACH-0015');
   await panel(page).getByRole('button', { name: 'Reverse', exact: true }).click();
@@ -234,6 +248,30 @@ test('F3-14 the List view: filters narrow the lines, Clear brings them back, a l
   // back to the month: the same books, the reversal draft on today
   await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Month', exact: true }).click();
   await expect(page.getByRole('button', { name: / Atlas Logistique Reversal of ACH-0015 2 880,00$/ })).toBeVisible();
+});
+
+test('F3-16 on untouched filters Next 50 shows the next page and stays there; First page goes back', async ({ page }) => {
+  const db = freshCopy('sync_june_0', 'f3_16');
+  // 30 entries of 2 lines more in June, for a second page: only the reading is tested, so the triggers are off
+  psql(db, `SET session_replication_role = replica;
+    INSERT INTO core.entry (fiscal_year_id, journal_code, number, entry_date, label, piece_ref, draft_id, created_by, validated_by, validated_at)
+    SELECT x.fiscal_year_id, 'OD', 9000 + n, '2025-06-28', 'More ' || n, 'M-' || n, gen_random_uuid(), x.created_by, x.validated_by, x.validated_at
+      FROM core.entry x, generate_series(1, 30) n WHERE x.ref = 'ACH-0015';
+    INSERT INTO core.entry_line (entry_id, line_no, account_no, debit, credit)
+    SELECT e.id, v.n, v.a, v.d, v.c FROM core.entry e, (VALUES (1, '6131', 100, 0), (2, '5141', 0, 100)) v(n, a, d, c) WHERE e.label LIKE 'More %';`);
+  const june = Number(psql(db, "SELECT count(*) FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id WHERE e.entry_date BETWEEN '2025-06-01' AND '2025-06-30'"));
+  await openAs(page, db, AYA);
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'List', exact: true }).click();
+  await expect(lines(page)).toHaveCount(50);
+  await page.getByRole('button', { name: 'Next 50' }).click();
+  await expect(lines(page)).toHaveCount(june - 50);
+  // a line picked there, and longer than the filters wait
+  await lines(page).filter({ hasText: 'ACH-0015' }).first().click();
+  await expect(panel(page).locator('.sel-meta')).toContainText('ACH-0015');
+  await page.waitForTimeout(1000);
+  await expect(lines(page)).toHaveCount(june - 50);
+  await page.getByRole('button', { name: 'First page' }).click();
+  await expect(lines(page)).toHaveCount(50);
 });
 
 test('F3-5 an Auditor\'s session has no write action available, and the API refuses each one', async ({ page }) => {

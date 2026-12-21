@@ -51,7 +51,7 @@ DECLARE
       'draft_approve finance_manager', 'draft_reject finance_manager', 'entry_reverse accountant', 'period_close finance_manager', 'period_reopen finance_manager',
       'verify_integrity auditor,sync_ops', 'chain_head ' || readers,
       'trial_balance ' || readers, 'account_balance ' || readers, 'party_balance ' || readers, 'journal_month ' || readers, 'journal_lines ' || readers,
-      'journal_entry ' || readers, 'today auditor',
+      'journal_entry ' || readers, 'today ' || readers,
       'fmt_amount ' || plugins, 'fmt_date ' || plugins, 'request_header ' || plugins, 'request_ip ' || plugins, 'error_body ' || plugins,
       'me ' || plugins, 'me_as ' || plugins,
       -- C16.3, C16.4, G5.4: a plugin holds a write of core only when its own functions call it
@@ -62,7 +62,7 @@ DECLARE
       'inv today sync_inv', 'inv company_ready_for_sales sync_inv', 'inv draft_from_template sync_inv', 'inv draft_regenerate sync_inv',
       'bank is_postable sync_bank', 'bank account_balance sync_bank', 'bank draft_from_template sync_bank',
       'tva today sync_tva', 'tva is_postable sync_tva', 'tva draft_from_template sync_tva', 'tva draft_discard sync_tva',
-      'close today sync_close', 'inbox draft_from_template sync_inbox', 'home today accountant', 'home today finance_manager'];
+      'close today sync_close', 'inbox draft_from_template sync_inbox'];
   want text[];
 BEGIN
   SELECT array_agg(y.f || ' ' || y.rs) INTO want FROM (
@@ -110,7 +110,14 @@ END $$;
 -- plugin's triggers on core tables, its reactions and the TVA wall, belong to the plugin.)
 CREATE FUNCTION test."C16-3 core builds without any plugin"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
+DECLARE
+  who text;
 BEGIN
+  -- C16.14, R.3 (each in a session of its own: no plan another role cached earlier is reused)
+  FOREACH who IN ARRAY ARRAY['aya', 'ilyas', 'omar'] LOOP
+    DISCARD PLANS;
+    RETURN NEXT is((t.run(who, 'SELECT core.journal_month()')).code, NULL, who || ' reads the Journal''s month');
+  END LOOP;
   RETURN NEXT is_empty($q$
     WITH obj AS (
       SELECT 'pg_proc'::regclass AS cls, p.oid, p.pronamespace AS nsp FROM pg_proc p
