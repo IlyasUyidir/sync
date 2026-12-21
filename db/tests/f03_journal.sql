@@ -132,6 +132,16 @@ BEGIN
                  (SELECT ref FROM core.entry WHERE reverses_entry_id = e), 'the original names its reversal');
   RETURN NEXT is((SELECT r ->> 'reverses' FROM jsonb_array_elements(m -> 'rows') r WHERE r ->> 'number' = (SELECT ref FROM core.entry WHERE reverses_entry_id = e)),
                  (SELECT ref FROM core.entry WHERE id = e), 'the reversal names the original');
+  -- C8.22: refs repeat each fiscal year, so a reversal is tied to its entry by id
+  RETURN NEXT is((SELECT r ->> 'reverses_id' FROM jsonb_array_elements(m -> 'rows') r WHERE r ->> 'number' = (SELECT ref FROM core.entry WHERE reverses_entry_id = e)),
+                 e::text, 'the reversal gives the id of the entry it reverses');
+  e := t.posted('2025-06-07', 30);
+  PERFORM t.must('aya', format('SELECT core.entry_reverse(%s)', e));
+  m := t.month();
+  RETURN NEXT is((SELECT array_agg(r ->> 'reverses_id') FROM jsonb_array_elements(m -> 'rows') r WHERE r ->> 'kind' = 'draft'),
+                 ARRAY[e::text], 'and so does a reversal still a draft');
+  RETURN NEXT is((SELECT count(*)::int FROM jsonb_array_elements(m -> 'rows') r WHERE r ->> 'kind' = 'entry' AND r ->> 'reverses_id' IS NOT NULL), 1,
+                 'an entry that reverses nothing gives none');
 END
 $$;
 
@@ -151,9 +161,12 @@ BEGIN
   row_of := (SELECT r FROM jsonb_array_elements(t.month('aya') -> 'rows') r WHERE r ->> 'draft_id' = d::text);
   RETURN NEXT is(ARRAY[row_of ->> 'status', row_of ->> 'reason'], ARRAY['rejected', 'Wrong account used'],
                  'sent back: its reason, as the database kept it, read by its maker');
+  -- C7.1: edited, then submitted again
+  PERFORM t.must('aya', format('UPDATE core.draft_entry SET label = ''Rent, fixed'' WHERE id = %L', d));
   PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
-  RETURN NEXT is((SELECT r ->> 'reason' FROM jsonb_array_elements(t.month() -> 'rows') r WHERE r ->> 'draft_id' = d::text), NULL,
-                 'submitted again: the reason no longer shows');
+  row_of := (SELECT r FROM jsonb_array_elements(t.month() -> 'rows') r WHERE r ->> 'draft_id' = d::text);
+  RETURN NEXT is(ARRAY[row_of ->> 'draft_id', row_of ->> 'status', row_of ->> 'label', coalesce(row_of ->> 'reason', 'none')],
+                 ARRAY[d::text, 'submitted', 'Rent, fixed', 'none'], 'submitted again: still in the month, and the reason no longer shows');
   row_of := (SELECT r FROM jsonb_array_elements(t.month() -> 'rows') r WHERE r ->> 'kind' = 'entry');
   RETURN NEXT is(ARRAY[row_of ->> 'entry_id', row_of ->> 'reason'], ARRAY[e::text, NULL], 'an entry: its id, and no reason');
   RETURN NEXT is((t.run('aya', format('SELECT core.entry_reverse(%s)', row_of ->> 'entry_id'))).code, NULL, 'which core.entry_reverse takes');

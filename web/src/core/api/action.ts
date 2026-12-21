@@ -1,15 +1,16 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ApiError, currentEpoch } from './client';
-import { announce, isReading, reread } from './useRpc';
+import { announce, isReading, reread, settled } from './useRpc';
 
 export type Said = { sentence: string; code: string };
 /** The last action of the session: running, or ended on its first refusal, or with every call accepted. `moment`: every
  * call was accepted and the new answers show the action's part in sync (P9.6). */
 export type Outcome = { action: string; busy: boolean; refused: Said | null; moment: boolean };
 
-// C8.6, C8.7: what the screen showed has changed since it was read (another status, another version); F4.71: the
-// customer was reminded meanwhile, or has nothing overdue any more (paid meanwhile)
-const STALE = new Set(['SYNC-ECR-09', 'SYNC-ECR-10', 'SYNC-INV-23', 'SYNC-INV-24']);
+// C8.6, C8.7: what the screen showed has changed since it was read (another status, another version); C9.8: the entry
+// was reversed meanwhile, or its reversal is pending; F4.71: the customer was reminded meanwhile, or has nothing overdue
+// any more (paid meanwhile)
+const STALE = new Set(['SYNC-ECR-09', 'SYNC-ECR-10', 'SYNC-ECR-11', 'SYNC-INV-23', 'SYNC-INV-24']);
 const IDLE: Outcome = { action: '', busy: false, refused: null, moment: false };
 // P8.7: no answer, a gateway's error without the database's code, or an answer the database did not write: the call may
 // have been done. It is never sent again; the books are read again before anything can act on them.
@@ -45,9 +46,12 @@ function subscribe(f: () => void): () => void {
 /** P8.4, C8.2: an action made of calls, one after the other; the first refusal stops the rest and is kept as the database
  * said it (F1.13). P8.7: the books are read again when a call was accepted, when the refusal says the screen showed what
  * no longer is, or when a call's answer was lost; the action stays busy until the new answers show, so nothing acts twice
- * on what was read before it. `closes` tells, on the new answers, whether the action's part is in sync. An answer after the session ended changes
- * nothing and sends nothing more (F1.5). */
-export async function act(action: string, calls: (() => Promise<unknown>)[], closes: () => boolean): Promise<void> {
+ * on what was read before it. A later call waits while the books are read again (another tab's change), so it never runs
+ * on a read under way. `closes` tells, on the new answers, whether the action's part is in sync. `refusalRereads`: any
+ * refusal reads the books again (F3.11: a refused validation reloads the draft). An answer after the session ended
+ * changes nothing and sends nothing more (F1.5). */
+export async function act(action: string, calls: (() => Promise<unknown>)[], closes: () => boolean,
+  { refusalRereads = false }: { refusalRereads?: boolean } = {}): Promise<void> {
   const epoch = currentEpoch();
   // P8.7: another tab changed the books and they are being read again: the screen may show what no longer is
   if (current().busy || isReading()) return;
@@ -55,7 +59,8 @@ export async function act(action: string, calls: (() => Promise<unknown>)[], clo
   let accepted = 0;
   let refused: Said | null = null;
   let stale = false;
-  for (const call of calls) {
+  for (const [i, call] of calls.entries()) {
+    if (i > 0) await settled();
     if (epoch !== currentEpoch()) return;
     try {
       await call();
@@ -71,7 +76,7 @@ export async function act(action: string, calls: (() => Promise<unknown>)[], clo
   if (epoch !== currentEpoch()) return;
   if (refused) publish(epoch, { action, busy: true, refused, moment: false });
   // the other tabs were told of each write as it was accepted
-  if (accepted > 0 || stale) await reread();
+  if (accepted > 0 || stale || (refused !== null && refusalRereads)) await reread();
   publish(epoch, { action, busy: false, refused, moment: refused === null && accepted === calls.length && closes() });
 }
 

@@ -2,7 +2,7 @@
 
 Touches: `core/ledger.md`, `core/drafts.md`, `platform/frontend.md`
 
-SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reason`
+SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reason`, `core_journal_month_reverses`
 
 ## F3 Journal
 
@@ -17,9 +17,9 @@ SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reaso
 - F3.9: Validation panel (`finance_manager`): opens the draft at its current version; Validate, or Reject with a reason of at least 10 characters. In the Journal Reject is "Send back": it opens a field for the reason in the panel, and sends it once the reason holds 10 characters without its outer spaces, as `core.draft_reject` counts them.
 - F3.10: "Validate all" tries each draft of the month in its order: one not submitted is skipped before any call; one the database refuses as its own maker's, changed or blocked is skipped with that reason; the others are validated and stamped. It reports what it skipped and why; a lost answer stops it (P8.7).
 - F3.11: A refused validation reloads the draft.
-- F3.12: Reverse (`accountant`): shows the mirror lines before confirming; plugin refusals shown as returned. Confirming creates the reversal draft (C9.1) and submits it (C7.19), so that a finance manager can validate it; a refused submit leaves it a draft, and the refusal shows. While the reversal of an entry waits as a draft of the month, the entry shows "reversal waiting" in place of Reverse.
+- F3.12: Reverse (`accountant`): shows the mirror lines before confirming; plugin refusals shown as returned. Confirming creates the reversal draft (C9.1) and submits it (C7.19), so that a finance manager can validate it; a refused submit leaves it a draft, and the refusal shows. While the reversal of an entry waits as a draft of the month, the entry shows "reversal waiting" in place of Reverse; a reversal is tied to its entry by the entry's id, since refs repeat each fiscal year (C8.22). Once the books show the entry reversed or its reversal waiting, the mirror closes.
 - F3.13: The `auditor` reads everything and writes nothing.
-- F3.14: The month view, as the mockup draws it: a strip of the month's days, each with a bar per row (a draft's dashed), as high as the square root of its larger side allows, and the week of the selected day, each day with its rows (number or piece reference, party, label, its larger side, from the database; a reversed entry struck through) or "Nothing booked". The validation of a reversal plays the mockup's strike once on the entry it reverses, the first time that entry shows after it (P9.6).
+- F3.14: The month view, as the mockup draws it: a strip of the month's days, each with a bar per row (a draft's dashed), as high as the square root of its larger side allows, and the week of the selected day, each day with its rows (number or piece reference, party, label, its larger side, from the database; a reversed entry struck through) or "Nothing booked". The validation of a reversal plays the mockup's strike once on the entry it reverses, the first time that entry shows after it in the session, whatever screen opened between (P9.6); shown again, or first shown under reduced motion, it is drawn at once.
 - F3.15: The month's rows: its entries, and its drafts in `draft`, `submitted` or `rejected`; by date, then by the journals' order of F3.1, an entry before a draft, entries by number, drafts by creation.
 - F3.16: The header: the month's count of rows, "17 rows, 3 drafts" while drafts are among them, else "14 entries", and its debit and credit, entries and drafts together, as the database adds them (P8.3); the mark "Debit equals credit" only when they are equal. The month line and the week count rows too.
 - F3.17: The panel opens on the month's latest draft, else its latest entry. Picking a day selects its first row in the tab; picking a row selects its day.
