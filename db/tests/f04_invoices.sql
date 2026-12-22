@@ -1190,3 +1190,182 @@ BEGIN
   INSERT INTO core.draft_check (code, plugin, fn) VALUES ('inv_payment_evidence', 'inv', 'inv.check_payment_evidence(uuid, text)');
   RETURN NEXT is((t.run('ilyas', t.approve(d))).code, 'SYNC-INV-25', 'submitted all the same: not validated');
 END $$;
+
+-- What the Invoices screen reads, as `who`.
+CREATE FUNCTION t.screen(who text DEFAULT 'aya', side text DEFAULT 'customers', after uuid DEFAULT NULL) RETURNS jsonb
+  LANGUAGE sql
+  RETURN t.must(who, format('SELECT inv.screen(%L, %L)', side, after))::jsonb;
+
+-- Its parties with their sums, then their invoices: `Souk 1200.00-0.00 late 5: 1200.00-0.00 A 100.00`.
+CREATE FUNCTION t.lanes(s jsonb) RETURNS text
+  LANGUAGE sql IMMUTABLE
+  RETURN (SELECT string_agg(concat_ws(' ', p ->> 'name', (p ->> 'invoiced') || '-' || (p ->> 'settled'), 'late ' || (p ->> 'late')) || ': ' ||
+                   (SELECT string_agg(concat_ws(' ', (i ->> 'total') || '-' || (i ->> 'settled'),
+                             (SELECT string_agg((d ->> 'letter') || ' ' || (d ->> 'amount'), ' ' ORDER BY k) FROM jsonb_array_elements(i -> 'dots') WITH ORDINALITY y(d, k))), ', ' ORDER BY m)
+                      FROM jsonb_array_elements(p -> 'invoices') WITH ORDINALITY z(i, m)), ' | ' ORDER BY n)
+            FROM jsonb_array_elements(s -> 'parties') WITH ORDINALITY x(p, n));
+
+-- Money received from a customer, or given to a supplier, posted by hand and matched to nothing.
+CREATE FUNCTION t.loose(who text, amount numeric, on_date date DEFAULT '2025-06-20') RETURNS bigint
+  LANGUAGE sql
+  RETURN t.hand('BQ', on_date, CASE (SELECT kind FROM core.party WHERE name = who)
+    WHEN 'supplier' THEN jsonb_build_array(jsonb_build_array('4411', amount, 0, NULL, who), jsonb_build_array('5141', 0, amount, NULL, NULL))
+    ELSE jsonb_build_array(jsonb_build_array('5141', amount, 0, NULL, NULL), jsonb_build_array('3421', 0, amount, NULL, who)) END);
+
+CREATE FUNCTION test."F4-63 the screen holds what was open at some time in the month"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s jsonb;
+  may_paid  uuid := t.sale('Souk', jsonb_build_array(t.sitem(100)), '{"invoice_date": "2025-04-10", "due_date": "2025-05-10"}');
+  june_paid uuid := t.sale('Souk', jsonb_build_array(t.sitem(200)), '{"invoice_date": "2025-05-05", "due_date": "2025-06-04"}');
+  part      uuid := t.sale('Souk', jsonb_build_array(t.sitem(1000)), '{"due_date": "2025-06-24"}');
+  noted     uuid := t.sale('Amine', jsonb_build_array(t.sitem(500)), '{"due_date": "2025-06-29"}');
+  gone      uuid := t.sale('Amine', jsonb_build_array(t.sitem(300)));
+  c         uuid;
+BEGIN
+  RETURN NEXT is((t.screen()) - 'aged', '{"as_of": "2025-06-29", "side": "customers", "from": "2025-04-15", "to": "2025-08-31", "invoiced": "0.00",
+    "settled": "0.00", "even": true, "parties": [], "count": 0, "next": null, "waiting": null}'::jsonb, 'drafts only: nothing');
+  PERFORM t.post(x) FROM unnest(ARRAY[may_paid, june_paid, part, noted, gone]) x;
+  PERFORM t.pay('Souk', ARRAY[may_paid], NULL, '2025-05-31');
+  PERFORM t.pay('Souk', ARRAY[june_paid], NULL, '2025-06-01');
+  PERFORM t.pay('Souk', ARRAY[part], 500, '2025-06-20', ARRAY[500]);
+  c := t.must('aya', format('SELECT inv.credit_note_create(%L, %L)', noted, '{"items": [{"line_no": 1, "unit_price": 100}]}'))::uuid;
+  PERFORM t.post(c);
+  c := t.must('aya', format('SELECT inv.credit_note_create(%L, %L)', gone, '{}'))::uuid;
+  PERFORM t.post(c);
+  s := t.screen();
+  RETURN NEXT is(t.lanes(s), 'Souk 1440.00-740.00 late 5: 240.00-240.00 B 240.00, 1200.00-500.00 C 500.00 | Amine 480.00-0.00: 480.00-0.00',
+    'paid in May: out, its letter kept; paid on 01/06: in; a credit note lowers the total and is no payment; credited in full: out');
+  RETURN NEXT is(s ->> 'invoiced' || ' ' || (s ->> 'settled') || ' ' || (s ->> 'even'), '1920.00 740.00 false', 'the header');
+  RETURN NEXT is(s #>> '{parties,1,invoices,0,credited}', '120.00', 'the credited part apart');
+  RETURN NEXT is(s #>> '{parties,1,late}', NULL, 'due today: not late');
+  RETURN NEXT is(s #>> '{parties,0,invoices,1,number}', t.v(part, 'number'), 'its sale number');
+  RETURN NEXT is((SELECT jsonb_agg(i ->> 'open' ORDER BY i ->> 'id') FROM jsonb_path_query(s, '$.parties[*].invoices[*]') i),
+                 (SELECT jsonb_agg(t.v(x, 'open_amount') ORDER BY x::text) FROM unnest(ARRAY[june_paid, part, noted]) x), 'open as on each invoice');
+  PERFORM t.pay('Souk', ARRAY[part], NULL, '2025-06-21');
+  PERFORM t.pay('Amine', ARRAY[noted], NULL, '2025-06-21');
+  RETURN NEXT is((t.screen()) ->> 'even', 'true', 'all paid: even');
+END $$;
+
+CREATE FUNCTION test."F4-64 a payment keeps its letter, on every invoice it settles"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  a uuid := t.sale('Souk', jsonb_build_array(t.sitem(100)), '{"invoice_date": "2025-06-01"}');
+  b uuid := t.sale('Souk', jsonb_build_array(t.sitem(200)), '{"invoice_date": "2025-06-02"}');
+  c uuid := t.sale('Amine', jsonb_build_array(t.sitem(300)));
+  e bigint;
+BEGIN
+  RETURN NEXT is((SELECT string_agg(inv.letter(n), ' ' ORDER BY n) FROM unnest(ARRAY[1, 2, 26, 27, 52, 53, 702, 703]) n), 'A B Z AA AZ BA ZZ AAA', 'letters');
+  PERFORM t.post(x) FROM unnest(ARRAY[a, b, c]) x;
+  e := t.loose('Souk', 40, '2025-06-03');
+  PERFORM t.pay('Souk', ARRAY[a], 20, '2025-06-22', ARRAY[20]);
+  PERFORM t.pay('Souk', ARRAY[a, b], 200, '2025-06-21', ARRAY[100, 100]);
+  PERFORM t.pay('Amine', ARRAY[c], 60, '2025-06-23', ARRAY[60]);
+  RETURN NEXT is(t.lanes(t.screen()), 'Amine 360.00-60.00: 360.00-60.00 A 60.00 | Souk 360.00-220.00: 120.00-120.00 B 100.00 A 20.00, 240.00-100.00 B 100.00',
+    'one letter for one payment, each customer from A, in the order of their days');
+  PERFORM t.must('aya', format('SELECT inv.unmatch(%s, %L)', (SELECT min(id) FROM inv.allocation), 'Wrong invoice'));
+  RETURN NEXT is(t.lanes(t.screen()), 'Amine 360.00-60.00: 360.00-60.00 A 60.00 | Souk 360.00-200.00: 120.00-100.00 B 100.00, 240.00-100.00 B 100.00',
+    'A unmatched: B stays B');
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 40)', t.line_of((SELECT id FROM core.entry WHERE draft_id = t.draft_of(b)), '3421'), t.line_of(e, '3421')));
+  RETURN NEXT is(t.lanes(t.screen()), 'Amine 360.00-60.00: 360.00-60.00 A 60.00 | Souk 360.00-240.00: 120.00-100.00 B 100.00, 240.00-140.00 C 40.00 B 100.00',
+    'an older payment matched last takes the next letter');
+END $$;
+
+CREATE FUNCTION test."F4-65 a payment that waits is offered with the invoice of its amount"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  a uuid := t.sale('Souk', jsonb_build_array(t.sitem(100)), '{"due_date": "2025-07-20"}');
+  b uuid := t.sale('Souk', jsonb_build_array(t.sitem(100)), '{"due_date": "2025-07-10"}');
+  o uuid := t.sale('Amine', jsonb_build_array(t.sitem(250)));
+  p uuid := t.buy('Atlas', 'F-65', jsonb_build_array(t.pitem(400)));
+  e bigint;
+  f bigint;
+  d uuid;
+  w jsonb;
+BEGIN
+  PERFORM t.post(x) FROM unnest(ARRAY[a, b, o, p]) x;
+  PERFORM t.loose('Souk', 300);
+  RETURN NEXT is((t.screen()) -> 'waiting', 'null'::jsonb, '300,00 of Souk is Amine''s amount, not his');
+  f := t.loose('Souk', 120, '2025-06-21');
+  e := t.loose('Souk', 120, '2025-06-19');
+  w := (t.screen()) -> 'waiting';
+  RETURN NEXT is(w - 'label' - 'ref' - 'number', jsonb_build_object('party_id', t.party('Souk'), 'party', 'Souk', 'entry_id', e, 'date', '2025-06-19', 'invoice_id', b,
+    'due', '2025-07-10', 'amount', '120.00', 'debit_line_id', t.line_of((SELECT id FROM core.entry WHERE draft_id = t.draft_of(b)), '3421'),
+    'credit_line_id', t.line_of(e, '3421'), 'letter', 'A'), 'the oldest payment, the invoice due first');
+  d := t.must('aya', format('SELECT core.entry_reverse(%s)', e))::uuid;
+  RETURN NEXT is((t.screen()) #>> '{waiting,entry_id}', f::text, 'its reversal asked for: the next one');
+  PERFORM t.must('ilyas', t.approve(d)) FROM (SELECT t.run('aya', format('SELECT core.draft_submit(%L)', d))) x;
+  w := (t.screen()) -> 'waiting';
+  RETURN NEXT is(w ->> 'entry_id', f::text, 'reversed: neither it nor its reversal');
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, %s)', w ->> 'debit_line_id', w ->> 'credit_line_id', w ->> 'amount'));
+  RETURN NEXT is(t.lanes(t.screen()), 'Amine 300.00-0.00: 300.00-0.00 | Souk 240.00-120.00: 120.00-0.00, 120.00-120.00 ' || (w ->> 'letter') || ' 120.00', 'matched, with the letter told');
+  RETURN NEXT is((t.screen()) -> 'waiting', 'null'::jsonb, 'used up: no more');
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 60)', t.line_of((SELECT id FROM core.entry WHERE draft_id = t.draft_of(a)), '3421'),
+    (SELECT id FROM core.entry_line WHERE party_id = t.party('Souk') AND credit = 300)));
+  f := t.loose('Souk', 60, '2025-06-22');
+  RETURN NEXT is((t.screen()) #>> '{waiting,letter}', 'C', 'the letter after those given');
+  o := t.sale('Souk', jsonb_build_array(t.sitem(200)));
+  PERFORM t.post(o);
+  w := (t.screen()) -> 'waiting';
+  RETURN NEXT is((w ->> 'amount') || ' ' || (w ->> 'letter'), '240.00 B', 'the rest of a payment used in part, with the letter it has');
+  -- a supplier's
+  RETURN NEXT is((t.screen('aya', 'suppliers')) -> 'waiting', 'null'::jsonb, 'nothing given to Atlas');
+  e := t.loose('Atlas', 480);
+  w := (t.screen('aya', 'suppliers')) -> 'waiting';
+  RETURN NEXT is(w ->> 'number' || ' ' || (w ->> 'debit_line_id'), 'F-65 ' || t.line_of(e, '4411'), 'the payment on the debit side');
+  d := t.must('aya', format('SELECT core.entry_reverse(%s)', (SELECT id FROM core.entry WHERE draft_id = t.draft_of(p))))::uuid;
+  RETURN NEXT is((t.screen('aya', 'suppliers')) -> 'waiting', 'null'::jsonb, 'the invoice''s reversal asked for: not offered');
+END $$;
+
+CREATE FUNCTION test."F4-66 fifty parties a page, the most late first"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i  uuid;
+  s  jsonb;
+  s2 jsonb;
+BEGIN
+  INSERT INTO core.party (kind, name, is_professional) SELECT 'customer', 'P' || lpad(k::text, 2, '0'), false FROM generate_series(1, 52) k;
+  FOR n IN 1..52 LOOP
+    i := t.sale('P' || lpad(n::text, 2, '0'), jsonb_build_array(t.sitem(100, 'EXO')), jsonb_build_object('invoice_date', '2025-04-20',
+      'due_date', CASE n WHEN 52 THEN '2025-04-29' WHEN 51 THEN '2025-05-29' WHEN 50 THEN '2025-05-30' ELSE '2025-06-29' END));
+    PERFORM t.post(i);
+  END LOOP;
+  PERFORM t.loose('P03', 30);
+  PERFORM t.loose('P04', 12);
+  s := t.screen();
+  RETURN NEXT is(jsonb_array_length(s -> 'parties') || ' ' || (s ->> 'count') || ' ' || (s ->> 'invoiced'), '50 52 5200.00', 'fifty of 52, the sums of all');
+  RETURN NEXT is((SELECT string_agg(p ->> 'name', ' ' ORDER BY k) FROM jsonb_array_elements(s -> 'parties') WITH ORDINALITY x(p, k) WHERE k < 6), 'P52 P51 P50 P01 P02', 'most late first, then by name');
+  s2 := t.screen('aya', 'customers', (s ->> 'next')::uuid);
+  RETURN NEXT is((SELECT string_agg(p ->> 'name', ' ' ORDER BY k) FROM jsonb_array_elements(s2 -> 'parties') WITH ORDINALITY x(p, k)), 'P48 P49', 'the next page');
+  RETURN NEXT is(s2 -> 'next', 'null'::jsonb, 'and the last');
+  RETURN NEXT is(s2 - 'parties' - 'next', s - 'parties' - 'next', 'the rest is the same on each page');
+  RETURN NEXT is(s -> 'aged', '{"open": "5200.00", "not_due": "4900.00", "d1_30": "100.00", "d31_60": "100.00", "over_60": "100.00", "unapplied": "42.00"}'::jsonb,
+    'aged: 30 days, 31 and 61, what is not applied apart');
+END $$;
+
+CREATE FUNCTION test."F4-67 a supplier's side, and who reads the screen"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  a uuid := t.buy('Atlas', 'F-81', jsonb_build_array(t.pitem(100)), '{"due_date": "2025-06-20"}');
+  b uuid := t.buy('Atlas', 'F-82', jsonb_build_array(t.pitem(200)));
+  s uuid := t.sale('Souk', jsonb_build_array(t.sitem(1000)), '{"due_date": "2025-06-20"}');
+  r t.result;
+BEGIN
+  PERFORM t.post(x) FROM unnest(ARRAY[a, b, s]) x;
+  PERFORM t.reversed((SELECT id FROM core.entry WHERE draft_id = t.draft_of(b)));
+  PERFORM t.pay('Atlas', ARRAY[a], 50, '2025-06-21', ARRAY[50]);
+  RETURN NEXT is(t.lanes(t.screen('aya', 'suppliers')), 'Atlas 120.00-50.00 late 9: 120.00-50.00 A 50.00', 'the reversed purchase is out');
+  RETURN NEXT is((t.screen('aya', 'suppliers')) #>> '{parties,0,invoices,0,number}', 'F-81', 'the supplier''s number');
+  RETURN NEXT is((t.screen()) #>> '{parties,0,reminded}', 'false', 'not reminded');
+  PERFORM t.must('ilyas', format('SELECT inv.remind(%L)', t.party('Souk')));
+  RETURN NEXT is((t.screen()) #>> '{parties,0,reminded}', 'true', 'reminded today');
+  UPDATE core.company SET demo_today = '2025-06-30';
+  RETURN NEXT is((t.screen()) #>> '{parties,0,reminded}', 'false', 'yesterday''s is over');
+  RETURN NEXT is(t.screen('ilyas'), t.screen('aya'), 'the finance manager reads the same');
+  RETURN NEXT is(t.screen('omar'), t.screen('aya'), 'the auditor too');
+  RETURN NEXT is((t.run('admin', 'SELECT inv.screen()')).code, '42501', 'not the system administrator');
+  RETURN NEXT is((t.run('aya', 'SELECT inv.screen(''all'')')).code, '22023', 'no such side');
+  RETURN NEXT is((t.run('aya', 'SELECT inv.screen(NULL)')).code, '22023', 'no side');
+  RETURN NEXT is((t.run('aya', format('SELECT inv.screen(after => %L)', t.uid('aya')))).code, 'P0002', 'no such party');
+  RETURN NEXT is((t.run('aya', 'SELECT inv.letter(1)')).code, '42501', 'the letters are its own');
+END $$;

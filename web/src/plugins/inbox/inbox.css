@@ -1,9 +1,4 @@
 /* F2.26: the mockup's Inbox, and the parts it lacks as the owner approved them on the prototype (P7.12). */
-.pair-mark.differs {
-  background: var(--c-orange);
-  color: var(--c-ffffff);
-}
-
 .ib-add,
 .ib-act {
   position: relative;

@@ -119,6 +119,8 @@ export const ReverseIcon = () => (
 
 // The Inbox's (F2.26): from the mockup, then those it lacks (looking closer, a file to keep, taking one back).
 export const NotEqualsIcon = ({ size }: { size: number }) => <Stroke size={size} stroke="2.4" join={false}><path d="M6 9.5h12M6 14.5h12M15.5 5l-7 14" /></Stroke>;
+/** Invoices' small mark: the mockup draws its slash as a path of its own. */
+export const UnequalIcon = () => <Stroke size={12} stroke="3" join={false}><path d="M6 9.5h12M6 14.5h12" /><path d="M15.5 5l-7 14" /></Stroke>;
 export const LikeIcon = () => <Stroke size={16} stroke="2.2"><path d="M4 12a8 8 0 0114-5.3L20 9M20 4v5h-5M20 12a8 8 0 01-14 5.3L4 15M4 20v-5h5" /></Stroke>;
 export const MeetIcon = () => <Stroke size={18} stroke="2"><path d="M2 12h6M5 9l3 3-3 3M22 12h-6M19 9l-3 3 3 3M12 5v14" /></Stroke>;
 export const CloserIcon = () => <Stroke size={18} stroke="1.8"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5M11 8.5v5M8.5 11h5" /></Stroke>;
