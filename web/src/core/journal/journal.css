@@ -458,6 +458,21 @@
   white-space: nowrap;
 }
 
+/* F3.6: the account of a line opens its T; it looks as the mockup's text does */
+button.line-name {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.line-name:hover {
+  color: var(--c-violet);
+}
+
 .line-account {
   color: var(--c-muted);
 }
@@ -795,6 +810,135 @@
   justify-content: flex-end;
   gap: var(--gap-8);
   margin-top: 12px;
+}
+
+/* F3.6: an account as a T (P7.12: to approve) */
+.t-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-4);
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-violet);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-500);
+  cursor: pointer;
+}
+
+.t-back {
+  margin: 0 0 10px -4px;
+}
+
+.t-more {
+  margin: 0 12px 6px;
+}
+
+.t-top,
+.t-body,
+.t-sum {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.t-top {
+  margin-top: 16px;
+  border-bottom: 2px solid var(--c-ink);
+  color: var(--c-muted);
+}
+
+.t-top span {
+  padding: 0 12px 8px;
+}
+
+.t-top span:last-child {
+  text-align: right;
+}
+
+.t-side {
+  min-width: 0;
+  padding: 4px 0 8px;
+}
+
+.t-side:first-child,
+.t-sum span:first-child {
+  border-right: 2px solid var(--c-ink);
+}
+
+.t-item {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: inherit;
+  text-align: right;
+}
+
+button.t-item {
+  cursor: pointer;
+}
+
+button.t-item:hover {
+  background: var(--c-f3f1fc);
+}
+
+.t-item span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--c-muted);
+  font-size: var(--fs-12);
+}
+
+.t-item b {
+  display: block;
+  margin-top: 2px;
+  font-weight: var(--fw-600);
+}
+
+.t-open {
+  margin-bottom: 4px;
+  border-bottom: 1px dashed var(--c-85837d);
+}
+
+.t-sum {
+  border-top: 1px solid var(--c-ink);
+  font-weight: var(--fw-600);
+}
+
+.t-sum span {
+  padding: 10px 12px;
+  text-align: right;
+}
+
+.t-sum small {
+  float: left;
+  color: var(--c-muted);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-400);
+}
+
+.t-close {
+  display: flex;
+  align-items: baseline;
+  gap: var(--gap-8);
+  margin-top: 14px;
+  color: var(--c-muted);
+  font-size: var(--fs-15);
+}
+
+.t-close b {
+  margin-left: auto;
+  color: var(--c-ink);
+  font-size: var(--fs-34);
+  font-stretch: var(--fx-72);
+  font-weight: var(--fw-700);
 }
 
 /* F3.10: what Validate all skipped (P7.12: to approve) */

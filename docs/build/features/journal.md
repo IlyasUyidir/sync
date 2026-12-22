@@ -2,7 +2,7 @@
 
 Touches: `core/ledger.md`, `core/drafts.md`, `platform/frontend.md`
 
-SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reason`, `core_journal_month_reverses`, `core_journal_lines`, `core_journal_lines_fixes`
+SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reason`, `core_journal_month_reverses`, `core_journal_lines`, `core_journal_lines_fixes`, `core_account_month`
 
 ## F3 Journal
 
@@ -11,7 +11,7 @@ SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reaso
 - F3.3: Pages of 50 rows, keyset pagination, indexed.
 - F3.4: First page of a filter over 50 000 lines in under 1 second.
 - F3.5: Entry panel: lines with TVA codes, maker and checker with times, piece viewer, seal status, reversal links, plugin links (invoice, bank match, TVA return), audit history (`auditor`).
-- F3.6: T-account panel: one account over a period; opening, debits, credits, closing.
+- F3.6: T-account panel: the account of a line of the shown row opens in its place, over the month of that row, as `core.account_month(account_no, on_date)` gives it to the books readers: the period that holds the date (its calendar month, all at 0, where no fiscal year does), the opening balance, the movements, the debits, the credits and the closing balance of the account with its sub-accounts, validated entries only (C7.15); each balance as its amount and the side it is on. The movements stand under their side, oldest first, 50 at most, then "First 50 of 230: all in the List" opens the List on that account and month (F3.21). A movement opens its entry; Back shows the row again.
 - F3.7: Draft editor (maker, own drafts): header, line grid, balance bar ("Difference 120,00", orange), live problems list, "From template", attach document, submit / withdraw / discard.
 - F3.8: A draft has no number until it is validated: where an entry shows its number, a draft shows its piece reference.
 - F3.9: Validation panel (`finance_manager`): opens the draft at its current version; Validate, or Reject with a reason of at least 10 characters. In the Journal Reject is "Send back": it opens a field for the reason in the panel, and sends it once the reason holds 10 characters without its outer spaces, as `core.draft_reject` counts them.
@@ -32,7 +32,7 @@ SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reaso
 ## Tests
 
 - [F3-1] filter by account prefix `61` returns only lines on accounts starting with 61.
-- [F3-2] the T-account closing balance equals the trial balance for that account and range.
+- [F3-2] the T-account closing balance equals the trial balance for that account and range, for each account of it; an account with sub-accounts, which has no row there, holds the sum of theirs.
 - [F3-3] "Validate all" validates the submitted drafts it may, and reports own, changed and not submitted drafts as skipped, with the reason.
 - [F3-4] reject without a reason → refused.
 - [F3-5] an Auditor's session has no write action available, and the API refuses each one.
@@ -47,3 +47,5 @@ SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reaso
 - [F3-14] the List view: its filters narrow the lines, Clear brings them back, a line opens its entry in the panel, and Reverse from there leaves it waiting.
 - [F3-15] each filter of the list alone gives the lines that match and no other; a page that ends inside an entry goes on with that entry's next line.
 - [F3-16] on untouched filters "Next 50" shows the next page, and it stays, a line picked on it included; "First page" goes back.
+- [F3-17] the T of a year of 50 000 lines gives its first 50 movements, and totals of them all, in under 1 second; a period that starts inside a month gives that period.
+- [F3-18] the account of a line opens its T, by mouse and by keyboard, with the trial balance's figures; a movement opens its entry; from the List, over the month of the entry.

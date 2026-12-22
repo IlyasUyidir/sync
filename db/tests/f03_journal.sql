@@ -345,3 +345,100 @@ BEGIN
                               ORDER BY x.entry_date DESC, x.id DESC, l.line_no), 'every line once, in order, across it');
 END
 $$;
+
+-- An account over the month of `on_date`, as the panel's T.
+CREATE FUNCTION t.account(account_no text, on_date date, who text DEFAULT 'omar') RETURNS jsonb
+  LANGUAGE sql
+  RETURN t.must(who, format('SELECT core.account_month(%L, %L)', account_no, on_date))::jsonb;
+
+-- Its figures as text: opening side, debit, credit, closing side.
+CREATE FUNCTION t.balance(a jsonb) RETURNS text
+  LANGUAGE sql IMMUTABLE
+  RETURN concat_ws(' ', a ->> 'opening', coalesce(a ->> 'opening_side', '-'), a ->> 'debit', a ->> 'credit', a ->> 'closing', coalesce(a ->> 'closing_side', '-'));
+
+CREATE TYPE t.trial AS (account_no text, opening numeric, debit numeric, credit numeric, closing numeric);
+
+CREATE FUNCTION test."F3-2 the T-account closing balance equals the trial balance for that account and range"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e bigint;
+  a jsonb;
+  r t.trial;
+  seen int := 0;
+  who text;
+BEGIN
+  PERFORM t.today('2025-06-29');
+  PERFORM t.posted('2025-05-10', 300);                                 -- 6131 300 / 5141: June opens on it
+  e := t.posted('2025-06-05', 80);
+  PERFORM t.posted('2025-06-05', 20, '6125');
+  PERFORM t.purchased();                                               -- 6131 100, 34552 20 / 4411, on 10/06
+  PERFORM t.bought('2025-06-03');                                      -- 6131 120 / 4411
+  PERFORM t.draft('2025-06-08', 'aya', 999);                           -- a draft does not count (C7.15)
+  PERFORM t.reversed(e);                                               -- 80 back, on 29/06
+  -- every account of the trial balance of June, and June's own range
+  FOR r IN SELECT x.* FROM json_populate_recordset(NULL::t.trial,
+             t.must('omar', 'SELECT json_agg(b) FROM core.trial_balance(''2025-06-01'', ''2025-06-30'') b WHERE b.account_no IS NOT NULL')::json) x LOOP
+    seen := seen + 1;
+    RETURN NEXT is(t.balance(t.account(r.account_no, '2025-06-15')),
+                   concat_ws(' ', abs(r.opening), CASE sign(r.opening) WHEN 1 THEN 'debit' WHEN -1 THEN 'credit' ELSE '-' END, r.debit, r.credit,
+                             abs(r.closing), CASE sign(r.closing) WHEN 1 THEN 'debit' WHEN -1 THEN 'credit' ELSE '-' END),
+                   r.account_no || ' as in the trial balance');
+  END LOOP;
+  RETURN NEXT is(seen, 5, 'five accounts');
+  a := t.account('6131', '2025-06-15');
+  RETURN NEXT is(t.balance(a), '300.00 debit 300.00 80.00 520.00 debit', 'opening, debits, credits, closing, each balance with its side');
+  RETURN NEXT is(t.balance(t.account('4411', '2025-06-01')), '0.00 - 0.00 240.00 240.00 credit', 'a balance on the credit side; an opening of 0 has none');
+  RETURN NEXT is((SELECT array_agg(concat_ws(' ', right(l ->> 'date', 2), l ->> 'side', l ->> 'amount') ORDER BY n)
+                    FROM jsonb_array_elements(a -> 'lines') WITH ORDINALITY x(l, n)),
+                 ARRAY['03 debit 120.00', '05 debit 80.00', '10 debit 100.00', '29 credit 80.00'], 'its movements, oldest first, without the draft');
+  RETURN NEXT is((SELECT bool_and(l ->> 'entry_key' = 'e' || x.id AND l ->> 'ref' = x.ref) FROM jsonb_array_elements(a -> 'lines') l
+                    LEFT JOIN core.entry x ON x.id = (l ->> 'entry_id')::bigint), true, 'each names its entry');
+  -- C3.11: an account with sub-accounts holds theirs
+  RETURN NEXT is(t.balance(t.account('3455', '2025-06-15')), '0.00 - 20.00 0.00 20.00 debit', 'an account with sub-accounts, which the trial balance has no row for');
+  RETURN NEXT is(t.account('3455', '2025-06-15') -> 'lines', t.account('34552', '2025-06-15') -> 'lines', 'and their movements');
+  RETURN NEXT is(t.balance(t.account('6131', '2024-02-10')) || ' ' || (t.account('6131', '2024-02-10') ->> 'to'), '0.00 - 0.00 0.00 0.00 - 2024-02-29',
+                 'a month of no fiscal year: nothing, not a refusal');
+  RETURN NEXT is((t.run('omar', 'SELECT core.account_month(''9999'', ''2025-06-15'')')).code, 'P0002', 'no such account');
+  RETURN NEXT is((t.run('admin', 'SELECT core.account_month(''6131'', ''2025-06-15'')')).code, '42501', 'the sysadmin cannot read it');
+  FOREACH who IN ARRAY ARRAY['aya', 'ilyas', 'omar'] LOOP
+    DISCARD PLANS;
+    RETURN NEXT is(t.account('6131', '2025-06-15', who), a, who || ' reads the same');
+  END LOOP;
+END
+$$;
+
+CREATE FUNCTION test."F3-17 the T of a period that starts inside a month; of a year of 50 000 lines, 50 movements, in under 1 second"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  start timestamptz;
+  a jsonb;
+BEGIN
+  PERFORM t.today('2025-06-29');
+  -- as C13-2: 12 500 entries of 4 lines, sealed, written with the triggers off: only the reading is timed
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO core.entry (fiscal_year_id, journal_code, number, entry_date, label, piece_ref, draft_id, created_by, validated_by, validated_at)
+  SELECT y.id, 'OD', n, date '2025-01-01' + n % 180, 'x', 'x', gen_random_uuid(), t.uid('aya'), t.uid('ilyas'), now()
+    FROM core.fiscal_year y, generate_series(1, 12500) n WHERE date '2025-01-01' BETWEEN y.starts_on AND y.ends_on;
+  INSERT INTO core.entry_line (entry_id, line_no, account_no, debit, credit)
+  SELECT e.id, v.n, v.a, v.d, v.c FROM core.entry e,
+         (VALUES (1, '6131', 100, 0), (2, '6125', 50, 0), (3, '34552', 30, 0), (4, '5141', 0, 180)) v(n, a, d, c);
+  INSERT INTO core.entry_seal (entry_id, prev_hash, hash) SELECT id, sha256(convert_to(id::text, 'UTF8')), sha256('x') FROM core.entry ORDER BY id;
+  -- a year that starts on 20/11/2024: its first period is not the calendar month
+  INSERT INTO core.fiscal_year (label, starts_on, ends_on, status, closed_at) VALUES ('2024s', '2024-11-20', '2024-12-31', 'closed', now());
+  INSERT INTO core.period (fiscal_year_id, starts_on, ends_on, status, closed_at) SELECT id, '2024-11-20', '2024-11-30', 'closed', now() FROM core.fiscal_year WHERE label = '2024s';
+  SET LOCAL session_replication_role = origin;
+  ANALYZE core.entry, core.entry_line, core.entry_seal;
+  start := clock_timestamp();
+  a := t.account('5141', '2025-05-15');
+  RETURN NEXT cmp_ok(clock_timestamp() - start, '<', interval '1 second', 'under a second');
+  RETURN NEXT is(jsonb_array_length(a -> 'lines'), 50, 'the first 50 movements');
+  RETURN NEXT is((a ->> 'count')::bigint, (SELECT count(*) FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id
+                                             WHERE l.account_no = '5141' AND e.entry_date BETWEEN '2025-05-01' AND '2025-05-31'), 'of how many');
+  RETURN NEXT is((a ->> 'credit')::numeric, 180.00 * (a ->> 'count')::bigint, 'its totals count them all');
+  RETURN NEXT is((SELECT array_agg(l ->> 'key' ORDER BY n) FROM jsonb_array_elements(a -> 'lines') WITH ORDINALITY x(l, n)),
+                 ARRAY(SELECT 'l' || l.id FROM core.entry_line l JOIN core.entry e ON e.id = l.entry_id
+                        WHERE l.account_no = '5141' AND e.entry_date >= '2025-05-01' ORDER BY e.entry_date, e.id LIMIT 50), 'oldest first');
+  a := t.account('5141', '2024-11-25');
+  RETURN NEXT is(concat_ws(' ', a ->> 'from', a ->> 'to', a ->> 'closing'), '2024-11-20 2024-11-30 0.00', 'the period, not the calendar month');
+END
+$$;
