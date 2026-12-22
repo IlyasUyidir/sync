@@ -1,0 +1,148 @@
+/* F2.14: a document on screen, as the mockup lays a paper on the desk; from close, and unreadable (P7.12: approved on the prototype) */
+.paper {
+  position: relative;
+  overflow: hidden;
+  max-width: 100%;
+  background: var(--c-ffffff);
+  border-radius: var(--r-6);
+  box-shadow: var(--sh-22);
+  transform: rotate(-1.2deg);
+  cursor: zoom-in;
+}
+
+.paper.off {
+  opacity: .55;
+}
+
+.paper.loading {
+  width: 380px;
+  height: 279px;
+}
+
+.paper.loading .paper-sheet {
+  visibility: hidden;
+}
+
+.paper-sheet,
+.paper-sheet > span {
+  display: block;
+}
+
+/* --w: the width and --h: the height the page is drawn at, set at run time (P8.10) */
+.paper-sheet canvas,
+.paper-sheet img {
+  display: block;
+  width: var(--w);
+  height: var(--h);
+}
+
+.paper-none {
+  width: 380px;
+  height: 400px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-12);
+  font-size: var(--fs-17);
+  font-weight: var(--fw-600);
+  cursor: default;
+}
+
+.paper-close {
+  box-sizing: border-box;
+  width: 432px;
+  max-width: 100%;
+  height: 432px;
+  overflow: auto;
+  scrollbar-width: none;
+  background: var(--c-ffffff);
+  border: 2px solid var(--c-violet);
+  border-radius: var(--r-14);
+  cursor: grab;
+  touch-action: none;
+}
+
+.paper-close:active {
+  cursor: grabbing;
+}
+
+.paper-close:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 3px;
+}
+
+.paper-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--gap-6);
+  font-size: var(--fs-13);
+  color: var(--c-muted);
+}
+
+.paper-foot > span:first-child {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paper-foot button,
+.paper-foot a {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-12);
+  background: transparent;
+  color: var(--c-ink);
+  cursor: pointer;
+}
+
+.paper-foot button:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.paper-foot button:not(:disabled):hover,
+.paper-foot a:hover {
+  background: var(--c-paper);
+}
+
+/* P9.6: the mockup's scan, keyframes unchanged, once as the paper shows */
+.scan {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--c-violet);
+  box-shadow: var(--sh-15);
+  animation: scan var(--t-1000) cubic-bezier(.5, 0, .5, 1) both;
+}
+
+@keyframes scan {
+  0% {
+    top: 0;
+    opacity: 1;
+  }
+
+  90% {
+    opacity: 1;
+  }
+
+  100% {
+    top: 100%;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scan {
+    display: none;
+  }
+}

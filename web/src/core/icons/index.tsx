@@ -116,3 +116,13 @@ export const ClipIcon = () => (
 export const ReverseIcon = () => (
   <Stroke size={16} stroke="2"><path d="M9 14L4 9l5-5" /><path d="M4 9h11a5 5 0 010 10h-3" /></Stroke>
 );
+
+// The Inbox's (F2.26): from the mockup, then those it lacks (looking closer, a file to keep, taking one back).
+export const NotEqualsIcon = ({ size }: { size: number }) => <Stroke size={size} stroke="2.4" join={false}><path d="M6 9.5h12M6 14.5h12M15.5 5l-7 14" /></Stroke>;
+export const LikeIcon = () => <Stroke size={16} stroke="2.2"><path d="M4 12a8 8 0 0114-5.3L20 9M20 4v5h-5M20 12a8 8 0 01-14 5.3L4 15M4 20v-5h5" /></Stroke>;
+export const MeetIcon = () => <Stroke size={18} stroke="2"><path d="M2 12h6M5 9l3 3-3 3M22 12h-6M19 9l-3 3 3 3M12 5v14" /></Stroke>;
+export const CloserIcon = () => <Stroke size={18} stroke="1.8"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5M11 8.5v5M8.5 11h5" /></Stroke>;
+export const WholeIcon = () => <Stroke size={18} stroke="1.8"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5M8.5 11h5" /></Stroke>;
+export const DownloadIcon = () => <Stroke size={18} stroke="1.8"><path d="M12 4v11M7 11l5 5 5-5M5 20h14" /></Stroke>;
+export const NoPaperIcon = () => <Stroke size={40} stroke="1.6"><path d="M7 7l10 10M17 7L7 17" /></Stroke>;
+export const TrayIcon = () => <Stroke size={56} stroke="1.5"><path d="M4 13l2.5-8h11L20 13v6H4z" /><path d="M4 13h5l1 2h4l1-2h5" /></Stroke>;

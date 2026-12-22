@@ -85,6 +85,7 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.draft_open(id uuid)` → `json` · accountant, finance_manager, auditor · C7.28
 - `core.draft_form()` → `json` · accountant · C7.29
 - `core.template_check(code text, params jsonb)` → `json` · accountant · C6.48
+- `core.party_create(party jsonb)` → `uuid` · accountant, finance_manager
 
 ## Types
 

@@ -117,6 +117,12 @@ Status: next
 Areas: inbox
 Verify: F2 cannot receive a document twice, lose one, or turn one into an entry without the checks drafts require.
 
+### inbox-screen
+Status: next
+Areas: inbox, journal, frontend
+SQL: `inbox_screen`
+Verify: The Inbox screen shows each item as the database holds it, keeps what is typed for each paper, and makes only the draft its fields and its preview show, or none, and says why.
+
 ### journal
 Status: optional
 Areas: journal
@@ -250,7 +256,7 @@ Verify: The TVA code chosen on an invoice, and the accounts and periods it uses,
 
 ### intake
 Status: optional
-Areas: inbox, drafts, invoices
+Areas: inbox, drafts, referentials, invoices
 SQL: no
 Verify: The path from an uploaded document to a draft invoice loses nothing and duplicates nothing.
 

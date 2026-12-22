@@ -1,6 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
 import { said, type Said } from '../api/action';
-import { rpc, uuidOf } from '../api/client';
 import { formatAmount } from '../format';
 import { BackIcon, ClipIcon, CrossIcon, EqualsIcon } from '../icons';
 import { Refusal } from '../Pages';
@@ -8,15 +7,12 @@ import { firstName, initials, type Session } from '../session/session';
 import { Combo } from './Combo';
 import { accountText, draftOf, isDirty, withBlank, type Checked, type Form, type Option, type Sheet, type TypedLine, type Work } from './draft';
 import { amountArg, dateArg } from './JournalList';
+import { FILES, upload } from './upload';
 import { useCheck } from './useCheck';
 import './editor.css';
 
 /** What the editor's calls answer that the draft the screen shows is no longer the one of the books (C7.3, C8.6). */
 const STALE = ['SYNC-ECR-09', 'SYNC-ECR-10'];
-const FILES = 'application/pdf,image/jpeg,image/png';
-// C17.1: a larger file is not sent; the edge would cut it off before the database could say why
-const MOST = 5_242_880;
-const TOO_LARGE: Said = { sentence: 'Files up to 5 MB', code: 'SYNC-DOC-02' };
 
 /** G2.6: an amount as it was read, once its field is left. */
 export const asRead = (typed: string) => {
@@ -53,13 +49,13 @@ export function DraftEditor({ work, form, session, to, from, busy, leaving, onWo
   const { sheet } = work;
   const draft = draftOf(sheet);
   const check = useCheck<Checked>('draft_check', draft === null ? null : JSON.stringify({ draft: JSON.parse(draft) as unknown, id: work.id, version: work.version }), busy);
-  const [upload, setUpload] = useState<{ busy: boolean; refused: Said | null }>({ busy: false, refused: null });
+  const [uploading, setUploading] = useState<{ busy: boolean; refused: Said | null }>({ busy: false, refused: null });
   const [discarding, setDiscarding] = useState<string | null>(null);
   const answer = draft === null ? null : check.answer;
   const problems = answer?.problems ?? [];
   const blocks = problems.filter((p) => p.severity === 'block').length + (draft === null ? 1 : 0);
   const stale = check.refused !== null && STALE.includes(check.refused.code);
-  const held = busy || upload.busy;
+  const held = busy || uploading.busy;
 
   const change = (more: Partial<Sheet>) => { onWork((w) => ({ ...w, sheet: { ...w.sheet, ...more } })); };
   const changeLine = (key: number, more: Partial<TypedLine>) => {
@@ -69,13 +65,12 @@ export function DraftEditor({ work, form, session, to, from, busy, leaving, onWo
   // C17: the file goes up at once; the draft names it when it is saved
   const attach = (file: File | undefined) => {
     if (!file || held) return;
-    if (file.size > MOST) { setUpload({ busy: false, refused: TOO_LARGE }); return; }
-    setUpload({ busy: true, refused: null });
-    rpc<unknown>('core', 'document_upload', file).then((id) => {
-      const document = { id: uuidOf(id, 'document_upload'), name: file.name };
+    setUploading({ busy: true, refused: null });
+    upload(file).then((id) => {
+      const document = { id, name: file.name };
       onWork((w) => (w.key === work.key ? { ...w, sheet: { ...w.sheet, document } } : w));
-      setUpload({ busy: false, refused: null });
-    }).catch((e: unknown) => { setUpload({ busy: false, refused: said(e, 'The file did not arrive: attach it again') }); });
+      setUploading({ busy: false, refused: null });
+    }).catch((e: unknown) => { setUploading({ busy: false, refused: said(e, 'The file did not arrive: attach it again') }); });
   };
 
   const accounts: Option[] = form.accounts.map((a) => ({ id: a.number, text: accountText(a.number, a.label) }));
@@ -168,10 +163,10 @@ export function DraftEditor({ work, form, session, to, from, busy, leaving, onWo
             <div className="ed-doc"><ClipIcon /><span>{sheet.document.name}</span>
               <button type="button" className="ed-x" aria-label={`Take off ${sheet.document.name}`} onClick={() => { change({ document: null }); }}><CrossIcon /></button></div>
           ) : (
-            <label className={held ? 'ed-drop held' : 'ed-drop'}><ClipIcon />{upload.busy ? 'Sending' : 'Attach the receipt'}
+            <label className={held ? 'ed-drop held' : 'ed-drop'}><ClipIcon />{uploading.busy ? 'Sending' : 'Attach the receipt'}
               <input type="file" accept={FILES} disabled={held} onChange={(e) => { attach(e.target.files?.[0]); e.target.value = ''; }} /></label>
           )}
-          {upload.refused ? <Refusal sentence={upload.refused.sentence} code={upload.refused.code} /> : null}
+          {uploading.refused ? <Refusal sentence={uploading.refused.sentence} code={uploading.refused.code} /> : null}
           {leaving ? <Leaving onStay={onStay} onLeave={onLeave} /> : discarding !== null ? (
             <div className="reason">
               <label className="reason-label" htmlFor="discard">Why discard it (optional)</label>

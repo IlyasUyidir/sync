@@ -31,6 +31,7 @@ const CASES = [
 ];
 
 test('F1-1 each role sees exactly its rail items; direct navigation to another role\'s page shows "not allowed"', async ({ page }) => {
+  test.setTimeout(90_000); // seven sign-ins and some twenty pages
   const db = freshCopy('sync_june_0', 'f1_1');
   await serveApi(page, db);
   for (const c of CASES) {

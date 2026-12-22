@@ -68,6 +68,11 @@ async function read<T>(res: Response): Promise<T> {
   return body as T;
 }
 
+/** C17.5: the bytes of a file; a refusal comes as JSON, as any other. */
+async function bytes(res: Response): Promise<Blob> {
+  return res.ok ? res.blob() : read<never>(res);
+}
+
 /** One call, as it is: no refresh, no sign-out. For login, refresh and logout. `anon` sends no token: `core.login` and
  * `core.refresh` are called as `anon` (C1.45, C1.46), and PostgREST would run them as the token's role. The request, with
  * the token it carries, is sent before this returns its promise. */
@@ -77,7 +82,7 @@ export async function call<T>(schema: Schema, name: string, args: Record<string,
 
 /** P8.5: on a refused token, one refresh and the call repeated once; any other 401 signs out with its reason. An answer
  * that comes after the session it was sent in ended (F1.5) is only returned. */
-export async function rpc<T>(schema: Schema, name: string, args: Record<string, unknown> | File = {}): Promise<T> {
+async function answer<T>(schema: Schema, name: string, args: Record<string, unknown> | File, take: (res: Response) => Promise<T>): Promise<T> {
   const sent = epoch;
   let res = await send(schema, name, args);
   if (res.status === 401 && token !== null && sent === epoch) {
@@ -85,11 +90,20 @@ export async function rpc<T>(schema: Schema, name: string, args: Record<string, 
     if (TOKEN_REFUSED.has(state) && await hooks.refresh() && sent === epoch) res = await send(schema, name, args);
   }
   try {
-    return await read<T>(res);
+    return await take(res);
   } catch (e) {
     if (e instanceof ApiError && e.status === 401 && e.code !== FORM_REFUSED && sent === epoch) hooks.signedOut(e);
     throw e;
   }
+}
+
+export async function rpc<T>(schema: Schema, name: string, args: Record<string, unknown> | File = {}): Promise<T> {
+  return answer(schema, name, args, read<T>);
+}
+
+/** A function that answers with a file (C17.5). */
+export async function rpcFile(schema: Schema, name: string, args: Record<string, unknown>): Promise<Blob> {
+  return answer(schema, name, args, bytes);
 }
 
 /** P8.7: a write that answers with the id it made (an entry, a reminder). An answer without one (empty, null, another
