@@ -5,12 +5,10 @@ import { currentEpoch } from '../../core/api/client';
 import { formatAmount, type Amount, type IsoDate } from '../../core/format';
 import { accountText, hasLines, itemsFor, paramsOf, templateStep, type Form, type Template, type TypedTemplate } from '../../core/journal/draft';
 import { amountArg } from '../../core/journal/JournalList';
+import type { NewParty } from '../../core/journal/NewParty';
 
 /** F2.19: inbox.suggest(). */
 export type Suggestion = { template_code: string | null; account_no: string | null; based_on: number };
-
-/** F2.8: a party the books do not have yet, as it is typed. */
-export type NewParty = { name: string; ice: string; days: string; city: string };
 
 /** `like`: the suggestion the fields were filled from (F2.9), `from` the kind before it; `chosen`: the kind was picked by hand;
  * `filled`: the account is still the suggestion's own, not typed since or before; `total`: the paper's own total (F2.29); `adding`: the party being made for it (F2.8). */

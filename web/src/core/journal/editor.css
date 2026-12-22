@@ -290,6 +290,10 @@
   color: var(--c-muted);
 }
 
+.combo-list small.late {
+  color: var(--c-orange);
+}
+
 /* F2.8: the line that makes what the list lacks */
 .combo-list .combo-new {
   display: flex;

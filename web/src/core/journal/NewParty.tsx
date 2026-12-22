@@ -1,12 +1,15 @@
-import type { Said } from '../../core/api/action';
-import { Cell } from '../../core/journal/DraftEditor';
-import { Refusal } from '../../core/Pages';
-import type { NewParty } from './desk';
+import type { Said } from '../api/action';
+import { Refusal } from '../Pages';
+import { Cell } from './DraftEditor';
+import './newparty.css';
+
+/** F2.8: a party the books do not have yet, as it is typed; `address`: asked of a customer, whose invoice prints it. */
+export type NewParty = { name: string; ice: string; days: string; city: string; address?: string };
 
 const digits = (s: string) => s.replace(/\s/g, '');
 
-/** F2.8, C4.11: a party the books do not have yet, made while its paper waits. `what`: supplier, customer or party. */
-export function NewSupplier({ typed, what, busy, refused, onTyped, onCancel, onAdd }: {
+/** F2.8, C4.11: a party the books do not have yet, made while its paper or its invoice waits (F4.77). `what`: supplier, customer or party. */
+export function NewPartyCard({ typed, what, busy, refused, onTyped, onCancel, onAdd }: {
   typed: NewParty; what: string; busy: boolean; refused: Said | null; onTyped: (more: Partial<NewParty>) => void; onCancel: () => void;
   onAdd: (party: Record<string, unknown>, name: string) => void;
 }) {
@@ -18,7 +21,7 @@ export function NewSupplier({ typed, what, busy, refused, onTyped, onCancel, onA
     <article className="ib-card" aria-label={`New ${what}`}>
       <form onSubmit={(e) => {
         e.preventDefault();
-        onAdd({ kind: what === 'customer' ? 'customer' : 'supplier', name: typed.name.trim(), ice: count ? ice : null, payment_terms_days: typed.days.trim() || null, city: typed.city.trim() || null }, typed.name.trim());
+        onAdd({ kind: what === 'customer' ? 'customer' : 'supplier', name: typed.name.trim(), ice: count ? ice : null, payment_terms_days: typed.days.trim() || null, city: typed.city.trim() || null, ...(what === 'customer' ? { address: typed.address?.trim() || null } : {}) }, typed.name.trim());
       }}>
         <h2 className="ib-h">{`New ${what}`}</h2>
         <div className="ib-row"><Cell label="Name" size="ed-w">{(id) => <input id={id} value={typed.name} autoFocus onChange={(e) => { set({ name: e.target.value }); }} />}</Cell></div>
@@ -28,8 +31,9 @@ export function NewSupplier({ typed, what, busy, refused, onTyped, onCancel, onA
         </div>
         {/* C4.6, F4.14 */}
         <p id="ice-hint" className={short ? 'ib-hint wrong' : 'ib-hint'}>
-          {count === 0 ? 'Without its ICE, the TVA is not deducted' : /^\d+$/.test(ice) ? `${count} of 15 digits` : 'Digits only'}
+          {count === 0 ? (what === 'customer' ? 'Without an ICE, it is a person, not a company' : 'Without its ICE, the TVA is not deducted') : /^\d+$/.test(ice) ? `${count} of 15 digits` : 'Digits only'}
         </p>
+        {what === 'customer' ? <div className="ib-row"><Cell label="Address" size="ed-w">{(id) => <input id={id} value={typed.address ?? ''} onChange={(e) => { set({ address: e.target.value }); }} />}</Cell></div> : null}
         <div className="ib-row"><Cell label="City" size="ed-w">{(id) => <input id={id} value={typed.city} onChange={(e) => { set({ city: e.target.value }); }} />}</Cell></div>
         {refused ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
         <div className="sel-actions">

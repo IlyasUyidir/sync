@@ -1223,8 +1223,9 @@ DECLARE
   gone      uuid := t.sale('Amine', jsonb_build_array(t.sitem(300)));
   c         uuid;
 BEGIN
-  RETURN NEXT is((t.screen()) - 'aged', '{"as_of": "2025-06-29", "side": "customers", "from": "2025-04-15", "to": "2025-08-31", "invoiced": "0.00",
-    "settled": "0.00", "even": true, "parties": [], "count": 0, "next": null, "waiting": null}'::jsonb, 'drafts only: nothing');
+  RETURN NEXT is((t.screen()) - 'aged' - 'parties', '{"as_of": "2025-06-29", "side": "customers", "from": "2025-04-15", "to": "2025-08-31", "invoiced": "0.00",
+    "settled": "0.00", "even": true, "count": 2, "next": null, "waiting": null}'::jsonb, 'drafts only: no sum');
+  RETURN NEXT is(jsonb_path_query_array(t.screen(), '$.parties[*].invoices[*]'), '[]'::jsonb, 'and no invoice');
   PERFORM t.post(x) FROM unnest(ARRAY[may_paid, june_paid, part, noted, gone]) x;
   PERFORM t.pay('Souk', ARRAY[may_paid], NULL, '2025-05-31');
   PERFORM t.pay('Souk', ARRAY[june_paid], NULL, '2025-06-01');
@@ -1368,4 +1369,120 @@ BEGIN
   RETURN NEXT is((t.run('aya', 'SELECT inv.screen(NULL)')).code, '22023', 'no side');
   RETURN NEXT is((t.run('aya', format('SELECT inv.screen(after => %L)', t.uid('aya')))).code, 'P0002', 'no such party');
   RETURN NEXT is((t.run('aya', 'SELECT inv.letter(1)')).code, '42501', 'the letters are its own');
+END $$;
+
+CREATE FUNCTION test."F4-71 drafts stand beside the invoices, never in the sums"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s jsonb;
+  a uuid := t.sale('Souk', jsonb_build_array(t.sitem(100)), '{"invoice_date": "2025-06-03"}');
+  b uuid := t.sale('Souk', jsonb_build_array(t.sitem(200)), '{"invoice_date": "2025-06-02"}');
+  c uuid := t.sale('Souk', jsonb_build_array(t.sitem(300)), '{"invoice_date": "2025-06-04"}');
+  g uuid := t.sale('Souk', jsonb_build_array(t.sitem(400)));
+  o uuid := t.sale('Amine', jsonb_build_array(t.sitem(50)), '{"invoice_date": "2025-01-05"}');
+  f uuid := t.buy('Atlas', 'F-91', jsonb_build_array(t.pitem(70)));
+  k uuid;
+  d uuid;
+BEGIN
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', t.draft_of(b)));
+  d := t.draft_of(c);
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  PERFORM t.must('ilyas', format('SELECT core.draft_reject(%L, %s, %L)', d, (SELECT version FROM core.draft_entry WHERE id = d), 'The price is another one'));
+  PERFORM t.post(g);
+  k := t.must('aya', format('SELECT inv.credit_note_create(%L, %L)', g, '{"items": [{"line_no": 1, "unit_price": 100}]}'))::uuid;
+  s := t.screen();
+  RETURN NEXT is((SELECT string_agg(concat_ws(' ', p ->> 'name', (p ->> 'invoiced'), (SELECT string_agg((x ->> 'total') || ' ' || (x ->> 'status'), ', ' ORDER BY n)
+                    FROM jsonb_array_elements(p -> 'drafts') WITH ORDINALITY y(x, n))), ' | ' ORDER BY m) FROM jsonb_array_elements(s -> 'parties') WITH ORDINALITY z(p, m)),
+    'Amine 0.00 60.00 draft | Souk 480.00 240.00 submitted, 120.00 draft, 360.00 rejected', 'by their date, a customer with a draft alone too; no credit note');
+  RETURN NEXT is(s ->> 'invoiced' || ' ' || (s ->> 'count') || ' ' || (s #>> '{aged,open}'), '480.00 2 480.00', 'the sums are those of what is posted');
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L)', t.draft_of(o)));
+  RETURN NEXT is((SELECT jsonb_agg(x -> 'name') FROM jsonb_array_elements(t.screen() -> 'parties') x), '["Souk"]'::jsonb, 'discarded: gone');
+  RETURN NEXT is((t.screen('aya', 'suppliers')) #>> '{parties,0,drafts,0,piece_ref}', 'F-91', 'a purchase, on its side');
+END $$;
+
+CREATE FUNCTION test."F4-72 what an invoice books is told before it is written"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  j jsonb := t.sale_json('Souk', jsonb_build_array(t.sitem(450, 'T20', 12), t.sitem(300, 'T10', 4, '7121') || '{"discount_pct": 10}'), '{"invoice_date": "2025-06-20"}');
+  k jsonb;
+  n bigint := (SELECT count(*) FROM core.draft_entry);
+  i uuid;
+BEGIN
+  k := t.must('aya', format('SELECT inv.invoice_check(%L)', j))::jsonb;
+  RETURN NEXT is(k - 'lines', '{"date": "2025-06-20", "due": "2025-08-19", "days": 60, "terms": 60, "posting_date": "2025-06-20", "items": ["5400.00", "1080.00"], "ht": "6480.00",
+    "taxes": [{"code": "T10", "label": "TVA 10 %", "amount": "108.00"}, {"code": "T20", "label": "TVA 20 %", "amount": "1080.00"}], "ttc": "7668.00", "problems": []}'::jsonb, 'its dates and its sums');
+  RETURN NEXT is((SELECT count(*) FROM core.draft_entry), n, 'nothing is written');
+  i := t.must('aya', format('SELECT inv.invoice_create(%L)', j))::uuid;
+  RETURN NEXT is((SELECT string_agg(concat_ws(' ', x ->> 'account_no', x ->> 'tax_code', CASE WHEN (x ->> 'debit')::numeric > 0 THEN 'D ' || (x ->> 'debit') ELSE 'C ' || (x ->> 'credit') END), ' | ' ORDER BY m)
+                    FROM jsonb_array_elements(k -> 'lines') WITH ORDINALITY y(x, m)), t.lines(t.draft_of(i)), 'then its draft has the same lines');
+  RETURN NEXT is((t.must('aya', format('SELECT inv.invoice_check(%L, %L)', j || '{"items": [{"description": "x", "quantity": 1, "unit_price": 10, "tva_code": "T20", "account_no": "7111"}]}', i))::jsonb) ->> 'ttc', '12.00', 'of a draft too');
+  PERFORM t.post(i);
+  RETURN NEXT is((t.must('aya', format('SELECT inv.invoice_check(%L)', j || '{"invoice_date": "2025-06-19"}'))::jsonb) #>> '{problems,0,message}',
+    'Dated before the last numbered invoice (20/06/2025)', 'dated before the last one: said');
+  UPDATE core.party SET ice = NULL, is_professional = false WHERE name = 'Souk';
+  RETURN NEXT is((t.must('aya', format('SELECT inv.invoice_check(%L)', j))::jsonb) -> 'problems', '[]'::jsonb, 'an individual needs no ICE');
+  UPDATE core.company SET rc_number = NULL;
+  RETURN NEXT is((t.must('aya', format('SELECT inv.invoice_check(%L)', j))::jsonb) -> 'problems',
+    '[{"severity": "block", "code": "SYNC-INV-06", "message": "Company profile is missing RC"}]'::jsonb, 'what would stop it is said before');
+  RETURN NEXT is((t.run('aya', format('SELECT inv.invoice_check(%L)', j || '{"due_date": "2025-06-01"}'))).code, 'SYNC-INV-16', 'a due date before it');
+  RETURN NEXT is((t.run('aya', format('SELECT inv.invoice_check(%L)', j || '{"kind": "purchase"}'))).code, '22023', 'a sale only');
+  RETURN NEXT is((t.run('aya', format('SELECT inv.invoice_check(%L, %L)', j, t.buy('Atlas', 'F-92', jsonb_build_array(t.pitem(70)))))).code, '22023', 'nor a purchase by its id');
+  RETURN NEXT is((t.run('aya', format('SELECT inv.invoice_check(%L, %L)', j, t.uid('aya')))).code, 'P0002', 'no such invoice');
+  RETURN NEXT is((t.run('ilyas', format('SELECT inv.invoice_check(%L)', j))).code, '42501', 'the accountant''s');
+END $$;
+
+CREATE FUNCTION test."F4-73 the customers an invoice chooses from, with what each owes"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  f jsonb;
+  a uuid := t.sale('Souk', jsonb_build_array(t.sitem(100)), '{"due_date": "2025-06-20"}');
+  b uuid := t.sale('Souk', jsonb_build_array(t.sitem(200)), '{"due_date": "2025-06-10"}');
+  c uuid := t.sale('Souk', jsonb_build_array(t.sitem(300)), '{"due_date": "2025-06-29"}');
+  d uuid := t.sale('Souk', jsonb_build_array(t.sitem(400)), '{"due_date": "2025-06-15"}');
+BEGIN
+  PERFORM t.post(x) FROM unnest(ARRAY[a, b, c]) x;
+  PERFORM t.pay('Souk', ARRAY[b], 200, '2025-06-21', ARRAY[200]);
+  INSERT INTO core.party (kind, name, is_professional, active) VALUES ('customer', 'Gone', false, false);
+  INSERT INTO core.party (kind, name, is_professional) VALUES ('both', 'Zed', false);
+  f := t.must('aya', 'SELECT inv.invoice_form()')::jsonb;
+  RETURN NEXT is((SELECT string_agg(concat_ws(' ', x ->> 'name', x ->> 'late', x ->> 'late_days', x ->> 'not_due'), ' | ' ORDER BY n) FROM jsonb_array_elements(f -> 'customers') WITH ORDINALITY y(x, n)
+                   WHERE x ->> 'name' IN ('Souk', 'Amine', 'Gone', 'Zed', 'Atlas')),
+    'Amine 0.00 0.00 | Souk 160.00 19 360.00 | Zed 0.00 0.00', 'late since the oldest due; a draft owes nothing; no supplier, none inactive');
+  RETURN NEXT is(f ->> 'account_no', '7111', 'sold under 7111');
+  RETURN NEXT ok(NOT jsonb_path_exists(f, '$.accounts[*] ? (!(@.number starts with "71"))'), 'accounts under 71');
+  RETURN NEXT is(f #>> '{company,ice}', '000000000000291', 'the company as it signs');
+  RETURN NEXT is((t.run('ilyas', 'SELECT inv.invoice_form()')).code, '42501', 'the accountant''s');
+END $$;
+
+CREATE FUNCTION test."F4-74 one invoice opened: as written, as sent, as paid"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  o jsonb;
+  i uuid := t.sale('Souk', jsonb_build_array(t.sitem(500, 'T20', 2.5) || '{"discount_pct": 20}'), '{"due_date": "2025-06-24", "notes": "Thanks"}');
+  p uuid := t.buy('Atlas', 'F-93', jsonb_build_array(t.pitem(70)));
+  d uuid := t.draft_of(i);
+  c uuid;
+BEGIN
+  o := t.must('aya', format('SELECT inv.invoice_open(%L)', i))::jsonb;
+  RETURN NEXT is(o -> 'draft' ->> 'status' || ' ' || (o -> 'draft' ->> 'mine') || ' ' || (o ->> 'ttc') || ' ' || coalesce(o ->> 'number', 'no number') || coalesce(o ->> 'open', ' none open') || ' ' || (o ->> 'notes'),
+    'draft true 1200.00 no number none open Thanks', 'a draft of hers');
+  RETURN NEXT is(o #>> '{items,0,quantity}' || ' ' || (o #>> '{items,0,discount_pct}') || ' ' || (o #>> '{items,0,ht}'), '2.5 20 1000.00', 'its lines as typed');
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  PERFORM t.must('ilyas', format('SELECT core.draft_reject(%L, %s, %L)', d, (SELECT version FROM core.draft_entry WHERE id = d), 'The price is another one'));
+  o := t.must('aya', format('SELECT inv.invoice_open(%L)', i))::jsonb;
+  RETURN NEXT is(o #>> '{draft,reason}' || ' ' || ((o #>> '{draft,by}') = (SELECT full_name FROM core.app_user WHERE id = t.uid('ilyas'))), 'The price is another one true', 'sent back: why and by whom');
+  PERFORM t.post(i);
+  PERFORM t.pay('Souk', ARRAY[i], 300, '2025-06-21', ARRAY[300]);
+  c := t.must('aya', format('SELECT inv.credit_note_create(%L, %L)', i, '{"items": [{"line_no": 1, "quantity": 0.25}]}'))::uuid;
+  PERFORM t.post(c);
+  UPDATE core.party SET address = '9 Elsewhere', name = 'Souk Two' WHERE name = 'Souk';
+  o := t.must('omar', format('SELECT inv.invoice_open(%L)', i))::jsonb;
+  RETURN NEXT is(o ->> 'total' || ' ' || (o ->> 'settled') || ' ' || (o ->> 'open') || ' ' || (o ->> 'late') || ' ' || (o ->> 'number'), '1080.00 300.00 780.00 5 ' || t.v(i, 'number'), 'what is left, as F4.72');
+  RETURN NEXT is((SELECT string_agg(coalesce(x ->> 'letter', 'credit note') || ' ' || (x ->> 'amount'), ', ' ORDER BY x ->> 'letter' NULLS LAST) FROM jsonb_array_elements(o -> 'settled_by') x), 'A 300.00, credit note 120.00', 'by what');
+  RETURN NEXT is(o #>> '{party,name}' || ', ' || (o #>> '{party,address}'), 'Souk, 2 Bd Zerktouni', 'the customer as printed on it');
+  RETURN NEXT is(o #> '{draft,reason}', 'null'::jsonb, 'no reason left');
+  o := t.must('ilyas', format('SELECT inv.invoice_open(%L)', p))::jsonb;
+  RETURN NEXT is(o ->> 'number' || ' ' || (o ->> 'ttc') || ' ' || (o #>> '{draft,mine}'), 'F-93 84.00 false', 'a purchase');
+  RETURN NEXT is((t.run('aya', format('SELECT inv.invoice_open(%L)', c))).code, 'P0002', 'not a credit note');
+  RETURN NEXT is((t.run('admin', format('SELECT inv.invoice_open(%L)', i))).code, '42501', 'not the system administrator');
 END $$;

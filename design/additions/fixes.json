@@ -82,5 +82,17 @@
     "new": "[['FAC-2025-0009', '2025-04-25', '2025-06-24', 4800, [[2400, '2025-06-20', 'C']]], ['FAC-2025-0016', '2025-06-08', '2025-08-07', 8880, [[8880, '2025-06-27', 'D']]]]",
     "rule": "P7.6",
     "why": "The books' invoices of Atlas Trading. Written as a fix because the letters C and D are also keys of the script."
+  },
+  {
+    "old": "name: c.name, inv: num(inv), paid: num(paid), bars,",
+    "new": "name: c.name, inv: num(inv), paid: num(paid), bars: c.name === 'Acme SARL' ? bars.concat({ num: 'INV-000019', amt: 'draft, 6 360,00', x: pos('2025-06-24'), w: 0, paidPct: 0, edge: 'transparent', late: false, dots: [], tip: 'INV-000019', fillCls: '', draft: true, dw: pos('2025-08-23') - pos('2025-06-24') }) : bars,",
+    "rule": "F4.76",
+    "why": "The books hold a draft invoice for Acme SARL (INV-000019): it stands on the timeline, dashed, outside the sums."
+  },
+  {
+    "old": "<sc-if value=\"{{b.late}}\" hint-placeholder-val=\"{{false}}\"><div style=\"position:absolute;left:{{b.lx}}%",
+    "new": "<sc-if value=\"{{b.draft}}\" hint-placeholder-val=\"{{false}}\"><div style=\"position:absolute;left:{{b.x}}%;width:{{b.dw}}%;top:22px;height:16px;box-sizing:border-box;border-radius:8px;border:2px dashed #85837D\"></div></sc-if><sc-if value=\"{{b.late}}\" hint-placeholder-val=\"{{false}}\"><div style=\"position:absolute;left:{{b.lx}}%",
+    "rule": "F4.76",
+    "why": "A draft's bar is dashed (board 3 of the canvas's Invoices page): nobody owes it yet."
   }
 ]

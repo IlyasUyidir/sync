@@ -25,7 +25,8 @@ export type Opened = Checked & {
 
 /** What a field with a list holds: its text, and the id of the choice it names (null: none does). */
 export type Chosen = { text: string; id: string | null };
-export type Option = { id: string; text: string; hint?: string };
+/** `find`: what also finds it, unseen; `late`: its hint says something is late. */
+export type Option = { id: string; text: string; hint?: string; find?: string; late?: boolean };
 export const NONE: Chosen = { text: '', id: null };
 
 export type TypedLine = { key: number; account: Chosen; party: Chosen; label: string; tax: Chosen; debit: string; credit: string };

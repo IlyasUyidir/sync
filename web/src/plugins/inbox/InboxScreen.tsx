@@ -9,13 +9,13 @@ import { EqualsIcon, NotEqualsIcon, PlusIcon, ReverseIcon, TrayIcon } from '../.
 import { Cell } from '../../core/journal/DraftEditor';
 import type { Form } from '../../core/journal/draft';
 import type { At } from '../../core/journal/JournalScreen';
+import { NewPartyCard } from '../../core/journal/NewParty';
 import { FILES, upload } from '../../core/journal/upload';
 import { useCheck } from '../../core/journal/useCheck';
 import { Refusal } from '../../core/Pages';
 import { firstName, initials, type Session } from '../../core/session/session';
 import { Paper } from '../../core/viewer/Paper';
 import { applyLike, blankPaper, changePaper, clearPaper, isStarted, kindsOf, makeCall, putPaper, usePapers, type Suggestion, type Typed } from './desk';
-import { NewSupplier } from './NewSupplier';
 import { Mark, PaperForm, Seam, type Preview } from './PaperForm';
 import '../../core/journal/journal.css';
 import '../../core/journal/editor.css';
@@ -325,7 +325,7 @@ export function InboxScreen({ session }: { session: Session }) {
     if (typed && form && kind) {
       if (adding) {
         return (
-          <NewSupplier key={id} typed={adding} what={who} busy={busy} refused={outcome.action === PARTY && tried === id ? outcome.refused : null}
+          <NewPartyCard key={id} typed={adding} what={who} busy={busy} refused={outcome.action === PARTY && tried === id ? outcome.refused : null}
             onTyped={(more) => { change((t) => ({ ...t, adding: { ...(t.adding ?? adding), ...more } })); }} onCancel={() => { change((t) => ({ ...t, adding: null })); }} onAdd={addParty} />
         );
       }

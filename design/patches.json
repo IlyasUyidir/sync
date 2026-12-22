@@ -506,5 +506,19 @@
     "new": "<button class=\"ghost\" onClick=\"{{p.remind}}\" aria-label=\"Remind {{p.name}}\" style=",
     "rule": "P9.9",
     "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "name: c.name, inv: num(inv), paid: num(paid), bars,",
+    "new": "name: c.name, inv: num(inv), paid: num(paid), bars: c.name === 'Acme SARL' ? bars.concat({ num: 'INV-000019', amt: 'draft, 6 360,00', x: pos('2025-06-24'), w: 0, paidPct: 0, edge: 'transparent', late: false, dots: [], tip: 'INV-000019', fillCls: '', draft: true, dw: pos('2025-08-23') - pos('2025-06-24') }) : bars,",
+    "rule": "F4.76",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "<sc-if value=\"{{b.late}}\" hint-placeholder-val=\"{{false}}\"><div style=\"position:absolute;left:{{b.lx}}%",
+    "new": "<sc-if value=\"{{b.draft}}\" hint-placeholder-val=\"{{false}}\"><div style=\"position:absolute;left:{{b.x}}%;width:{{b.dw}}%;top:22px;height:16px;box-sizing:border-box;border-radius:8px;border:2px dashed #85837D\"></div></sc-if><sc-if value=\"{{b.late}}\" hint-placeholder-val=\"{{false}}\"><div style=\"position:absolute;left:{{b.lx}}%",
+    "rule": "F4.76",
+    "add": "fix"
   }
 ]

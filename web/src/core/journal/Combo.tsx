@@ -8,7 +8,7 @@ const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCa
 export function matching(options: Option[], text: string): Option[] {
   const t = plain(text);
   if (t === '') return options;
-  const rank = (o: Option) => (plain(o.text).startsWith(t) ? 0 : plain(o.text.replace(/^\d+ /, '')).startsWith(t) ? 1 : plain(`${o.text} ${o.hint ?? ''}`).includes(t) ? 2 : 3);
+  const rank = (o: Option) => (plain(o.text).startsWith(t) ? 0 : plain(o.text.replace(/^\d+ /, '')).startsWith(t) ? 1 : plain(`${o.text} ${o.hint ?? ''} ${o.find ?? ''}`).includes(t) ? 2 : 3);
   return [0, 1, 2].flatMap((n) => options.filter((o) => rank(o) === n));
 }
 
@@ -75,7 +75,7 @@ export function Combo({ id, label, value, options, className, placeholder, inval
           {found.map((o, i) => (
             <li key={o.id} id={`${list}-${i}`} role="option" aria-selected={i === at} className={o.id === NEW ? 'combo-new' : undefined} ref={(el) => { if (i === at) el?.scrollIntoView?.({ block: 'nearest' }); }}
               onMouseDown={(e) => { e.preventDefault(); }} onClick={() => { take(o); }}>
-              {o.id === NEW ? <PlusIcon /> : null}{o.text}{o.hint === undefined ? null : <small>{o.hint}</small>}
+              {o.id === NEW ? <PlusIcon /> : null}{o.text}{o.hint === undefined ? null : <small className={o.late ? 'late' : undefined}>{o.hint}</small>}
             </li>
           ))}
         </ul>
