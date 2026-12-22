@@ -12,6 +12,8 @@ export type Row = {
   credit: Amount; balanced: boolean; amount: Amount; difference: Amount; maker: string | null; checker: string | null; validated_at: string | null;
   checkers: string[] | null; reversed_by: string | null; reverses: string | null; reverses_id: number | string | null; maker_id: string | null; draft_id: string | null;
   version: number | null; entry_id: number | string | null; reason: string | null; lines: Line[];
+  // F3.26: the invoice a draft is of
+  invoice_id: string | null;
   // core.journal_entry() only: its reversal waits as a draft, in any month
   reversal_waiting?: boolean;
 };
@@ -21,6 +23,9 @@ export type Month = {
   // F3.23: the live drafts of other months, by date
   others: Row[];
 };
+
+/** F3.26: the invoice another screen opens Invoices on, a credit note too. */
+export type ToInvoice = { invoice: string };
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 

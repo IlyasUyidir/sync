@@ -68,8 +68,14 @@ No SQL yet, so the reviewer looks for rules that contradict each other, cannot b
 ### invoices
 Status: done
 Areas: invoices
-SQL: `inv`, `inv_fixes`
+SQL: `inv`
 Verify: Numbering, snapshot, credit notes, payments and matching in F4 never contradict each other, and an invoice cannot be paid twice or altered after numbering.
+
+### invoices-fixes
+Status: done
+Areas: invoices
+SQL: `inv_fixes`
+Verify: Each function this migration replaces follows F4 as it stands now, and keeps every behaviour of the one before it that no rule changes.
 
 ### invoices-drafts
 Status: next
@@ -100,6 +106,12 @@ Status: next
 Areas: invoices
 SQL: `inv_invoice_form`
 Verify: What a sale's fields show while it is typed is what is written when it is made, one invoice opened shows it as F4 holds it, and a draft never counts in what is owed.
+
+### invoices-settle
+Status: next
+Areas: invoices
+SQL: `inv_settle`
+Verify: What Record payment and Credit note show while they are typed is what their draft then holds, neither gives an invoice more than is left of it, and what is on its way to an invoice is said before the same money or line is typed again.
 
 ### tva
 Status: done
@@ -143,7 +155,7 @@ Verify: F3 cannot lead a user to a state the ledger refuses, and shows every ref
 ### journal-screen
 Status: next
 Areas: journal, drafts, frontend
-SQL: `core_draft_editor`, `core_journal_lines`, `core_account_month`, `core_journal_lines_finite`
+SQL: `core_draft_editor`, `core_journal_lines`, `core_account_month`, `core_journal_lines_finite`, `core_journal_invoice`
 Verify: The Journal screen shows the month exactly as `core.journal_month()` gives it, its drafts as the drafts rules define them, pixel for pixel against the mockup's patched golden.
 
 ### draft-editor

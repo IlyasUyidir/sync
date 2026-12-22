@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Amount, IsoDate } from '../../core/format';
 import { blankRow, invoiceOf, isChanged, newInvoice, numberArg, openedInvoice, type InvoiceForm, type Opened, type Typed, type TypedRow } from './desk';
+import { creditAll, creditOf, isCreditChanged, newPayment, openedCredit, paymentOf, type CreditForm, type PaymentForm, type TypedPayment } from './settle';
 import { barOf, lifeOf, monthsOf, place, share, weight } from './timeline';
 
 const d = (s: string) => s as IsoDate;
@@ -94,5 +95,66 @@ describe('a sale as it is typed', () => {
     expect(isChanged(t, openedInvoice(o, form))).toBe(false);
     expect(isChanged({ ...t, notes: 'Thanks' }, openedInvoice(o, form))).toBe(true);
     expect(isChanged({ ...t, rows: t.rows.slice(0, 1).map((r) => ({ ...r, price: '5 500,00' })) }, openedInvoice(o, form))).toBe(true);
+  });
+});
+
+describe('a payment as it is typed', () => {
+  const form: PaymentForm = { today: d('2025-06-29'), letter: 'C', journals: [] };
+  const typed = (more: Partial<TypedPayment>): TypedPayment => ({ ...newPayment(form), reference: ' VIR 1 ', ...more });
+
+  test('F4.81 a new one: today, a transfer, its amount and its journal the database\'s to say; not whole without its proof', () => {
+    expect(paymentOf(newPayment(form), 'i1')).toEqual({ whole: false, payment: { invoice_id: 'i1', amount: null, date: '2025-06-29', method: 'transfer', reference: null, journal: null, lines: [] } });
+    expect(paymentOf(typed({}), 'i1')).toMatchObject({ whole: true, payment: { reference: 'VIR 1' } });
+  });
+
+  test('F4.27 cash has no proof, and what was typed of another is not sent', () => {
+    expect(paymentOf(typed({ method: 'cash' }), 'i1')).toMatchObject({ whole: true, payment: { method: 'cash', reference: null } });
+  });
+
+  test('F4.83 the invoices typed on go as they are; what cannot be read holds it back', () => {
+    const lines = { a: { pay: false, amount: null }, b: { pay: true, amount: '1 200,5' }, c: { pay: true, amount: '' } };
+    expect(paymentOf(typed({ amount: '10 000', lines }), 'i1')).toMatchObject({ whole: true, payment: { amount: '10000', lines: [
+      { invoice_id: 'a', pay: false, amount: null }, { invoice_id: 'b', pay: true, amount: '1200.5' }, { invoice_id: 'c', pay: true, amount: null }] } });
+    expect(paymentOf(typed({ amount: '1,2,3' }), 'i1').whole).toBe(false);
+    expect(paymentOf(typed({ date: '31/02/2025' }), 'i1').whole).toBe(false);
+    expect(paymentOf(typed({ lines: { b: { pay: true, amount: 'x' } } }), 'i1').whole).toBe(false);
+  });
+});
+
+describe('a credit note as it is typed', () => {
+  const items = [{ unit_price: a('450.00') }, { unit_price: a('300.00') }, { unit_price: a('10.00') }];
+  const form = (kind: 'sale' | 'purchase', more: Partial<CreditForm> = {}): CreditForm => ({ today: d('2025-06-29'), note: null, invoice: { kind, items } as unknown as Opened, lines: [
+    { line_no: 1, left: a('4050.00'), quantity: '9', price: a('450.00') }, { line_no: 2, left: a('500.00'), quantity: '4', price: a('125.00') }, { line_no: 3, left: a('0.00'), quantity: null, price: null }], ...more });
+  const with_ = (f: CreditForm, rows: [string, string | null][]) => creditOf({ ...openedCredit(f), rows: rows.map(([quantity, price]) => ({ quantity, price })) }, f);
+
+  test('F4.84 nothing credited yet: nothing to ask; a line with a quantity goes at the invoice\'s price until another is typed', () => {
+    const f = form('sale');
+    expect(creditOf(openedCredit(f), f)).toBeNull();
+    expect(with_(f, [['3', null], ['0', null], ['1,5', '100']])).toEqual({ whole: true, note: { invoice_date: '2025-06-29', notes: null, items: [{ line_no: 1, quantity: '3' }, { line_no: 3, quantity: '1.5', unit_price: '100' }] } });
+  });
+
+  test('F4.85 a price without its quantity, or one that cannot be read, holds it back', () => {
+    const f = form('sale');
+    expect(with_(f, [['3', null], ['', '100'], ['', null]])?.whole).toBe(false);
+    expect(with_(f, [['3', null], ['x', null], ['', null]])?.whole).toBe(false);
+  });
+
+  test('F4.84 what is left of each line, a line with nothing left empty', () => {
+    expect(creditAll(form('sale'))).toEqual([{ quantity: '9', price: null }, { quantity: '4', price: '125,00' }, { quantity: '', price: null }]);
+  });
+
+  test('F4.5 a supplier\'s waits for its number', () => {
+    const f = form('purchase');
+    expect(with_(f, [['3', null], ['', null], ['', null]])).toMatchObject({ whole: false, note: { supplier_number: null } });
+    expect(creditOf({ ...openedCredit(f), number: ' AV-7 ', rows: [{ quantity: '3', price: null }] }, f)).toMatchObject({ whole: true, note: { supplier_number: 'AV-7' } });
+  });
+
+  test('F4.84 one taken up again is unchanged until something is typed', () => {
+    const f = form('sale', { note: { id: 'n', date: d('2025-06-27'), notes: 'Broken', supplier_number: null, piece_ref: 'INV-000021', document_id: null, items: [{ line_no: 2, quantity: '2.5', unit_price: a('100.00') }],
+      draft: { id: 'd', version: 4, status: 'rejected', mine: true, reason: 'No', by: null } } });
+    const t = openedCredit(f);
+    expect([t.version, t.date, t.rows]).toEqual([4, '27/06/2025', [{ quantity: '', price: null }, { quantity: '2,5', price: '100,00' }, { quantity: '', price: null }]]);
+    expect(isCreditChanged(t, openedCredit(f))).toBe(false);
+    expect(isCreditChanged({ ...t, notes: 'Late' }, openedCredit(f))).toBe(true);
   });
 });
