@@ -5,14 +5,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type Call = { name: string; account: string | undefined; answer: (v: string) => Promise<void> };
+type Call = { name: string; account: string | undefined; answer: (v: string) => Promise<void>; fail: () => Promise<void> };
 const api = vi.hoisted(() => ({ calls: [] as unknown[], epoch: 1 }));
 const calls = api.calls as Call[];
 vi.mock('./client', async (original) => ({
   ...await original<typeof import('./client')>(),
   currentEpoch: () => api.epoch,
-  rpc: (_schema: string, name: string, args?: { account: string }) => new Promise((resolve) => {
-    api.calls.push({ name, account: args?.account, answer: (v: string) => act(async () => { resolve(v); }) });
+  rpc: (_schema: string, name: string, args?: { account: string }) => new Promise((resolve, reject) => {
+    api.calls.push({ name, account: args?.account, answer: (v: string) => act(async () => { resolve(v); }),
+      fail: () => act(async () => { reject(new Error('no answer')); }) });
   }),
 }));
 
@@ -69,6 +70,73 @@ describe('useRpc', () => {
     await month.answer('month new');
     await lines.answer('71 new');
     expect(s.text()).toEqual(['month new', '61 new']);
+  });
+
+  test('P8.7 an answer still awaited when a read starts never shows beside the old figures, nor does its failure', async () => {
+    for (const late of ['answer', 'fail'] as const) {
+      calls.length = 0;
+      const s = open();
+      await s.show(<><Month /><Lines account="71" /></>);
+      await call(0).answer('month old');
+      const first = call(1);
+      await startReread();
+      const [month, lines] = [call(2), call(3)];
+      await (late === 'answer' ? first.answer('71 of between') : first.fail());
+      expect([late, s.text(), isReading()]).toEqual([late, ['month old', '…'], true]);
+      await lines.answer('71 new');
+      // drawn again for another reason meanwhile: still the old figures
+      await s.show(<><Month /><Lines account="71" /></>);
+      expect(s.text()).toEqual(['month old', '…']);
+      await month.answer('month new');
+      expect([s.text(), isReading()]).toEqual([['month new', '71 new'], false]);
+      await unmount();
+      await act(async () => { invalidate(); });
+    }
+  });
+
+  test('P8.7 a query asked for during a read belongs to it: the others wait for its answer', async () => {
+    const s = open();
+    await s.show(<Month />);
+    await call(0).answer('17 rows');
+    await startReread();
+    const month = call(1);
+    await s.show(<><Month /><Lines account="61" /></>);
+    await month.answer('18 rows');
+    expect([s.text(), isReading()]).toEqual([['17 rows', '…'], true]);
+    await call(-1).answer('61');
+    expect([s.text(), isReading()]).toEqual([['18 rows', '61'], false]);
+  });
+
+  test('P8.7 a query nothing shows any more does not hold the read', async () => {
+    const s = open();
+    await s.show(<><Month /><Lines account="61" /></>);
+    await call(0).answer('17 rows');
+    await call(1).answer('61');
+    await startReread();
+    await s.show(<Month />);
+    await call(2).answer('18 rows');
+    expect([s.text(), isReading()]).toEqual([['18 rows'], false]);
+    // the same, the last answer awaited being the hidden one's
+    await s.show(<><Month /><Lines account="61" /></>);
+    await call(-1).answer('61 again');
+    await startReread();
+    await call(-2).answer('19 rows');
+    expect([s.text(), isReading()]).toEqual([['18 rows', '61 again'], true]);
+    await s.show(<Month />);
+    expect([s.text(), isReading()]).toEqual([['19 rows'], false]);
+  });
+
+  test('P8.7 a second change during a read: only the newer answers show, and both reads end with them', async () => {
+    const s = open();
+    await s.show(<Month />);
+    await call(0).answer('17 rows');
+    const ended: string[] = [];
+    await act(async () => { void reread().then(() => { ended.push('first'); }); });
+    await act(async () => { void reread().then(() => { ended.push('second'); }); });
+    await call(1).answer('18 rows');
+    expect([s.text(), isReading(), ended]).toEqual([['17 rows'], true, []]);
+    await call(2).answer('19 rows');
+    expect([s.text(), isReading(), ended.sort()]).toEqual([['19 rows'], false, ['first', 'second']]);
   });
 
   test('P8.7 two components ask one function with different arguments: one fetch each, both kept', async () => {

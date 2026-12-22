@@ -52,6 +52,10 @@ function query(journal: string, f: Filters): string | null {
 
 const WAIT = 300;
 
+/** F3.22: the filters the list applies, as the call's text (null: one cannot be read), and the keys of the pages gone
+ * through; the Journal keeps it while the month shows, so coming back finds the same page. */
+export type ListAt = { query: string | null; pages: (string | null)[] };
+
 /** One filter: its label, its field and, under it, what the field was read as or what it takes. */
 function Field({ label, size, hint, children }: { label: string; size?: string; hint?: string; children: (id: string, hintId: string) => ReactNode }) {
   const id = useId();
@@ -65,21 +69,26 @@ function Field({ label, size, hint, children }: { label: string; size?: string; 
 }
 
 /** F3.2 to F3.4, F3.20 to F3.22: the filter bar and a page of lines; a line picks its entry. */
-export function JournalList({ journal, filters, onFilters, onClear, picked, onPick }: {
-  journal: string; filters: Filters; onFilters: (f: Filters) => void; onClear: () => void; picked: string | null;
-  onPick: (l: ListLine) => void;
+export function JournalList({ journal, filters, onFilters, onClear, at, onAt, reading, picked, onPick }: {
+  journal: string; filters: Filters; onFilters: (f: Filters) => void; onClear: () => void; at: ListAt | null;
+  onAt: (at: ListAt) => void; reading: boolean; picked: string | null; onPick: (l: ListLine) => void;
 }) {
   // the filters apply once typing pauses; a new filter, and only a new one, starts at the first page
   const asked = query(journal, filters);
-  const [applied, setApplied] = useState(asked);
-  const [pages, setPages] = useState<(string | null)[]>([null]);
+  const [here, setHere] = useState<ListAt>(() => (at && at.query === asked ? at : { query: asked, pages: [null] }));
+  useEffect(() => { onAt(here); }, [here, onAt]);
   useEffect(() => {
-    if (asked === applied) return undefined;
-    const t = setTimeout(() => { setApplied(asked); setPages([null]); }, WAIT);
+    if (asked === here.query) return undefined;
+    const t = setTimeout(() => { setHere({ query: asked, pages: [null] }); }, WAIT);
     return () => { clearTimeout(t); };
-  }, [asked, applied]);
-  const page = useRpc<Page>('core', 'journal_lines',
-    applied === null ? null : { ...JSON.parse(applied) as Record<string, unknown>, after: pages.at(-1) ?? null });
+  }, [asked, here.query]);
+  const read = useRpc<Page>('core', 'journal_lines',
+    here.query === null ? null : { ...JSON.parse(here.query) as Record<string, unknown>, after: here.pages.at(-1) ?? null });
+  // until the filters apply, the lines read are not those of the filters shown: none shows
+  const page = asked === here.query ? read : undefined;
+  // P9.9: a page asked for by its button takes the focus on its first line, once
+  const [paged, setPaged] = useState(false);
+  const turn = (pages: ListAt['pages']) => { if (!reading) { setHere({ query: here.query, pages }); setPaged(true); } };
   const set = (k: keyof Filters) => (e: { target: { value: string } }) => { onFilters({ ...filters, [k]: e.target.value }); };
   const date = (label: string, k: 'from' | 'to') => {
     const bad = dateArg(filters[k]) === undefined;
@@ -90,12 +99,12 @@ export function JournalList({ journal, filters, onFilters, onClear, picked, onPi
     );
   };
   // F1.12: the amount as it was read
-  const amount = (label: string, k: 'amountFrom' | 'amountTo') => {
+  const amount = (label: string, name: string, k: 'amountFrom' | 'amountTo') => {
     const read = amountArg(filters[k]);
     const hint = read === undefined ? 'As 2 700,00' : read === null ? undefined : formatAmount(read as unknown as Amount);
     return (
       <Field label={label} size="fs" {...(hint === undefined ? {} : { hint })}>{(id, hintId) => (
-        <input id={id} value={filters[k]} inputMode="decimal" placeholder="0,00" aria-invalid={read === undefined}
+        <input id={id} value={filters[k]} inputMode="decimal" placeholder="0,00" aria-label={name} aria-invalid={read === undefined}
           aria-describedby={hint === undefined ? undefined : hintId} onChange={set(k)} />)}</Field>
     );
   };
@@ -113,8 +122,8 @@ export function JournalList({ journal, filters, onFilters, onClear, picked, onPi
           <select id={id} value={filters.status} onChange={set('status')}>
             <option value="">All</option><option value="validated">Validated</option><option value="reversed">Reversed</option>
           </select>)}</Field>
-        {amount('Amount from', 'amountFrom')}
-        {amount('to', 'amountTo')}
+        {amount('Amount from', 'Amount from', 'amountFrom')}
+        {amount('to', 'Amount to', 'amountTo')}
         <Field label="Text" size="fw">{(id) => (
           <input id={id} value={filters.text} placeholder="Label, piece or entry ref" onChange={set('text')} />)}</Field>
       </div>
@@ -127,8 +136,8 @@ export function JournalList({ journal, filters, onFilters, onClear, picked, onPi
           <span>Date</span><span>Entry</span><span>Account</span><span>Party</span><span>Label</span>
           <span className="lamt">Debit</span><span className="lamt">Credit</span>
         </div>
-        {page?.lines.map((l) => (
-          <button key={l.key} type="button" className="lrow" aria-pressed={l.entry_key === picked} onClick={() => { onPick(l); }}>
+        {page?.lines.map((l, i) => (
+          <button key={l.key} type="button" className="lrow" autoFocus={paged && i === 0} onFocus={() => { setPaged(false); }} aria-pressed={l.entry_key === picked} onClick={() => { onPick(l); }}>
             <span className="mono">{formatDate(l.date)}</span>
             <b>{l.ref ?? ''}</b>
             <span>{`${l.account_no} `}<span className="line-account">{l.account}</span></span>
@@ -138,13 +147,13 @@ export function JournalList({ journal, filters, onFilters, onClear, picked, onPi
             <span className="mono lamt">{isZero(l.credit) ? '' : formatAmount(l.credit)}</span>
           </button>
         ))}
-        {applied === null ? <p className="lempty">One of the filters is not a date or an amount.</p> : null}
+        {asked === null ? <p className="lempty">One of the filters is not a date or an amount.</p> : null}
         {page && page.lines.length === 0 ? <p className="lempty">No lines match these filters.</p> : null}
-        {page && (pages.length > 1 || page.next !== null) ? (
+        {page && (here.pages.length > 1 || page.next !== null) ? (
           <div className="lfoot">
-            <button type="button" className="j-out" disabled={pages.length === 1} onClick={() => { setPages([null]); }}>First page</button>
+            <button type="button" className="j-out" disabled={here.pages.length === 1} onClick={() => { turn([null]); }}>First page</button>
             <button type="button" className="j-out" disabled={page.next === null}
-              onClick={() => { if (page.next !== null) setPages([...pages, page.next]); }}>Next 50</button>
+              onClick={() => { if (page.next !== null) turn([...here.pages, page.next]); }}>Next 50</button>
           </div>
         ) : null}
       </section>

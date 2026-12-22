@@ -113,6 +113,7 @@ Verify: F3 cannot lead a user to a state the ledger refuses, and shows every ref
 ### journal-screen
 Status: next
 Areas: journal, drafts, frontend
+SQL: `core_documents`, `core_drafts`, `core_draft_status_at`, `core_journal_month_reverses`, `core_journal_lines`, `core_account_month`, `core_journal_lines_finite`
 Verify: The Journal screen shows the month exactly as `core.journal_month()` gives it, its drafts as the drafts rules define them, pixel for pixel against the mockup's patched golden.
 
 ### reports

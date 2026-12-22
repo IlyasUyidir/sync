@@ -229,6 +229,66 @@ describe('Journal', () => {
     expect([j.panel(), j.el.querySelector('.t-body')]).toEqual(['OD-0002', null]);
   });
 
+  test('F3.6 the T closes once its row no longer holds the account, changed its date, or is the only one and gone', async () => {
+    type M = Month['rows'][number];
+    const draft = (change: (r: M) => void = () => undefined) => { const m = month([{ key: 'D', day: 5, kind: 'draft' }]); m.rows.forEach(change); return m; };
+    for (const [why, next] of [
+      ['another account', draft((r) => { r.lines = r.lines.map((l) => (l.account_no === '6131' ? { ...l, account_no: '6125' } : l)); })],
+      ['another date', draft((r) => { r.date = '2025-06-06' as IsoDate; })],
+      ['gone', { ...draft(), rows: [] }],
+    ] as [string, Month][]) {
+      const j = await open(draft(), aya);
+      books.account = t6131();
+      await j.click('6131 Locations');
+      expect(j.el.querySelector('.t-body')).not.toBeNull();
+      // a read under way: what shows stays as it was, together
+      books.reading = true;
+      await j.render();
+      books.reading = false;
+      books.month = next;
+      await j.render();
+      expect([why, j.el.querySelector('.t-body')]).toEqual([why, null]);
+      books.month = draft();
+      await j.render();
+      expect([why, j.el.querySelector('.t-body'), j.el.querySelector('.sel-card') !== null]).toEqual([why, null, true]);
+      cleanup();
+    }
+  });
+
+  test('F3.6, F3.12 a T still awaited gives way to a newer choice: Reverse, Send back', async () => {
+    for (const [ask, session, rows] of [
+      ['Reverse', aya, [{ key: 'A', number: 'OD-0001', day: 5 }]],
+      ['Send back', ilyas, [{ key: 'D', day: 5, kind: 'draft', status: 'submitted' }]]] as [string, Session, R[]][]) {
+      const j = await open(month(rows), session);
+      books.account = undefined;
+      await j.click('6131 Locations');
+      await j.click(ask);
+      books.account = t6131();
+      await j.render();
+      expect([ask, j.el.querySelector('.t-body'), j.button('Cancel') !== undefined]).toEqual([ask, null, true]);
+      cleanup();
+    }
+  });
+
+  test('P9.9 Back returns to the line it left, of two on one account; a movement goes to the first', async () => {
+    const m = month([{ key: 'A', number: 'OD-0001', day: 5 }]);
+    const [d, c] = m.rows[0]?.lines ?? [];
+    if (!d || !c || !m.rows[0]) throw new Error('no lines');
+    m.rows[0].lines = [d, { ...d, debit: c.credit }, c];
+    const j = await open(m, aya);
+    books.account = t6131();
+    const accounts = () => [...j.el.querySelectorAll<HTMLButtonElement>('button.line-name')];
+    for (const i of [0, 1]) {
+      await act(async () => { accounts()[i]?.click(); });
+      expect(j.el.querySelector('.t-back')?.getAttribute('aria-label')).toBe('Back to OD-0001');
+      await goBack(j.el);
+      expect(accounts().findIndex((b) => b === document.activeElement)).toBe(i);
+    }
+    await act(async () => { accounts()[1]?.click(); });
+    await j.click('05 OD-0001');
+    expect(accounts().findIndex((b) => b === document.activeElement)).toBe(0);
+  });
+
   test('F3.6 a month of more movements than the T holds says so, and opens the List on that account and month', async () => {
     books.lines = { next: null, lines: [] };
     const j = await open(month([{ key: 'A', number: 'OD-0001', day: 5 }]), aya);
@@ -248,6 +308,16 @@ describe('Journal', () => {
     await j.click('6131 Locations');
     await goBack(j.el);
     expect(j.el.querySelector('.mirror')).toBeNull();
+    cleanup();
+    const s = await open(month([{ key: 'D', day: 5, kind: 'draft', status: 'submitted' }]));
+    await s.click('Send back');
+    await s.type('Wrong date');
+    books.account = t6131();
+    await s.click('6131 Locations');
+    await goBack(s.el);
+    expect(s.el.querySelector('textarea')).toBeNull();
+    await s.click('Send back');
+    expect(s.el.querySelector('textarea')?.value).toBe('');
   });
 
   test('F3.21 an amount as typed reaches the database as text, or not at all', () => {
@@ -300,6 +370,91 @@ describe('Journal', () => {
     expect(asked()).toBeNull();
     await type('From', '12/06/2025');
     expect(asked()?.date_from).toBe('2025-06-12');
+  });
+
+  const line = (n: number) => ({ key: `l${n}`, entry_id: 44, entry_key: 'e44', ref: `OD-000${n}`, journal: 'OD', date: '2025-06-27', label: 'Rent',
+    piece_ref: 'P-1', account_no: '6131', account: 'Locations', party: null, line_label: null, debit: '100.00', credit: '0', reversed: false });
+  const typeIn = (el: Element, label: string, v: string) => act(async () => {
+    const id = [...el.querySelectorAll('label')].find((l) => l.textContent === label)?.htmlFor ?? '';
+    const input = el.querySelector<HTMLInputElement>(`[id="${id}"]`);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, v);
+    input?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const wait = () => act(async () => { await new Promise((r) => setTimeout(r, 350)); });
+  const listed = (el: Element) => [el.querySelectorAll('button.lrow').length, el.querySelector('.lempty')?.textContent ?? null, el.querySelector('.lfoot') !== null];
+
+  test('F3.22 from the first key the list shows no line of other filters than those typed, and says at once what cannot be read', async () => {
+    books.lines = { next: 'k', lines: [line(1)] };
+    const j = await open(month([{ key: 'OD-0001', day: 27 }]), aya);
+    await j.click('List');
+    expect(listed(j.el)).toEqual([1, null, true]);
+    await typeIn(j.el, 'From', '31/06/2025');
+    expect(listed(j.el)).toEqual([0, 'One of the filters is not a date or an amount.', false]);
+    await typeIn(j.el, 'From', '01/06/2025');
+    expect(listed(j.el)).toEqual([1, null, true]);
+    await typeIn(j.el, 'to', '9000');
+    expect(listed(j.el)).toEqual([0, null, false]);
+    await wait();
+    expect(listed(j.el)).toEqual([1, null, true]);
+    // another journal tab is another filter too
+    await j.click('General');
+    expect(listed(j.el)).toEqual([0, null, false]);
+  });
+
+  test('F3.22 Month and back keeps the page while the filters are the same, and no longer', async () => {
+    books.lines = { next: 'k2', lines: [line(1)] };
+    const j = await open(month([{ key: 'OD-0001', day: 27 }]), aya);
+    const after = () => (books.asked.journal_lines as { after: string | null }).after;
+    await j.click('List');
+    await j.click('Next 50');
+    await j.click('Month');
+    await j.click('List');
+    expect(after()).toBe('k2');
+    await j.click('First page');
+    expect(after()).toBeNull();
+    await j.click('Next 50');
+    await j.click('Month');
+    await j.click('General');
+    await j.click('List');
+    expect(after()).toBeNull();
+  });
+
+  test('P9.9 after Next 50 the focus is on the first line of the new page; typing a filter never loses it', async () => {
+    books.lines = { next: 'k2', lines: [line(1)] };
+    const j = await open(month([{ key: 'OD-0001', day: 27 }]), aya);
+    await j.click('List');
+    expect(document.activeElement).toBe(document.body);
+    books.lines = undefined;
+    await j.click('Next 50');
+    books.lines = { next: null, lines: [line(2), line(3)] };
+    await j.render();
+    expect([document.activeElement?.className, document.activeElement?.textContent?.includes('OD-0002')]).toEqual(['lrow', true]);
+    const party = j.el.querySelector<HTMLInputElement>('input[placeholder="Name"]');
+    await act(async () => { party?.focus(); });
+    await typeIn(j.el, 'Party', 'a');
+    await typeIn(j.el, 'Party', '');
+    expect([listed(j.el)[0], document.activeElement === party]).toEqual([2, true]);
+  });
+
+  test('P8.7 while the books are read again, Back, Month and List, and the pages do nothing', async () => {
+    books.lines = { next: 'k2', lines: [line(1)] };
+    const j = await open(month([{ key: 'A', number: 'OD-0001', day: 5 }]), aya);
+    const pressed = (v: string) => j.button(v)?.getAttribute('aria-pressed');
+    books.account = t6131();
+    await j.click('6131 Locations');
+    books.reading = true;
+    await j.render();
+    await goBack(j.el);
+    await j.click('List');
+    expect([j.el.querySelector('.t-body') !== null, pressed('List')]).toEqual([true, 'false']);
+    books.reading = false;
+    await j.render();
+    await j.click('List');
+    books.reading = true;
+    await j.render();
+    await j.click('Next 50');
+    await j.click('Month');
+    expect([(books.asked.journal_lines as { after: string | null }).after, pressed('List')]).toEqual([null, 'true']);
   });
 
   test('F3.22 List shows the lines; the filters reach the database once typing pauses; a line opens its entry', async () => {
