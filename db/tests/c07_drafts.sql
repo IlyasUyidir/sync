@@ -453,3 +453,27 @@ BEGIN
                  'any [{"param": "owner", "prefix": "44"}] ["44…"]', 'one added since comes last, its party of either kind');
 END
 $$;
+
+CREATE FUNCTION test."C7-22 the editor submits or discards only the version it saw"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid;
+  v int;
+  a text;
+  s text;
+BEGIN
+  FOREACH a IN ARRAY ARRAY['submit', 'discard'] LOOP
+    d := t.draft('2025-06-10');
+    v := (SELECT version FROM core.draft_entry WHERE id = d);
+    s := format('SELECT core.draft_finish(%L, %s, %L)', d, v, a);
+    RETURN NEXT is((t.run('youssef', s)).code, 'SYNC-PERM-01', a || ': only the maker');
+    PERFORM t.must('aya', format('UPDATE core.draft_entry SET label = ''Changed after open'' WHERE id = %L', d));
+    RETURN NEXT is((t.run('aya', s)).code, 'SYNC-ECR-09', a || ': stale');
+    RETURN NEXT is((t.run('aya', format('SELECT core.draft_finish(%L, NULL, %L)', d, a))).code, 'SYNC-ECR-09', a || ': no version');
+    RETURN NEXT is((SELECT status::text FROM core.draft_entry WHERE id = d), 'draft', 'still editable');
+    RETURN NEXT is((t.run('aya', format('SELECT core.draft_finish(%L, %s, %L)', d, v + 1, a))).code, NULL, a || ': accepted');
+    RETURN NEXT is((SELECT status::text FROM core.draft_entry WHERE id = d),
+                   CASE WHEN a = 'submit' THEN 'submitted' ELSE 'discarded' END, a || ': current');
+    RETURN NEXT is((t.run('aya', s)).code, 'SYNC-ECR-10', a || ': no longer editable');
+  END LOOP;
+END $$;

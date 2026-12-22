@@ -28,6 +28,34 @@ beforeEach(() => { setToken('a.b.c'); });
 afterEach(() => { setToken(null); });
 
 describe('what is typed for a paper', () => {
+  test('F2.9 a matching hand-picked account stays put across two suggestions', () => {
+    const same = applyLike(full(), { template_code: 'PUR_EXP', account_no: '6122', based_on: 2 }, kinds, form);
+    const next = applyLike(same, { template_code: 'PUR_EXP', account_no: '6125', based_on: 3 }, kinds, form);
+    expect(account(next)).toBe('6122');
+    // one the suggestion filled gives way
+    const own = applyLike(blankPaper(credit, form), { template_code: 'PUR_EXP', account_no: '6122', based_on: 2 }, kinds, form);
+    expect(account(applyLike(own, { template_code: 'PUR_EXP', account_no: '6125', based_on: 3 }, kinds, form))).toBe('6125');
+  });
+
+  test('F2.28 a hidden party neither goes to the bank fee nor holds it up', () => {
+    const t = full();
+    for (const party of [t.step.party, { id: null, text: 'No match' }]) {
+      const bank = toKind({ ...t, step: { ...t.step, party } }, fee, form);
+      expect(makeCall(fee, bank, form, 'doc')?.params).toMatchObject({ party_id: null });
+    }
+  });
+
+  test('F2.28 the kind already picked changes nothing typed', () => {
+    const t = full();
+    const half = { ...t, step: { ...t.step, items: t.step.items.map((i) => ({ ...i, accounts: { expense: { id: null, text: '612' } } })) } };
+    expect(toKind(half, credit, form)).toBe(half);
+  });
+
+  test('F2.28 the TVA code alone marks a paper started', () => {
+    const t = blankPaper(credit, form);
+    expect(isStarted({ ...t, step: { ...t.step, items: t.step.items.map((i) => ({ ...i, tax: { text: 'T14', id: 'T14' } })) } })).toBe(true);
+  });
+
   test('F2.25 the kinds in the database’s order, named as the screen names them; one it does not describe is left out', () => {
     expect(kinds.map(kindName)).toEqual(['On credit', 'In cash', 'Equipment', 'Bank fee', 'Gift']);
   });
@@ -39,6 +67,11 @@ describe('what is typed for a paper', () => {
     expect(account(applyLike(t, { template_code: 'PUR_CASH', account_no: '6125', based_on: 3 }, kinds, form))).toBe('6125');
     const none = applyLike(t, { template_code: null, account_no: null, based_on: 0 }, kinds, form);
     expect([account(none), none.like, isLike(none)]).toEqual([null, null, false]);
+    // the kind it filled goes with it, to the one before; not a kind picked by hand since
+    expect([none.step.code, none.step.journal]).toEqual(['PUR_EXP', 'ACH']);
+    const other = applyLike(t, { template_code: 'PUR_ASSET', account_no: null, based_on: 1 }, kinds, form);
+    expect([other.step.code, applyLike(other, { template_code: null, account_no: null, based_on: 0 }, kinds, form).step.code]).toEqual(['PUR_ASSET', 'PUR_EXP']);
+    expect(applyLike({ ...t, chosen: true }, { template_code: null, account_no: null, based_on: 0 }, kinds, form).step.code).toBe('PUR_CASH');
     // typed by hand
     const mine = applyLike(full(), { template_code: 'PUR_EXP', account_no: '6125', based_on: 3 }, kinds, form);
     expect([account(mine), isLike(mine)]).toEqual(['6122', false]);
@@ -73,7 +106,8 @@ describe('what is typed for a paper', () => {
     setToken('d.e.f');
     changePaper('a', (t) => { seen.push('kept'); return t; });
     expect(seen).toHaveLength(2);
-    expect([isStarted(undefined), isStarted(blankPaper(credit, form)), isStarted({ ...blankPaper(credit, form), total: '1' }), isStarted(full())]).toEqual([false, false, true, true]);
+    expect([isStarted(undefined), isStarted(blankPaper(credit, form)), isStarted({ ...blankPaper(credit, form), total: '1' }), isStarted(full()),
+      isStarted({ ...blankPaper(credit, form), adding: { name: '', ice: '', days: '60', city: 'Agadir' } })]).toEqual([false, false, true, true, true]);
   });
 });
 
@@ -88,6 +122,10 @@ describe('the draft it makes', () => {
     const t = full(cash);
     const draft = makeCall(cash, { ...t, step: { ...t.step, label: ' Fuel ' } }, form, 'doc');
     expect(draft).toMatchObject({ name: 'make_draft', date: '2025-06-23', args: { document_id: 'doc', template_code: 'PUR_CASH', params: { journal: 'CAI', label: 'Fuel', piece_ref: 'F-1' } } });
+    // C6.39: a kind without a party sends none, chosen or half typed
+    const paid = toKind(full(), fee, form);
+    expect(makeCall(fee, paid, form, 'doc')?.params).toMatchObject({ party_id: null });
+    expect(makeCall(fee, { ...paid, step: { ...paid.step, party: { id: null, text: 'Banque' } } }, form, 'doc')).not.toBeNull();
     const f = full();
     expect(makeCall(credit, { ...f, step: { ...f.step, label: '  ' } }, form, 'doc')?.args).toEqual(invoice?.args);
     expect(makeCall(credit, { ...f, step: { ...f.step, label: ' Paper ' } }, form, 'doc')?.args).toMatchObject({ invoice: { items: [{ description: 'Paper' }] } });

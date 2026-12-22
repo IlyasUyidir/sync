@@ -10,7 +10,7 @@ import { firstName, initials, type Session } from '../session/session';
 import { AccountT, type AccountMonth, type Movement } from './AccountT';
 import { putWork, useWork } from './desk';
 import { DraftEditor } from './DraftEditor';
-import { isDirty, newWork, openedWork, templateStep, type Form, type Opened, type Work } from './draft';
+import { hasOwn, isBlank, isDirty, newWork, openedWork, templateStep, type Form, type Opened, type TypedTemplate, type Work } from './draft';
 import { JournalList, noFilters, type Filters, type ListAt, type ListLine } from './JournalList';
 import { MonthBeside, MonthsBeside } from './OtherMonths';
 import { barHeight, dayOf, Item, LineRows, pendingStrikes, piece, weekday, WEEKDAYS, type Back, type Line, type Month, type Row } from './rows';
@@ -86,6 +86,9 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
   const [fetching, setFetching] = useState<{ busy: boolean; refused: Said | null }>({ busy: false, refused: null });
   // P9.9: the control that takes the focus once the editor closes
   const [refocus, setRefocus] = useState<'edit' | 'new' | null>(null);
+  // F1.5: the session this screen shows; an answer that comes in a later one touches nothing on its desk
+  const session0 = currentEpoch();
+  const here = () => session0 === currentEpoch();
   const unsaved = work !== null && isDirty(work);
   const outcome = useOutcome(ACTIONS);
   const month = monthName(m?.as_of ?? session.today);
@@ -231,33 +234,36 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
     else next();
   };
   const backFrom = (w: Work) => { leave(() => { shut(w.id === null ? 'new' : 'edit'); }); };
-  const change = (f: (w: Work) => Work) => { setLeaving(null); putWork((w) => (w ? f(w) : w)); };
+  // what is typed while a call takes the draft off the desk, or reads it again, would go with it, unsaid: nothing is typed until
+  // it answers
+  const taking = fetching.busy || outcome.busy && ['draft-submit', 'draft-template', 'draft-discard'].includes(outcome.action);
+  const change = (f: (w: Work) => Work) => { if (!taking) { setLeaving(null); putWork((w) => (w ? f(w) : w)); } };
   const startNew = () => { if (form && !busy) { close(); leaveT(null); setRefocus(null); setFetching({ busy: false, refused: null }); setView('month'); putWork(() => newWork(form)); } };
-  // C7.28: opened as the books hold it now, whatever the month showed
-  const open = (id: string) => {
+  // C7.28: opened as the books hold it now, whatever the month showed; `lost`: what to do when it does not come
+  const open = (id: string, lost: () => void = () => undefined) => {
     if (outcome.busy) return;
-    const epoch = currentEpoch();
     setFetching({ busy: true, refused: null });
     rpc<Opened>('core', 'draft_open', { id }).then((o) => {
-      if (epoch !== currentEpoch()) return;
+      if (!here()) return;
       close();
       leaveT(null);
       setRefocus(null);
       setLeaving(null);
       setPicked(`d${id}`);
       setDay(null);
-      // submitted, or gone, in another tab: the panel shows it as it is
-      putWork(() => (o.mine && ['draft', 'rejected'].includes(o.status) ? openedWork(o) : null));
+      // submitted, or gone, in another tab: the panel shows it as it is; a draft begun while this one was read stays, even
+      // on a Journal left and opened again
+      putWork((now) => (now !== work ? now : o.mine && ['draft', 'rejected'].includes(o.status) ? openedWork(o) : null));
       setFetching({ busy: false, refused: null });
-    }, (e: unknown) => { if (epoch === currentEpoch()) setFetching({ busy: false, refused: said(e, 'No answer from the server') }); });
+    }, (e: unknown) => { if (here()) { lost(); setFetching({ busy: false, refused: said(e, 'No answer from the server') }); } });
   };
   // C7.26: the draft the books hold after a save, at its version; what was typed meanwhile stays typed
-  const saveCall = (w: Work, draft: string, then: (id: string) => void) => async () => {
+  const saveCall = (w: Work, draft: string, then: (id: string, version: number) => void) => async () => {
     const a = await rpc<{ id?: unknown; version?: unknown } | null>('core', 'draft_save', { draft: JSON.parse(draft) as unknown, id: w.id, version: w.version });
     const id = uuidOf(a?.id, 'draft_save');
     if (typeof a?.version !== 'number') throw new Error('No version in the answer of draft_save');
     const { version } = a;
-    then(id);
+    then(id, version);
     putWork((x) => (x?.key === w.key ? { ...x, id, version, base: draft } : x));
     setPicked(`d${id}`);
     setDay(null);
@@ -267,41 +273,54 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
     let made = '';
     void act('draft-save', [saveCall(w, draft, (id) => { made = id; })], () => inBooks((x) => x.key === `d${made}`));
   };
-  // C7.19: what is typed is saved first; a refused submit leaves it saved, on the desk
+  // C7.19: what is typed is saved first; what goes is the version the desk shows, never one another session saved since; a
+  // refused submit leaves it saved, on the desk
   const submit = (w: Work, draft: string) => {
     if (busy) return;
     let id = w.id ?? '';
+    let { version } = w;
     let sent = false;
     void act('draft-submit', [
-      ...(w.id === null || draft !== w.base ? [saveCall(w, draft, (x) => { id = x; })] : []),
-      async () => { await rpc('core', 'draft_submit', { id }); sent = true; },
-    ], () => inBooks((x) => x.key === `d${id}` && x.status === 'submitted')).then(() => { if (sent) { shut(null); setPicked(`d${id}`); setDay(null); } });
+      ...(w.id === null || draft !== w.base ? [saveCall(w, draft, (x, v) => { id = x; version = v; })] : []),
+      async () => { await rpc('core', 'draft_finish', { id, version, action: 'submit' }); sent = true; },
+    ], () => inBooks((x) => x.key === `d${id}` && x.status === 'submitted')).then(() => { if (sent && here()) { shut(null); setPicked(`d${id}`); setDay(null); } });
   };
   const discard = (w: Work, why: string) => {
     if (busy || w.id === null) return;
     let gone = false;
-    void act('draft-discard', [async () => { await rpc('core', 'draft_discard', { id: w.id, reason: why }); gone = true; }], () => !inBooks((x) => x.key === `d${w.id ?? ''}`))
-      .then(() => { if (gone) shut('new'); });
+    void act('draft-discard', [async () => { await rpc('core', 'draft_finish', { id: w.id, version: w.version, action: 'discard', reason: why }); gone = true; }], () => !inBooks((x) => x.key === `d${w.id ?? ''}`))
+      .then(() => { if (gone && here()) shut('new'); });
   };
   const withdraw = (r: Row) => {
     if (busy || r.draft_id === null) return;
     void act('draft-withdraw', [() => rpc('core', 'draft_withdraw', { id: r.draft_id })], () => inBooks((x) => x.key === r.key && x.status === 'draft'));
   };
-  // F3.24: the draft a template makes, then opened in the editor
-  const make = (code: string, params: string) => {
+  // F3.24: the draft a template makes, then opened in the editor; made and not opened, it leaves the desk all the same, so it
+  // is not made twice. The lines typed by hand before are not part of it: their maker says so first.
+  const make = (w: Work, code: string, params: string) => {
     if (busy) return;
+    if (w.sheet.lines.some((l) => !isBlank(l))) setLeaving({ next: () => { setLeaving(null); makeIt(code, params); } });
+    else makeIt(code, params);
+  };
+  const makeIt = (code: string, params: string) => {
     let made = '';
     void act('draft-template', [async () => { made = uuidOf(await rpc<unknown>('core', 'draft_from_template', { code, params: JSON.parse(params) as unknown }), 'draft_from_template'); }],
-      () => inBooks((x) => x.key === `d${made}`)).then(() => { if (made) open(made); });
+      () => inBooks((x) => x.key === `d${made}`)).then(() => { if (made && here()) open(made, () => { putWork((now) => (now === work ? null : now)); setPicked(`d${made}`); setDay(null); }); });
   };
   const toTemplates = () => {
     const first = form?.templates[0];
-    if (form && first) change((w) => ({ ...w, template: templateStep(first, form, w.sheet) }));
+    if (form && first && !busy) change((w) => ({ ...w, template: templateStep(first, form, w.sheet) }));
+  };
+  // F3.24: back to the blank draft, with the header the step shares; what it has no field for is left once its maker says so
+  const toBlank = (step: TypedTemplate) => {
+    const go = () => { change((x) => ({ ...x, template: null, sheet: { ...x.sheet, date: step.date, label: step.label, piece: step.piece } })); };
+    if (hasOwn(step)) setLeaving({ next: go });
+    else go();
   };
   const editorOf = (w: Work, f: Form) => {
     const shared = { work: w, form: f, session, busy, leaving: leaving !== null, onWork: change, onBack: () => { backFrom(w); }, onStay: () => { setLeaving(null); }, onLeave: () => leaving?.next() };
     return w.template
-      ? <TemplateStep {...shared} step={w.template} onBlank={() => { change((x) => ({ ...x, template: null })); }} onMake={make} />
+      ? <TemplateStep {...shared} step={w.template} onDrop={(go) => { setLeaving({ next: go }); }} onBlank={() => { if (w.template) toBlank(w.template); }} onMake={(code, params) => { make(w, code, params); }} />
       : <DraftEditor key={w.key} {...shared} from={month} to={who(all.find((r) => r.draft_id !== null && r.draft_id === w.id) ?? null, session)} onTemplates={toTemplates}
         onReload={() => { if (w.id !== null) open(w.id); }} onSave={(d) => { save(w, d); }} onSubmit={(d) => { submit(w, d); }} onDiscard={(why) => { discard(w, why); }} />;
   };

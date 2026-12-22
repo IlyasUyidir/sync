@@ -336,6 +336,145 @@ test('F2-25 what is typed is kept paper by paper; a refusal keeps it; one paper 
   });
 });
 
+test('F2-26 the draft made is what its fields show, and what is typed for a paper stays its own', async ({ page }) => {
+  test.setTimeout(90_000);
+  const db = freshCopy('sync_june_0', 'f2_26');
+  psql(db, "INSERT INTO core.journal (code, label, kind) VALUES ('ACI', 'Imports', 'purchases'); INSERT INTO core.party (kind, name, is_professional) VALUES ('supplier', 'Hammou', false)");
+  await openInbox(page, db);
+
+  await test.step('a supplier being made is kept with its paper', async () => {
+    await field(page, 'Supplier').fill('Garage Tilila');
+    await page.getByRole('option', { name: 'New supplier' }).click();
+    await field(page, 'ICE').fill('000000000000194');
+    await slip(page, 'Ticket').click();
+    await expect(card(page, 'New supplier')).toHaveCount(0);
+    await slip(page, 'Al Baraka').click();
+    await expect(field(page, 'ICE')).toHaveValue('000000000000194');
+    await card(page, 'New supplier').getByRole('button', { name: 'Cancel' }).click();
+  });
+
+  await test.step('a bank fee has no supplier: one typed before neither stops it nor takes its TVA', async () => {
+    await field(page, 'Date').fill('23/06/2025');
+    await field(page, 'Before TVA').fill('100');
+    await field(page, 'Paper number').fill('BP-1');
+    await expect(field(page, 'Supplier')).toHaveValue('Garage Tilila');
+    await button(page, 'Bank fee').click();
+    await expect(T(page).locator('strong')).toHaveText(['100,00', '20,00', '120,00']);
+    await button(page, 'On credit').click();
+    await choose(page, field(page, 'Supplier'), 'hammou');
+    await button(page, 'Bank fee').click();
+    await button(page, 'Make the draft').click();
+    await expect(page.getByRole('log')).toContainText('BP-1 drafted');
+    expect(lines(db, 'BP-1')).toBe('6147 T20 100.00 0.00 | 34552 T20 20.00 0.00 | 5141 0.00 120.00');
+  });
+
+  await test.step('an account typed by hand stays with the next supplier, even the one suggested', async () => {
+    await choose(page, field(page, 'Supplier'), 'atlas logistique');
+    await expect(page.locator('.ib-like')).toBeVisible();
+    const suggested = await field(page, 'Expense account').inputValue();
+    await choose(page, field(page, 'Expense account'), suggested.slice(0, 4));
+    const asked = page.waitForResponse('**/api/rpc/suggest');
+    await choose(page, field(page, 'Supplier'), 'hammou');
+    await asked;
+    await expect(page.locator('.ib-like')).toHaveCount(0);
+    await expect(field(page, 'Expense account')).toHaveValue(suggested);
+    await field(page, 'Expense account').fill('');
+  });
+
+  await test.step('an invoice asks for no journal; a refusal shakes its own paper alone', async () => {
+    await choose(page, field(page, 'Supplier'), 'al baraka');
+    await field(page, 'Date').fill('03/06/2025');
+    await field(page, 'Paper number').fill('F-87990');
+    await field(page, 'Before TVA').fill('1850');
+    await expect(card(page, 'Draft').getByRole('combobox', { name: 'Journal' })).toHaveCount(0);
+    await button(page, 'Make the draft').click();
+    await expect(card(page, 'Draft').getByRole('alert')).toContainText('SYNC-INV-02');
+    await expect(page.locator('.ib-card.nope')).toHaveCount(1);
+    await slip(page, 'Energie').click();
+    await expect(page.locator('.ib-card.nope')).toHaveCount(0);
+    await slip(page, 'Ticket').click();
+  });
+
+  await test.step('what is typed while the draft is made is not lost: it is not taken', async () => {
+    await field(page, 'Paper number').fill('F-1');
+    let free: () => void = () => undefined;
+    const held = new Promise<void>((r) => { free = r; });
+    await page.route('**/api/rpc/make_invoice', async (route) => { await held; await route.fallback(); }, { times: 1 });
+    const sent = page.waitForRequest('**/api/rpc/make_invoice');
+    await button(page, 'Make the draft').click();
+    await sent;
+    await field(page, 'Paper number').pressSequentially('23');
+    await expect(field(page, 'Paper number')).toHaveValue('F-1');
+    free();
+    await expect(page.getByRole('log')).toContainText('F-1 drafted');
+    expect(lines(db, 'F-1')).toBe('6122 T20 1850.00 0.00 | 34552 T20 370.00 0.00 | 4411 Al Baraka Market 0.00 2220.00');
+  });
+});
+
+test('F2-27 files dropped while others are sent follow them; one a colleague just added is already here', async ({ page }) => {
+  test.setTimeout(60_000);
+  const db = freshCopy('sync_june_0', 'f2_27');
+  psql(db, "INSERT INTO core.app_user (email, full_name, role, password_hash) SELECT 'lina@sync-demo.ma', 'Lina Alami', 'accountant', password_hash FROM core.app_user WHERE email = 'aya@sync-demo.ma'");
+  await openInbox(page, db);
+  expect(psql(db, `INSERT INTO core.document (filename, mime, size_bytes, sha256, content, created_by) SELECT 'lina.pdf', 'application/pdf', length(b), sha256(b), b, u.id
+    FROM (SELECT '%PDF-1.4 two.pdf'::bytea AS b) x, core.app_user u WHERE u.email = 'lina@sync-demo.ma' RETURNING filename`)).toBe('lina.pdf');
+  let free: () => void = () => undefined;
+  const held = new Promise<void>((r) => { free = r; });
+  await page.route('**/api/rpc/document_upload', async (route) => { await held; await route.fallback(); }, { times: 1 });
+  const drop = (name: string) => page.evaluate((n) => {
+    const t = new DataTransfer();
+    t.items.add(new File([`%PDF-1.4 ${n}`], n, { type: 'application/pdf' }));
+    window.dispatchEvent(new DragEvent('drop', { dataTransfer: t, cancelable: true }));
+  }, name);
+  const sent = page.waitForRequest('**/api/rpc/document_upload');
+  await drop('one.pdf');
+  await sent;
+  await drop('two.pdf');
+  await drop('three.pdf');
+  free();
+  await expect(page.locator('.ib-new')).toHaveText(['two.pdf is already here, from LinaShow it']);
+  await expect(slip(page, 'one.pdf')).toHaveAttribute('aria-selected', 'true');
+  expect([doc(db, 'one.pdf'), doc(db, 'three.pdf')]).toEqual(['new', 'new']);
+});
+
+test('F2-28 a draft made as its maker signed out leaves alone what the next session types', async ({ page }) => {
+  test.setTimeout(60_000);
+  const db = freshCopy('sync_june_0', 'f2_28');
+  await openInbox(page, db);
+  await choose(page, field(page, 'Supplier'), 'al baraka');
+  await field(page, 'Date').fill('23/06/2025');
+  await field(page, 'Paper number').fill('F-9');
+  await field(page, 'Before TVA').fill('100');
+  await expect(T(page).locator('strong')).toHaveText(['100,00', '20,00', '120,00']);
+  let free: () => void = () => undefined;
+  const held = new Promise<void>((r) => { free = r; });
+  await page.route('**/api/rpc/make_invoice', async (route) => {
+    // the books do it at once; the answer is what comes late
+    const made = callAs(db, AYA, 'inbox', 'make_invoice', route.request().postDataJSON() as Record<string, unknown>);
+    await held;
+    await route.fulfill({ status: made.status, contentType: 'application/json', body: made.body });
+  }, { times: 1 });
+  const sent = page.waitForRequest('**/api/rpc/make_invoice');
+  await button(page, 'Make the draft').click();
+  await sent;
+  await page.getByRole('button', { name: /^Account menu/ }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await page.getByLabel('Email').fill(AYA[0]);
+  await page.getByLabel('Password', { exact: true }).fill(AYA[1]);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'Inbox' }).click();
+  await page.getByRole('tab', { name: /^Drafted/ }).click();
+  await button(page, 'Another draft from this paper').click();
+  await field(page, 'Paper number').fill('F-9 B');
+  const made = page.waitForResponse('**/api/rpc/make_invoice');
+  free();
+  expect((await made).status()).toBe(200);
+  await page.getByRole('link', { name: 'Journal' }).click();
+  await page.getByRole('link', { name: 'Inbox' }).click();
+  await page.getByRole('tab', { name: /^Drafted/ }).click();
+  await expect(field(page, 'Paper number')).toHaveValue('F-9 B');
+});
+
 test('F3-25 the Journal opens on the row another screen names', async ({ page }) => {
   test.setTimeout(60_000);
   const db = freshCopy('sync_june_0', 'f3_25');

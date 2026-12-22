@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { act, said, useOutcome } from '../../core/api/action';
 import { ApiError, currentEpoch, rpc, uuidOf } from '../../core/api/client';
@@ -114,6 +114,9 @@ function Links({ item, onAgain }: { item: Item; onAgain: (() => void) | null }) 
 
 export function InboxScreen({ session }: { session: Session }) {
   const writes = session.role === 'accountant';
+  // F1.5: the session this screen shows; an answer that comes in a later one touches nothing typed there
+  const session0 = currentEpoch();
+  const here = () => session0 === currentEpoch();
   const [tab, setTab] = useState<State>('new');
   // F2.23: the keys of the pages gone through
   const [pages, setPages] = useState<string[]>([]);
@@ -131,8 +134,9 @@ export function InboxScreen({ session }: { session: Session }) {
   const reading = useReading();
   const outcome = useOutcome(ACTIONS);
   const [asking, setAsking] = useState<{ id: string; reason: string } | null>(null);
-  const [adding, setAdding] = useState<{ id: string; name: string } | null>(null);
   const [sending, setSending] = useState<string | null>(null);
+  // F2.27: the files being sent, one after the other; those dropped meanwhile join them
+  const queue = useRef<File[] | null>(null);
   const [news, setNews] = useState<News[]>([]);
   const [log, setLog] = useState<Made[]>([]);
   // F2.30, P9.6: the paper just drafted, shown while its two halves meet
@@ -155,14 +159,20 @@ export function InboxScreen({ session }: { session: Session }) {
   const typed = meeting?.typed ?? kept ?? (writes && item?.state === 'new' ? blank ?? null : null);
   const kind = typed ? kinds.find((k) => k.code === typed.step.code) : undefined;
   const call = typed && kind && form && item ? makeCall(kind, typed, form, item.document_id) : null;
+  const adding = typed?.adding ?? null;
   const busy = outcome.busy || reading || meeting !== null;
+  // what is typed while its draft is made would go with the paper, unsaid: nothing is typed until the answer
+  const making = meeting !== null || (outcome.busy && outcome.action === MAKE);
   // F2.10: what the draft would book; nothing is written
   const check = useCheck<Preview>('template_check', call && kind ? JSON.stringify({ code: kind.code, params: call.params }) : null, busy);
   const preview = meeting ? meeting.preview : call ? check.answer : null;
   const fresh = meeting !== null || check.fresh;
 
   const add = (files: File[]) => {
-    if (!files.length || sending !== null || !d) return;
+    if (!files.length || !d) return;
+    if (queue.current) { queue.current.push(...files); return; }
+    const all = [...files];
+    queue.current = all;
     const epoch = currentEpoch();
     const readAt = Date.parse(d.read_at);
     void (async () => {
@@ -170,23 +180,25 @@ export function InboxScreen({ session }: { session: Session }) {
       const ids: string[] = [];
       let lost = false;
       setNews([]);
-      for (const [n, file] of files.entries()) {
-        setSending(files.length === 1 ? 'Sending' : `Sending ${n + 1} of ${files.length}`);
+      for (const [n, file] of all.entries()) {
+        setSending(all.length === 1 ? 'Sending' : `Sending ${n + 1} of ${all.length}`);
         const tell = (more: Partial<News>) => { made += 1; told.push({ key: made, name: file.name, text: '', code: '', bad: true, id: null, ...more }); };
         try {
           const doc = await upload(file);
-          // C17.3, F2.2: what was in the books before this page read them, or came twice in one go, is not new
+          // C17.3, F2.2: what was in the books before this page read them, came from someone else, or came twice in one go, is
+          // not new
           const was = await rpc<Item>('inbox', 'item', { document_id: doc });
           if (ids.includes(doc)) tell({ bad: false, id: doc, text: 'came twice, it is one paper' });
-          else if (Date.parse(was.received_at) <= readAt) tell({ bad: false, id: doc, text: `is already here, ${was.state === 'new' ? from(was) : was.state}` });
+          else if (was.received_by !== session.userId || Date.parse(was.received_at) <= readAt) tell({ bad: false, id: doc, text: `is already here, ${was.state === 'new' ? from(was) : was.state}` });
           else ids.push(doc);
         } catch (e) {
           const why = said(e, 'did not arrive: add it again');
           if (!(e instanceof ApiError)) lost = true;
           tell({ text: why.sentence, code: why.code });
         }
-        if (epoch !== currentEpoch()) return;
+        if (epoch !== currentEpoch()) { queue.current = null; return; }
       }
+      queue.current = null;
       setSending(null);
       setNews(told);
       if (ids.length || lost) await refetch();
@@ -197,9 +209,9 @@ export function InboxScreen({ session }: { session: Session }) {
 
   if (!d) return <Header title="Inbox" headline="" period={monthYear(session.today)} />;
   const { counts } = d;
-  const open = (state: State, doc: string | null) => { setTab(state); setPages([]); setPicked(doc); setAsking(null); setAdding(null); };
-  const pick = (doc: string) => { if (!meeting) { setPicked(doc); setAsking(null); setAdding(null); } };
-  const change = (f: (t: Typed) => Typed) => { if (!meeting) changePaper(id, f, blank); };
+  const open = (state: State, doc: string | null) => { setTab(state); setPages([]); setPicked(doc); setAsking(null); };
+  const pick = (doc: string) => { if (!meeting) { setPicked(doc); setAsking(null); } };
+  const change = (f: (t: Typed) => Typed) => { if (!making) changePaper(id, f, blank); };
   // F2.9: the suggestion comes for the party just picked, and only if it is still the one of this paper
   const suggest = (party: string) => {
     const epoch = currentEpoch();
@@ -223,6 +235,7 @@ export function InboxScreen({ session }: { session: Session }) {
     void act(MAKE, [async () => {
       const a = await rpc<unknown>('inbox', call.name, call.args);
       draft = uuidOf(call.name === 'make_invoice' ? (a as { draft_id?: unknown } | null)?.draft_id : a, call.name);
+      if (!here()) return;
       clearPaper(id);
       since = performance.now();
       if (!still()) setMeeting(done);
@@ -242,7 +255,7 @@ export function InboxScreen({ session }: { session: Session }) {
     let gone = false;
     setTried(i.document_id);
     void act('inbox-dismiss', [async () => { await rpc('inbox', 'dismiss', { document_id: i.document_id, reason }); gone = true; }],
-      () => gone).then(() => { if (gone) { clearPaper(i.document_id); setAsking(null); setPicked(null); } });
+      () => gone).then(() => { if (gone && here()) { clearPaper(i.document_id); setAsking(null); setPicked(null); } });
   };
   const restore = (i: Item) => {
     if (busy) return;
@@ -254,10 +267,11 @@ export function InboxScreen({ session }: { session: Session }) {
   const addParty = (party: Record<string, unknown>, name: string) => {
     if (busy) return;
     let party_id = '';
+    setTried(id);
     void act(PARTY, [async () => {
       party_id = uuidOf(await rpc<unknown>('core', 'party_create', { party }), 'party_create');
-      change((t) => ({ ...t, step: { ...t.step, party: { id: party_id, text: name } } }));
-    }], () => peek<Form>('core', 'draft_form')?.parties.some((p) => p.id === party_id) ?? false).then(() => { if (party_id) setAdding(null); });
+      if (here()) change((t) => ({ ...t, step: { ...t.step, party: { id: party_id, text: name } } }));
+    }], () => peek<Form>('core', 'draft_form')?.parties.some((p) => p.id === party_id) ?? false).then(() => { if (party_id && here()) changePaper(id, (t) => ({ ...t, adding: null })); });
   };
   const again = () => { if (blank && !busy) putPaper(id, blank); };
 
@@ -270,7 +284,7 @@ export function InboxScreen({ session }: { session: Session }) {
     if (typed && kind) {
       return (
         <Seam typed={typed} kind={kind} preview={preview} fresh={fresh} ready={call !== null && adding === null} busy={busy} onTyped={change}>
-          {item.state !== 'new' ? <button type="button" className="ib-ghost" disabled={busy} onClick={() => { clearPaper(id); setAdding(null); }}>Cancel</button>
+          {item.state !== 'new' ? <button type="button" className="ib-ghost" disabled={busy} onClick={() => { clearPaper(id); }}>Cancel</button>
             : item.mine ? <button type="button" className="ib-ghost" disabled={busy} onClick={() => { setAsking({ id, reason: '' }); }}>Dismiss</button> : null}
         </Seam>
       );
@@ -309,12 +323,15 @@ export function InboxScreen({ session }: { session: Session }) {
       );
     }
     if (typed && form && kind) {
-      if (adding?.id === id) {
-        return <NewSupplier key={adding.name} name={adding.name} what={who} busy={busy} refused={outcome.action === PARTY ? outcome.refused : null} onCancel={() => { setAdding(null); }} onAdd={addParty} />;
+      if (adding) {
+        return (
+          <NewSupplier key={id} typed={adding} what={who} busy={busy} refused={outcome.action === PARTY && tried === id ? outcome.refused : null}
+            onTyped={(more) => { change((t) => ({ ...t, adding: { ...(t.adding ?? adding), ...more } })); }} onCancel={() => { change((t) => ({ ...t, adding: null })); }} onAdd={addParty} />
+        );
       }
       return (
-        <PaperForm key={`${id}${shaken}`} typed={typed} kinds={kinds} form={form} preview={preview} fresh={fresh} shake={shaken > 0 && outcome.refused !== null && outcome.action === MAKE}
-          onTyped={change} onSupplier={suggest} onNewSupplier={(name) => { setAdding({ id, name }); }} onMake={make}>
+        <PaperForm key={`${id}${shaken}`} typed={typed} kinds={kinds} form={form} preview={preview} fresh={fresh} shake={shaken > 0 && outcome.refused !== null && outcome.action === MAKE && tried === id}
+          onTyped={change} onSupplier={suggest} onNewSupplier={(name) => { change((t) => ({ ...t, adding: { name, ice: '', days: '60', city: '' } })); }} onMake={make}>
           {refused ?? (check.refused ? <Refusal sentence={check.refused.sentence} code={check.refused.code} /> : null)}
         </PaperForm>
       );

@@ -1138,11 +1138,55 @@ BEGIN
       RAISE EXCEPTION USING ERRCODE = 'TT000';
     EXCEPTION WHEN SQLSTATE 'TT000' THEN NULL;
     END;
-    RETURN NEXT is(substring(r.message FROM 'SYNC-INV-\d+'), x.code, x.what);
+    RETURN NEXT is(coalesce(substring(r.message FROM 'SYNC-INV-\d+'), r.code), x.code, x.what);
   END LOOP;
   UPDATE core.draft_entry SET meta = '{"inv": {"payment": {"method": "transfer", "reference": "V-1"}}}' WHERE id = d;
-  RETURN NEXT is((t.reopen(d, '{"lines": []}')).message, 'Blocked by: An advance goes whole to account 4421 (SYNC-INV-25)', 'recorded as a payment, its lines are not taken away either');
+  RETURN NEXT is((t.reopen(d, '{"lines": []}')).message, 'Blocked by: An advance is money received by the bank or the cash, whole on account 4421 (SYNC-INV-25)', 'recorded as a payment, its lines are not taken away either');
   RETURN NEXT ok(t.post_draft(d) IS NOT NULL, 'as made, it validates');
   d := t.must('aya', format('SELECT core.entry_reverse(%s)', (SELECT id FROM core.entry WHERE draft_id = d)))::uuid;
   RETURN NEXT ok(t.post_draft(d) IS NOT NULL, 'and is reversed');
+END $$;
+
+CREATE FUNCTION test."F4-62 an advance is money received, its bank fee apart or not"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid;
+  x record;
+  r t.result;
+BEGIN
+  FOR x IN SELECT * FROM (VALUES
+      ('as made, in the general journal', 'OD', '[["5141", 120, 0], ["4421", 0, 120]]', 'SYNC-INV-25'),
+      ('as made, in the sales journal', 'VTE', '[["5141", 120, 0], ["4421", 0, 120]]', 'SYNC-INV-25'),
+      ('from what the customer owes', 'BQ', '[["5141", 1, 0], ["3421", 119, 0], ["4421", 0, 120]]', 'SYNC-INV-25'),
+      ('from the sales', 'BQ', '[["5141", 20, 0], ["7111", 100, 0], ["4421", 0, 120]]', 'SYNC-INV-25'),
+      ('its TVA taken back', 'BQ', '[["5141", 100, 0], ["4455", 20, 0], ["4421", 0, 120]]', 'SYNC-INV-25'),
+      ('a part taken back', 'BQ', '[["5141", 20, 0], ["4421", 100, 0], ["4421", 0, 120]]', 'SYNC-INV-25'),
+      ('with nothing left in the bank', 'BQ', '[["5141", 120, 0], ["4421", 0, 120], ["6147", 120, 0], ["5141", 0, 120]]', 'SYNC-INV-25'),
+      ('with the bank''s fee on a line of its own', 'BQ', '[["5141", 120, 0], ["4421", 0, 120], ["6147", 10, 0], ["5141", 0, 10]]', NULL),
+      ('in cash', 'CAI', '[["5161", 120, 0], ["4421", 0, 120]]', NULL)) v(what, journal, lines, code) LOOP
+    BEGIN
+      d := t.must('aya', format('SELECT core.draft_from_template(''CUST_ADVANCE'', %L)', jsonb_build_object(
+             'party_id', t.party('Souk'), 'amount', 120, 'tva_code', 'T20', 'date', '2025-06-05', 'piece_ref', 'ADV-2')))::uuid;
+      PERFORM t.must('aya', format('UPDATE core.draft_entry SET journal_code = %L WHERE id = %L', x.journal, d));
+      PERFORM t.must('aya', format('DELETE FROM core.draft_line WHERE draft_id = %L', d));
+      PERFORM t.must('aya', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, party_id, tax_code, debit, credit)
+        SELECT %L, n, l ->> 0, CASE WHEN l ->> 0 ~ '^(4421|3421)' THEN %L::uuid END, CASE WHEN l ->> 0 ~ '^(4421|7|4455)' THEN 'T20' END, (l ->> 1)::numeric, (l ->> 2)::numeric
+          FROM jsonb_array_elements(%L) WITH ORDINALITY g(l, n)$q$, d, t.party('Souk'), x.lines));
+      r := t.run('aya', format('SELECT core.draft_submit(%L)', d));
+      IF r.code IS NULL THEN
+        r := t.run('ilyas', t.approve(d));
+      END IF;
+      RAISE EXCEPTION USING ERRCODE = 'TT000';
+    EXCEPTION WHEN SQLSTATE 'TT000' THEN NULL;
+    END;
+    RETURN NEXT is(coalesce(substring(r.message FROM 'SYNC-\w+-\d+'), r.code), x.code, x.what || CASE WHEN x.code IS NULL THEN ': validated' ELSE ': refused' END);
+  END LOOP;
+  -- one submitted before the check was there is stopped at the validation
+  d := t.must('aya', format('SELECT core.draft_from_template(''CUST_ADVANCE'', %L)', jsonb_build_object(
+         'party_id', t.party('Souk'), 'amount', 120, 'tva_code', 'T20', 'date', '2025-06-05', 'piece_ref', 'ADV-3')))::uuid;
+  RETURN NEXT ok((t.reopen(d, '{"journal": "OD"}')).value LIKE '%SYNC-INV-25%', 'saved in the general journal: listed');
+  DELETE FROM core.draft_check WHERE code = 'inv_payment_evidence';
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  INSERT INTO core.draft_check (code, plugin, fn) VALUES ('inv_payment_evidence', 'inv', 'inv.check_payment_evidence(uuid, text)');
+  RETURN NEXT is((t.run('ilyas', t.approve(d))).code, 'SYNC-INV-25', 'submitted all the same: not validated');
 END $$;

@@ -1777,7 +1777,7 @@ DECLARE
   r uuid;
   d uuid;
   x record;
-  b text := 'The non-deductible TVA, 1 166,67, goes whole from the deductible TVA to expense accounts (SYNC-TVA-19)';
+  b text := 'The non-deductible TVA, 1 166,67, goes whole from the deductible TVA to expense accounts, without TVA codes (SYNC-TVA-19)';
 BEGIN
   PERFORM t.pay(i, '2025-06-10', NULL, 'cash');
   r := t.vmonth('2025-06-01');
@@ -1789,6 +1789,7 @@ BEGIN
       ('and some of the assets'' tax', '[{"account_no": "6111", "debit": 1176.67}, {"account_no": "34552", "credit": 1166.67}, {"account_no": "34551", "credit": 10}]'),
       ('off no tax account', '[{"account_no": "6111", "debit": 1166.67}, {"account_no": "7111", "credit": 1166.67}]'),
       ('on an account that is no expense', '[{"account_no": "4456", "debit": 1166.67}, {"account_no": "34552", "credit": 1166.67}]'),
+      ('with TVA codes, which the next return would count again', '[{"account_no": "6111", "debit": 1166.67, "tax_code": "T20"}, {"account_no": "34552", "credit": 1166.67, "tax_code": "T20"}]'),
       ('gone', '[]')) v(what, lines) LOOP
     RETURN NEXT is((t.reopen(d, jsonb_build_object('lines', x.lines::jsonb))).message, 'Blocked by: ' || b, x.what || ': not saved');
   END LOOP;
@@ -1798,4 +1799,45 @@ BEGIN
   RETURN NEXT is((t.reopen(d, '{"lines": [{"account_no": "6111", "debit": 1000}, {"account_no": "6125", "debit": 166.67}, {"account_no": "34552", "credit": 1166.67}]}')).code, NULL,
                  'shared between two expenses: saved');
   RETURN NEXT ok(t.post_draft(d) IS NOT NULL, 'and validates');
+END $$;
+
+-- What the entry of a draft brings to the returns up to `period_to`.
+CREATE FUNCTION t.items_of(d uuid, period_to date) RETURNS text
+  LANGUAGE sql STABLE
+  RETURN (SELECT string_agg(concat_ws(' ', c.section, c.tax_code, c.base, c.tax), ' | ' ORDER BY c.section, c.base DESC)
+            FROM tva.candidates(period_to) c JOIN core.entry e ON e.id = c.entry_id WHERE e.draft_id = d);
+
+CREATE FUNCTION test."F6-92 the TVA of a fee beside a TVA payment has its code, and is deducted"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  r uuid;
+  d uuid;
+  lines text := '{"lines": [{"account_no": "4456", "debit": 1000}, {"account_no": "6147", "debit": 10%1$s}, {"account_no": "34552", "debit": 1%1$s}, {"account_no": "5141", "credit": 1011}]}';
+BEGIN
+  PERFORM t.pay(t.sale(jsonb_build_array(t.sitem(5000))), '2025-06-20');
+  r := t.vmonth('2025-06-01');
+  PERFORM t.must('aya', format('SELECT tva.record_filing(%L, ''2025-07-09'', ''S-9'')', r));
+  d := t.must('aya', format('SELECT tva.payment_draft(%L, ''BQ'')', r))::uuid;
+  RETURN NEXT is((t.reopen(d, format(lines, '')::jsonb)).message, 'Blocked by: TVA line needs a TVA code (SYNC-TVA-02)', 'without its code: not saved');
+  RETURN NEXT is((t.reopen(d, format(lines, ', "tax_code": "T10"')::jsonb)).code, NULL, 'with it: saved');
+  RETURN NEXT ok(t.post_draft(d) IS NOT NULL, 'and validated');
+  RETURN NEXT is(t.items_of(d, '2025-07-31'), 'deductible_goods T10 10.00 0 | deductible_goods T10 0 1.00', 'the next return deducts it');
+END $$;
+
+CREATE FUNCTION test."F6-93 the TVA of a fee beside an advance is deducted"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid := t.must('aya', format('SELECT core.draft_from_template(''CUST_ADVANCE'', %L)', jsonb_build_object(
+              'party_id', t.party('Souk'), 'amount', 120, 'tva_code', 'T20', 'date', '2025-06-05', 'piece_ref', 'ADV-1')))::uuid;
+BEGIN
+  RETURN NEXT is((t.reopen(d, jsonb_build_object('lines', jsonb_build_array(
+    jsonb_build_object('account_no', '5141', 'debit', 109), jsonb_build_object('account_no', '6147', 'debit', 10, 'tax_code', 'T10'),
+    jsonb_build_object('account_no', '34552', 'debit', 1, 'tax_code', 'T10'),
+    jsonb_build_object('account_no', '4421', 'credit', 120, 'tax_code', 'T20', 'party_id', t.party('Souk')))))).code, NULL, 'saved');
+  RETURN NEXT ok(t.post_draft(d) IS NOT NULL, 'and validated');
+  RETURN NEXT is(t.items_of(d, '2025-06-30'), 'collected T20 100.00 20.00 | deductible_goods T10 10.00 0 | deductible_goods T10 0 1.00',
+                 'the advance''s TVA is collected, the fee''s deducted, each once');
+  d := t.must('aya', format('SELECT core.entry_reverse(%s)', (SELECT id FROM core.entry WHERE draft_id = d)))::uuid;
+  PERFORM t.post_draft(d);
+  RETURN NEXT is(t.items_of(d, '2025-07-31'), 'collected T20 -100.00 -20.00 | deductible_goods T10 0 -1.00 | deductible_goods T10 -10.00 0', 'reversed, both go back');
 END $$;

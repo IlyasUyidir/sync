@@ -4,7 +4,7 @@ import { Refusal } from '../Pages';
 import { firstName, initials, type Session } from '../session/session';
 import { Combo } from './Combo';
 import { asRead, Cell, Leaving } from './DraftEditor';
-import { accountText, newItem, paramsOf, templateStep, type Form, type Option, type TypedItem, type TypedTemplate, type Work } from './draft';
+import { accountText, dropsTyped, newItem, paramsOf, templateStep, type Form, type Option, type Template, type TypedItem, type TypedTemplate, type Work } from './draft';
 import { amountArg, dateArg } from './JournalList';
 import { LineRows, type Line } from './rows';
 import { useCheck } from './useCheck';
@@ -17,9 +17,9 @@ const asked = (param: string) => `${param.charAt(0).toUpperCase()}${param.slice(
 
 /** F3.24: a draft from a template: each one drawn as the T it books, its few fields, and the lines it gives before
  * anything is written. */
-export function TemplateStep({ work, step, form, session, busy, leaving, onWork, onBlank, onBack, onStay, onLeave, onMake }: {
+export function TemplateStep({ work, step, form, session, busy, leaving, onWork, onDrop, onBlank, onBack, onStay, onLeave, onMake }: {
   work: Work; step: TypedTemplate; form: Form; session: Session; busy: boolean; leaving: boolean; onWork: (f: (w: Work) => Work) => void;
-  onBlank: () => void; onBack: () => void; onStay: () => void; onLeave: () => void; onMake: (code: string, params: string) => void;
+  onDrop: (go: () => void) => void; onBlank: () => void; onBack: () => void; onStay: () => void; onLeave: () => void; onMake: (code: string, params: string) => void;
 }) {
   const t = form.templates.find((x) => x.code === step.code);
   const params = t ? paramsOf(t, step, work.sheet.document?.id ?? null) : null;
@@ -28,6 +28,13 @@ export function TemplateStep({ work, step, form, session, busy, leaving, onWork,
   const change = (more: Partial<TypedTemplate>) => { onWork((w) => (w.template ? { ...w, template: { ...w.template, ...more } } : w)); };
   const changeItem = (key: number, more: Partial<TypedItem>) => {
     onWork((w) => (w.template ? { ...w, template: { ...w.template, items: w.template.items.map((i) => (i.key === key ? { ...i, ...more } : i)) } } : w));
+  };
+  // what the other template shares is kept; what it has no place for is left once its maker says so
+  const pick = (x: Template) => {
+    if (!t || x.code === step.code || busy) return;
+    const go = () => { onWork((w) => ({ ...w, template: templateStep(x, form, { ...step, ...(x.party === t.party ? {} : { party: { text: '', id: null } }) }) })); };
+    if (dropsTyped(t, step, x, form)) onDrop(go);
+    else go();
   };
   const journals = form.journals.filter((j) => j.kind === t?.kind);
   const parties: Option[] = form.parties.filter((p) => t?.party === 'any' || p.kind === 'both' || p.kind === t?.party).map((p) => ({ id: p.id, text: p.name }));
@@ -44,7 +51,7 @@ export function TemplateStep({ work, step, form, session, busy, leaving, onWork,
         <div className="tpl" role="group" aria-label="Templates">
           {form.templates.map((x) => (
             <button key={x.code} type="button" className="tpl-c" aria-pressed={x.code === step.code}
-              onClick={() => { if (x.code !== step.code) onWork((w) => ({ ...w, template: templateStep(x, form, { ...step, ...(x.party === t?.party ? {} : { party: { text: '', id: null } }) }) })); }}>
+              onClick={() => { pick(x); }}>
               {x.label}
               <span className="tpl-t mono">
                 <span>{x.debit.map((a) => <span key={a}>{a}</span>)}</span><span>{x.credit.map((a) => <span key={a}>{a}</span>)}</span>

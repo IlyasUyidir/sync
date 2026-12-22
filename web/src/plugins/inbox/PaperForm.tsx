@@ -6,7 +6,7 @@ import { asRead, Cell } from '../../core/journal/DraftEditor';
 import { accountText, newItem, type Form, type Option, type Template, type TypedItem, type TypedTemplate } from '../../core/journal/draft';
 import { amountArg, dateArg } from '../../core/journal/JournalList';
 import type { Line } from '../../core/journal/rows';
-import { isLike, kindName, toKind, totalMatches, type Typed } from './desk';
+import { isInvoice, isLike, kindName, toKind, totalMatches, type Typed } from './desk';
 
 /** C6.48: core.template_check(). */
 export type Preview = { debit: Amount; credit: Amount; balanced: boolean; lines: Line[] };
@@ -73,7 +73,8 @@ export function PaperForm({ typed, kinds, form, preview, fresh, shake, children,
           <Cell label="Paper number" size="ib-n">{(id) => <input id={id} value={step.piece} onChange={(e) => { change({ piece: e.target.value }); }} />}</Cell>
           <Cell label="What for" size="ed-w">{(id) => <input id={id} value={step.label} onChange={(e) => { change({ label: e.target.value }); }} />}</Cell>
         </div>
-        {journals.length > 1 ? (
+        {/* F4.11: an invoice's draft goes in its template's journal, so none is asked for */}
+        {journals.length > 1 && !isInvoice(kind) ? (
           <div className="ib-row"><Cell label="Journal" size="ed-w">{(id) => (
             <select id={id} value={step.journal} onChange={(e) => { change({ journal: e.target.value }); }}>
               {journals.map((j) => <option key={j.code} value={j.code}>{j.label}</option>)}
@@ -84,7 +85,11 @@ export function PaperForm({ typed, kinds, form, preview, fresh, shake, children,
             {kind.accounts.map((a) => (
               <Cell key={a.param} label={a.param === 'expense' ? 'Expense account' : 'Account'} size="ed-w">{(id) => (
                 <Combo id={id} className="ed-pick" value={i.accounts[a.param] ?? { text: '', id: null }} options={under(a.prefix)} placeholder="Number or name"
-                  onChange={(c) => { changeItem(i.key, { accounts: { ...i.accounts, [a.param]: c } }); }} />)}</Cell>
+                  onChange={(c) => {
+                    // F2.9: an account typed by hand is no more the suggestion's to take back
+                    onTyped((t) => ({ ...t, like: n === 0 && t.like ? { ...t.like, filled: false } : t.like }));
+                    changeItem(i.key, { accounts: { ...i.accounts, [a.param]: c } });
+                  }} />)}</Cell>
             ))}
             <Cell label={kind.items ? 'Before TVA' : 'Amount'} size={kind.accounts.length ? 'ib-a' : 'ed-w'}>{(id) => (
               <input id={id} className="ib-r" value={i.amount} inputMode="decimal" placeholder="0,00" aria-invalid={amountArg(i.amount) === undefined}
