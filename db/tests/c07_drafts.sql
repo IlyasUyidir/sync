@@ -429,3 +429,26 @@ BEGIN
   RETURN NEXT is(t.wrong(r.value::jsonb), 'SYNC-ECR-02 block', 'an empty list takes the lines away: said, not guessed');
 END
 $$;
+
+CREATE FUNCTION test."C7-21 the form lists the templates a draft may start from, each with what it asks and what it books"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  f jsonb := t.must('aya', 'SELECT core.draft_form()')::jsonb;
+BEGIN
+  RETURN NEXT is(ARRAY(SELECT x ->> 'code' FROM jsonb_array_elements(f -> 'templates') WITH ORDINALITY y(x, n) ORDER BY n),
+                 ARRAY['PUR_EXP', 'PUR_ASSET', 'PUR_CASH', 'PUR_CREDIT', 'BANK_FEE', 'SUPP_PAY', 'SUPP_PAY_CASH', 'CUST_PAY', 'CUST_PAY_CASH', 'CUST_ADVANCE'],
+                 'in their order, without those another screen fills in');
+  RETURN NEXT is(ARRAY(SELECT concat_ws(' ', x ->> 'code', x ->> 'journal', x ->> 'kind', x ->> 'items', coalesce(x ->> 'party', '-'), x ->> 'tva',
+                                        (SELECT string_agg((a ->> 'param') || ':' || (a ->> 'prefix'), ',') FROM jsonb_array_elements(x -> 'accounts') a), x -> 'debit', x -> 'credit')
+                         FROM jsonb_array_elements(f -> 'templates') x WHERE x ->> 'code' IN ('PUR_CASH', 'BANK_FEE', 'CUST_PAY', 'CUST_ADVANCE') ORDER BY 1),
+                 ARRAY['BANK_FEE BQ bank true - true ["6147", "34552"] ["5141"]', 'CUST_ADVANCE BQ bank false customer true ["5141"] ["4421"]',
+                       'CUST_PAY BQ bank false customer false ["5141"] ["3421"]', 'PUR_CASH CAI cash true supplier true expense:6 ["6…", "34552"] ["5161"]'],
+                 'items or one amount, whose party, its TVA code, its accounts, the T it books');
+  PERFORM t.must('ilyas', $q$SELECT core.template_retire('PUR_CASH')$q$);
+  PERFORM t.must('ilyas', t.publish('RENT', jsonb_build_array(t.line('D', '6131', 'amount'), t.line('C', '{owner:44}', 'amount', true)), 'OD'));
+  f := t.must('aya', 'SELECT core.draft_form()')::jsonb;
+  RETURN NEXT is(jsonb_path_query_array(f, '$.templates[*].code') @> '["PUR_CASH"]', false, 'a retired one is not offered');
+  RETURN NEXT is((SELECT concat_ws(' ', x ->> 'party', x -> 'accounts', x -> 'credit') FROM jsonb_array_elements(f -> 'templates') WITH ORDINALITY y(x, n) ORDER BY n DESC LIMIT 1),
+                 'any [{"param": "owner", "prefix": "44"}] ["44…"]', 'one added since comes last, its party of either kind');
+END
+$$;

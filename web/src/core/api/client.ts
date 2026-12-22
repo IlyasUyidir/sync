@@ -44,15 +44,18 @@ export function onAuth(h: Hooks): void {
 const TOKEN_REFUSED = new Set(['PGRST301', 'PGRST303']);
 const FORM_REFUSED = 'SYNC-AUTH-01';
 
-async function send(schema: Schema, name: string, args: Record<string, unknown>, anon = false): Promise<Response> {
+async function send(schema: Schema, name: string, args: Record<string, unknown> | File, anon = false): Promise<Response> {
+  const file = args instanceof File;
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    'Content-Type': file ? 'application/octet-stream' : 'application/json',
     'Accept-Profile': schema,
     'Content-Profile': schema,
     'Sync-Client': 'web', // C1.22
   };
+  // C17.4
+  if (file) headers['Sync-Filename'] = encodeURIComponent(args.name);
   if (token && !anon) headers.Authorization = `Bearer ${token}`;
-  return fetch(`/api/rpc/${name}`, { method: 'POST', headers, body: JSON.stringify(args), credentials: 'same-origin' });
+  return fetch(`/api/rpc/${name}`, { method: 'POST', headers, body: file ? args : JSON.stringify(args), credentials: 'same-origin' });
 }
 
 async function read<T>(res: Response): Promise<T> {
@@ -74,7 +77,7 @@ export async function call<T>(schema: Schema, name: string, args: Record<string,
 
 /** P8.5: on a refused token, one refresh and the call repeated once; any other 401 signs out with its reason. An answer
  * that comes after the session it was sent in ended (F1.5) is only returned. */
-export async function rpc<T>(schema: Schema, name: string, args: Record<string, unknown> = {}): Promise<T> {
+export async function rpc<T>(schema: Schema, name: string, args: Record<string, unknown> | File = {}): Promise<T> {
   const sent = epoch;
   let res = await send(schema, name, args);
   if (res.status === 401 && token !== null && sent === epoch) {
@@ -95,6 +98,14 @@ export async function rpc<T>(schema: Schema, name: string, args: Record<string, 
 export async function rpcId(schema: Schema, name: string, args: Record<string, unknown> = {}): Promise<number | string> {
   const id = await rpc<unknown>(schema, name, args);
   if ((typeof id === 'number' && Number.isSafeInteger(id) && id > 0) || (typeof id === 'string' && /^[1-9]\d*$/.test(id))) return id;
+  throw new Error(`No id in the answer of ${name}`);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** P8.7: the uuid of a draft or a document a write made; an answer that is not one takes the path of a lost answer. */
+export function uuidOf(id: unknown, name: string): string {
+  if (typeof id === 'string' && UUID.test(id)) return id;
   throw new Error(`No id in the answer of ${name}`);
 }
 

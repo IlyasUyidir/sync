@@ -44,14 +44,17 @@ function claimsOf(token: string): Claims {
 type Reply = { status: number; body: string; cookie: string | null };
 
 /** One request, as PostgREST runs it: a transaction with the request's settings, the pre-request check, the call. */
-function run(db: string, schema: string, fn: string, args: Record<string, unknown>, claims: Claims | null,
-  cookies: Record<string, string>, client: string | undefined): Reply {
+function run(db: string, schema: string, fn: string, args: Record<string, unknown> | Buffer, claims: Claims | null,
+  cookies: Record<string, string>, client: string | undefined, filename?: string): Reply {
   // PostgREST answers a set-returning function with a JSON array, any other with its value.
   const set = psql(db, `SELECT proretset FROM pg_proc WHERE oid = ${q(`${schema}.${fn}`)}::regproc;`) === 't';
-  const named = Object.entries(args).map(([k, v]) => `${k} => ${v === null ? 'NULL' : q(String(v))}`).join(', ');
+  // C17.4: a file is the function's one unnamed bytea; an object is given to a json argument as its text
+  const named = Buffer.isBuffer(args) ? `'\\x${args.toString('hex')}'::bytea`
+    : Object.entries(args).map(([k, v]) => `${k} => ${v === null ? 'NULL' : q(typeof v === 'object' ? JSON.stringify(v) : String(v))}`).join(', ');
   const value = set ? `(SELECT coalesce(json_agg(x), '[]') FROM ${schema}.${fn}(${named}) x)` : `to_json(${schema}.${fn}(${named}))`;
   // C1.22: the request's own Sync-Client, absent when the app left it out
-  const headers = { 'x-forwarded-for': '10.77.0.20', 'user-agent': 'sync-e2e', ...(client === undefined ? {} : { 'sync-client': client }) };
+  const headers = { 'x-forwarded-for': '10.77.0.20', 'user-agent': 'sync-e2e', ...(client === undefined ? {} : { 'sync-client': client }),
+    ...(filename === undefined ? {} : { 'sync-filename': filename }) };
   // json_agg breaks lines between rows; a newline is never inside a JSON string (it is escaped there), so join them.
   const { out, err } = psqlRun(db, `\\set VERBOSITY verbose
 \\o /dev/null
@@ -121,7 +124,8 @@ export async function serveApi(page: Page, db: string, as?: readonly [string, st
     const req = route.request();
     const fn = new URL(req.url()).pathname.split('/').at(-1) ?? '';
     const schema = req.headers()['content-profile'] ?? 'core';
-    const args = (req.postDataJSON() ?? {}) as Record<string, unknown>;
+    const file = req.headers()['content-type'] === 'application/octet-stream' ? req.postDataBuffer() ?? Buffer.alloc(0) : null;
+    const args = (file ? {} : req.postDataJSON() ?? {}) as Record<string, unknown>;
     const auth = req.headers().authorization?.replace(/^Bearer /, '');
     const claims = auth ? claimsOf(auth) : null;
     let cookies = await cookiesOf(req);
@@ -137,7 +141,7 @@ export async function serveApi(page: Page, db: string, as?: readonly [string, st
       first = login.cookie;
       cookies = { '__Host-sync_rt': /__Host-sync_rt=([^;]*)/.exec(first ?? '')?.[1] ?? '' };
     }
-    const r = run(db, schema, fn, args, claims, cookies, req.headers()['sync-client']);
+    const r = run(db, schema, fn, file ?? args, claims, cookies, req.headers()['sync-client'], req.headers()['sync-filename']);
     api.requests.push({ schema, fn, args, body: r.body });
     const cookie = r.cookie ?? first;
     await route.fulfill({

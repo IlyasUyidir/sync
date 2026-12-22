@@ -125,8 +125,14 @@ Verify: F3 cannot lead a user to a state the ledger refuses, and shows every ref
 ### journal-screen
 Status: next
 Areas: journal, drafts, frontend
-SQL: `core_documents`, `core_drafts`, `core_draft_status_at`, `core_journal_month_reverses`, `core_journal_lines`, `core_account_month`, `core_journal_lines_finite`
+SQL: `core_draft_editor`, `core_journal_lines`, `core_account_month`, `core_journal_lines_finite`
 Verify: The Journal screen shows the month exactly as `core.journal_month()` gives it, its drafts as the drafts rules define them, pixel for pixel against the mockup's patched golden.
+
+### draft-editor
+Status: next
+Areas: journal, drafts
+SQL: `core_documents`, `core_draft_save`, `core_draft_save_review`, `core_draft_editor`
+Verify: The editor loses nothing its maker typed and overwrites nothing another session saved, shows every problem the database finds, and a draft it makes, from a template or by hand, is the one the database would refuse or accept the same way.
 
 ### reports
 Status: optional

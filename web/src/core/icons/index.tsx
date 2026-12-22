@@ -23,6 +23,10 @@ export function Logo() {
 
 /** Not in the mockup: back from an account's T (F3.6). */
 export const BackIcon = () => <Stroke size={16} stroke="1.8"><path d="M15 6l-6 6 6 6" /></Stroke>;
+/** Not in the mockup: the months after the Journal's (F3.23), a new draft and what is taken off one (F3.7). */
+export const ForwardIcon = () => <Stroke size={16} stroke="1.8"><path d="M9 6l6 6-6 6" /></Stroke>;
+export const PlusIcon = () => <Stroke size={16} stroke="1.8"><path d="M12 5v14M5 12h14" /></Stroke>;
+export const CrossIcon = () => <Stroke size={16} stroke="1.8"><path d="M7 7l10 10M17 7L7 17" /></Stroke>;
 export const HomeIcon = () => <Stroke size={22} stroke="1.8"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" /></Stroke>;
 export const InboxIcon = () => (
   <Stroke size={22} stroke="1.8"><path d="M4 13l2.5-8h11L20 13v6H4z" /><path d="M4 13h5l1 2h4l1-2h5" /></Stroke>

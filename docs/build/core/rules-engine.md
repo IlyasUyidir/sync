@@ -2,7 +2,7 @@
 
 Touches: `core/ledger.md`, `core/referentials.md`, `features/tva.md`
 
-SQL: `core_rules`, `core_engine`, `core_engine_dates`, `core_template_tva`
+SQL: `core_rules`, `core_engine`, `core_engine_dates`, `core_template_tva`, `core_draft_editor`
 
 ## C6 TVA codes, rates, templates, engine
 
@@ -53,6 +53,7 @@ SQL: `core_rules`, `core_engine`, `core_engine_dates`, `core_template_tva`
 - C6.45: `core.tva_rate_add(code, rate, valid_from, label)`: caller `finance_manager`; returns id.
 - C6.46: `core.template_publish(code, label, journal, lines jsonb)` returns the version; `core.template_retire(code)`: caller `finance_manager`.
 - C6.47: `core.template_preview(code, params jsonb)`: caller `accountant`; returns lines.
+- C6.48: `core.template_check(code, params jsonb)`: caller `accountant`; the lines of `core.template_preview` with their accounts' names, and their sums; refuses what it refuses, writes nothing.
 
 ## Error codes
 
@@ -92,3 +93,4 @@ Code · HTTP · message.
 - [C6-22] a purchase template with its `tva` line on 4455, or a sale template with it on 34552 → `SYNC-RULE-02`; an asset purchase on 34551 publishes. A sale template with `{customer:3421}` and its `tva` line on 34552 → `SYNC-RULE-02`.
 - [C6-23] a purchase with code `EXO` and a printed tax of 0,01 → `SYNC-RULE-05`; printed 0 → no tax line.
 - [C6-24] `CUST_ADVANCE` without a TVA code → refused; with T20 → its 4421 line carries T20.
+- [C6-25] `core.template_check` of a purchase at T20 and T10 gives the lines and sums of the draft made after it, writes no row, and refuses no items, an unknown template and a finance manager.

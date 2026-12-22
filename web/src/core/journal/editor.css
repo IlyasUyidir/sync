@@ -1,0 +1,393 @@
+/* F3.7, F3.24: the draft editor and its templates, as the owner approved them on the prototype (P7.12). */
+.cal.ed {
+  padding: 24px 28px 20px;
+  overflow: visible;
+}
+
+.ed-fields {
+  display: flex;
+  gap: var(--gap-10);
+  margin: 18px 0 20px;
+}
+
+.f.ed-f input,
+.f.ed-f select {
+  width: 100%;
+}
+
+.ed-s {
+  flex: 0 0 130px;
+}
+
+.ed-d {
+  flex: 0 0 112px;
+}
+
+.ed-p {
+  flex: 0 0 150px;
+}
+
+.ed-w {
+  flex: 1;
+  min-width: 0;
+}
+
+.ed-t {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fs-14);
+}
+
+.ed-t th {
+  padding: 0 10px 8px;
+  text-align: left;
+  font-weight: var(--fw-400);
+  font-size: var(--fs-13);
+  color: var(--c-muted);
+}
+
+.ed-t td {
+  padding: 4px 2px;
+  border-top: 1px solid var(--c-e4e3de);
+}
+
+.ed-t .amt,
+.ed-f .amt {
+  text-align: right;
+}
+
+.ed-c1 {
+  width: 27%;
+}
+
+.ed-c2 {
+  width: 18%;
+}
+
+.ed-c3,
+.ed-c5 {
+  width: 14%;
+}
+
+.ed-c4 {
+  width: 8%;
+}
+
+.ed-c6 {
+  width: 5%;
+}
+
+.ed-in {
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: var(--r-8);
+  background: transparent;
+  color: var(--c-ink);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-14);
+  text-overflow: ellipsis;
+  outline: 0;
+}
+
+.ed-in.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.ed-in:hover {
+  border-color: var(--c-line);
+}
+
+.ed-t tbody tr:last-child .ed-in {
+  background: var(--c-f1f0ec);
+}
+
+.ed-in[aria-invalid='true'] {
+  border-color: var(--c-orange);
+}
+
+.ed-in:focus,
+.ed-t tbody tr:last-child .ed-in:focus {
+  border-color: var(--c-violet);
+  box-shadow: var(--sh-7);
+  background: var(--c-ffffff);
+}
+
+.ed-x {
+  flex: none;
+  width: 36px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-8);
+  background: transparent;
+  color: var(--c-muted);
+  cursor: pointer;
+}
+
+.ed-x:hover {
+  background: var(--c-f1f0ec);
+  color: var(--c-ink);
+}
+
+.ed-t tfoot td {
+  border-top: 1px solid var(--c-ink);
+  padding: 14px 9px;
+  font-weight: var(--fw-600);
+}
+
+/* what the database said of what was typed before: it stays until it has answered */
+.ed-old {
+  opacity: .45;
+}
+
+.ed-prob {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 1px solid var(--c-e4e3de);
+  border-radius: var(--r-14);
+}
+
+.ed-prob li {
+  padding: 12px 14px;
+  border-top: 1px solid var(--c-e4e3de);
+  font-size: var(--fs-15);
+  color: var(--c-ink);
+}
+
+.ed-prob li:first-child {
+  border-top: 0;
+}
+
+.ed-prob .block {
+  color: var(--c-orange);
+}
+
+.ed-prob small {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--fs-12);
+  color: var(--c-muted);
+}
+
+.ed-drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-8);
+  min-height: 52px;
+  margin-top: 12px;
+  border: 1px dashed var(--c-85837d);
+  border-radius: var(--r-14);
+  color: var(--c-ink);
+  font-size: var(--fs-15);
+  font-weight: var(--fw-500);
+  cursor: pointer;
+}
+
+.ed-drop:hover {
+  background: var(--c-paper);
+}
+
+.ed-drop.held {
+  opacity: .45;
+  cursor: default;
+}
+
+/* over the whole box, unseen: a file dropped on it is taken too */
+.ed-drop input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.ed-drop:focus-within {
+  border-color: var(--c-violet);
+  box-shadow: var(--sh-7);
+}
+
+.ed-doc {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-8);
+  min-height: 52px;
+  margin-top: 12px;
+  padding: 0 8px 0 14px;
+  border: 1px solid var(--c-e4e3de);
+  border-radius: var(--r-14);
+  font-size: var(--fs-15);
+}
+
+.ed-doc span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ed-left {
+  margin-right: auto;
+}
+
+.ed-ask p {
+  margin: 16px 0 0;
+  font-size: var(--fs-15);
+  color: var(--c-ink);
+}
+
+/* a field that chooses from a list */
+.combo {
+  position: relative;
+  display: block;
+}
+
+.combo-list {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  box-sizing: border-box;
+  min-width: 100%;
+  width: max-content;
+  max-width: 360px;
+  max-height: 264px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 5px;
+  list-style: none;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-12);
+  background: var(--c-ffffff);
+  box-shadow: var(--sh-22);
+  font-size: var(--fs-14);
+  font-weight: var(--fw-400);
+  color: var(--c-ink);
+}
+
+.combo-list li {
+  padding: 10px;
+  border-radius: var(--r-8);
+  cursor: pointer;
+}
+
+.combo-list li[aria-selected='true'],
+.combo-list li:hover {
+  background: var(--c-f3f1fc);
+}
+
+.combo-list small {
+  margin-left: 8px;
+  font-size: var(--fs-13);
+  color: var(--c-muted);
+}
+
+/* F3.24: each template as the T it books */
+.tpl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--gap-8);
+  margin-top: 18px;
+}
+
+.tpl-c {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--gap-12);
+  min-height: 124px;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 2px solid var(--c-paper);
+  border-radius: var(--r-14);
+  background: var(--c-ffffff);
+  color: var(--c-ink);
+  text-align: left;
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-600);
+  line-height: var(--lh-1p25);
+  cursor: pointer;
+}
+
+.tpl-c:hover {
+  border-color: var(--c-line);
+}
+
+.tpl-c[aria-pressed='true'] {
+  border-color: var(--c-violet);
+  background: var(--c-f3f1fc);
+}
+
+.tpl-c .tpl-t {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 40px;
+  border-top: 2px solid var(--c-ink);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-400);
+  line-height: var(--lh-1p3);
+  color: var(--c-muted);
+}
+
+.tpl-t > span {
+  padding-top: 3px;
+}
+
+.tpl-t > span:first-child {
+  border-right: 2px solid var(--c-ink);
+}
+
+.tpl-t > span:last-child {
+  text-align: right;
+}
+
+.tpl-t > span > span {
+  display: block;
+}
+
+.tpl-c[aria-pressed='true'] .tpl-t,
+.tpl-c[aria-pressed='true'] .tpl-t > span {
+  border-color: var(--c-violet);
+  color: var(--c-violet);
+}
+
+.tpl-rule {
+  margin-top: 22px;
+}
+
+.tpl-f {
+  align-items: end;
+  margin: 16px 0 0;
+}
+
+.tpl-more {
+  min-height: 44px;
+  margin-top: 6px;
+}
+
+@media (max-width: 1100px) {
+  .ed-fields {
+    flex-wrap: wrap;
+  }
+
+  .ed-w {
+    flex-basis: 180px;
+  }
+
+  .ed-t {
+    min-width: 700px;
+  }
+
+  .cal.ed {
+    overflow-x: auto;
+  }
+}
