@@ -142,3 +142,183 @@ test('F4-70 a page of fifty customers and the next; with none, the screen says s
   await expect(page.getByText('No customer owes you anything this month', { exact: true })).toBeVisible();
   await expect(page.locator('.iv-lane')).toHaveCount(0);
 });
+
+// ---- one invoice: written, sent back, opened (F4.76 to F4.80)
+const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
+const go = (page: Page) => page.getByRole('button', { name: 'All invoices', exact: true }).click();
+const status = (db: string, piece: string) => psql(db, `SELECT status FROM core.draft_entry WHERE piece_ref = '${piece}'`);
+const sums = (page: Page) => page.getByRole('group', { name: 'Sums' });
+async function choose(page: Page, name: string, text: string) {
+  await field(page, name).fill(text);
+  await page.keyboard.press('Enter');
+}
+async function line(page: Page, n: number, what: string, quantity: string, price: string) {
+  await field(page, `What, line ${n}`).fill(what);
+  await field(page, `Quantity, line ${n}`).fill(quantity);
+  await field(page, `Price, line ${n}`).fill(price);
+}
+/** Ilyas sends Aya's June draft back. */
+function sentBack(db: string): string {
+  const [id = '', version = ''] = psql(db, "SELECT id || ' ' || version FROM core.draft_entry WHERE piece_ref = 'INV-000019'").split(' ');
+  expect(callAs(db, ILYAS, 'core', 'draft_reject', { id, version: Number(version), reason: 'The price we agreed is 5 500,00' }).status).toBe(200);
+  return psql(db, `SELECT id FROM inv.invoice WHERE draft_id = '${id}'`);
+}
+
+test('F4-75 a sale written on the invoice itself: told as it is typed, kept, made, dashed on the timeline, submitted', async ({ page }) => {
+  test.setTimeout(60_000);
+  const db = freshCopy('sync_june_0', 'f4_75');
+  const api = await open(page, db, AYA);
+  const header = await page.locator('.pair').textContent();
+  await button(page, 'New invoice').click();
+  await expect(page.getByText('Who is it for?', { exact: true })).toBeVisible();
+  await expect(button(page, 'Make the draft')).toBeDisabled();
+  await field(page, 'Customer').click();
+  await expect(page.getByRole('option', { name: /^Acme SARL/ })).toHaveText('Acme SARL4 800,00 late, 41 days');
+  await choose(page, 'Customer', '0042298');
+  await expect(field(page, 'Customer')).toHaveValue('Hôtel Medina');
+  await line(page, 1, 'Meeting chairs', '12', '450');
+  await line(page, 2, 'Side tables', '4', '300');
+  await field(page, 'Discount, line 2').fill('10');
+  await expect(sums(page)).toHaveText('Before TVA6 480,00TVA 20 %1 296,00Total7 776,00');
+  await expect(field(page, 'Due')).toHaveValue('28/08/2025');
+  await expect(page.getByRole('group', { name: 'Lines of its entry' })).toContainText('34217 776,00');
+  await expect(page.getByText('Same total', { exact: true })).toBeVisible();
+  // a line that cannot be read yet: the others still add up, and nothing can be made
+  await field(page, 'What, line 3').fill('Delivery');
+  await expect(page.getByText('Still to type', { exact: true })).toBeVisible();
+  await expect(button(page, 'Make the draft')).toBeDisabled();
+  await expect(sums(page)).toContainText('7 776,00');
+  expect(psql(db, "SELECT count(*) FROM core.draft_entry WHERE piece_ref = 'INV-000020'")).toBe('0');
+
+  // kept while another page shows
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(page.locator('.nv')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Invoices', exact: true }).click();
+  await button(page, 'Go on with the new invoice').click();
+  await expect(field(page, 'What, line 2')).toHaveValue('Side tables');
+  await page.getByRole('row').filter({ has: field(page, 'What, line 3') }).hover();
+  await button(page, 'Remove line 3').click();
+  await button(page, 'Make the draft').click();
+  await expect(button(page, 'Submit')).toBeEnabled();
+  expect(api.calls.filter((c) => c === 'invoice_create')).toHaveLength(1);
+  expect(psql(db, "SELECT string_agg(concat_ws(' ', l.account_no, l.tax_code, l.debit, l.credit), ' | ' ORDER BY l.line_no) FROM core.draft_line l JOIN core.draft_entry d ON d.id = l.draft_id WHERE d.piece_ref = 'INV-000020'"))
+    .toBe('3421 7776.00 0.00 | 7111 T20 0.00 6480.00 | 4455 T20 0.00 1296.00');
+  await go(page);
+  await expect(bar(page, 'INV-000020')).toContainText('draft, 7 776,00');
+  await expect(page.locator('.pair')).toHaveText(header ?? '');
+  await expect(button(page, 'New invoice')).toBeVisible();
+  await button(page, 'Open INV-000020').click();
+  await button(page, 'Submit').click();
+  await expect(page.getByText('Waits for a stamp', { exact: true })).toBeVisible();
+  expect(status(db, 'INV-000020')).toBe('submitted');
+  expect(api.calls.filter((c) => c === 'invoice_update')).toHaveLength(0);
+  await button(page, 'Withdraw').click();
+  await expect(button(page, 'Submit')).toBeEnabled();
+  expect(status(db, 'INV-000020')).toBe('draft');
+});
+
+test('F4-76 a draft sent back is corrected and submitted in one go; saved elsewhere meanwhile, nothing is sent; discarded, it goes', async ({ page }) => {
+  test.setTimeout(60_000);
+  const db = freshCopy('sync_june_0', 'f4_76');
+  const id = sentBack(db);
+  const api = await open(page, db, AYA);
+  await expect(bar(page, 'INV-000019')).toContainText('sent back, 6 360,00');
+  await button(page, 'Open INV-000019').click();
+  await expect(page.getByRole('note')).toHaveText('Sent back by IlyasThe price we agreed is 5 500,00');
+  await expect(button(page, 'Save only')).toBeDisabled();
+
+  await test.step('saved in another session while she types: refused, then shown as it is', async () => {
+    await field(page, 'Price, line 1').fill('5400');
+    await expect(sums(page)).toContainText('6 480,00');
+    const now = JSON.parse(callAs(db, AYA, 'inv', 'invoice_open', { id }).body) as { party: { id: string }; draft: { version: number } };
+    expect(callAs(db, AYA, 'inv', 'invoice_update', { id, draft_version: now.draft.version, invoice: { party_id: now.party.id, invoice_date: '2025-06-24',
+      items: [{ description: 'Goods', quantity: 1, unit_price: 5450, tva_code: 'T20', account_no: '7111' }] } }).status).toBe(200);
+    await button(page, 'Submit again').click();
+    await expect(page.getByRole('alert')).toContainText('SYNC-ECR-09');
+    expect(status(db, 'INV-000019')).not.toBe('submitted');
+    await button(page, 'Show it as it is now').click();
+    await expect(field(page, 'Price, line 1')).toHaveValue('5 450,00');
+  });
+
+  await test.step('corrected: one update, one submit', async () => {
+    const before = api.calls.filter((c) => c === 'invoice_update').length;
+    await field(page, 'Price, line 1').fill('5500');
+    await expect(sums(page)).toContainText('6 600,00');
+    await go(page);
+    await expect(bar(page, 'INV-000019')).toContainText('not saved');
+    await button(page, 'Open INV-000019').click();
+    await expect(button(page, /^Submit/)).toBeEnabled();
+    await button(page, /^Submit/).click();
+    await expect(page.getByText('Waits for a stamp', { exact: true })).toBeVisible();
+    expect(api.calls.filter((c) => c === 'invoice_update')).toHaveLength(before + 1);
+    expect(psql(db, "SELECT d.status || ' ' || sum(l.debit) FROM core.draft_entry d JOIN core.draft_line l ON l.draft_id = d.id WHERE d.piece_ref = 'INV-000019' GROUP BY d.status")).toBe('submitted 6600.00');
+  });
+
+  await test.step('withdrawn, saved, discarded', async () => {
+    await button(page, 'Withdraw').click();
+    await field(page, 'What, line 1').fill('Olive oil');
+    await button(page, 'Save only').click();
+    await expect(button(page, 'Save only')).toBeDisabled();
+    expect(psql(db, `SELECT description FROM inv.invoice_item WHERE invoice_id = '${id}'`)).toBe('Olive oil');
+    await go(page);
+    await expect(bar(page, 'INV-000019')).not.toContainText('not saved');
+    await button(page, 'Open INV-000019').click();
+    await button(page, 'Discard').click();
+    await field(page, 'Why discard it (optional)').fill('Ordered twice');
+    await page.getByRole('article', { name: 'Discard' }).getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(page.locator('.iv-lane')).toHaveCount(4);
+    await expect(bar(page, 'INV-000019')).toHaveCount(0);
+    expect(status(db, 'INV-000019')).toBe('discarded');
+  });
+});
+
+test('F4-77 a customer made while its invoice waits, one account per line, a date refused as it is typed; an invoice opened by the other readers', async ({ page }) => {
+  test.setTimeout(60_000);
+  const db = freshCopy('sync_june_0', 'f4_77');
+  await open(page, db, AYA);
+  await button(page, 'New invoice').click();
+  await line(page, 1, 'Chairs', '', '100');
+  await line(page, 2, 'Delivery', '', '50');
+  await field(page, 'Customer').fill('Riad Zitoun');
+  await page.getByRole('option', { name: 'New customer' }).click();
+  await expect(field(page, 'Name')).toHaveValue('Riad Zitoun');
+  await field(page, 'ICE').fill('000000000000485');
+  await field(page, 'Address').fill('5, derb Zitoun');
+  await field(page, 'City').fill('Marrakech');
+  await button(page, 'Add customer').click();
+  await expect(page.getByText('5, derb Zitoun, Marrakech', { exact: false })).toBeVisible();
+  await expect(sums(page)).toContainText('180,00');
+  await button(page, 'One account per line').click();
+  await choose(page, 'Delivery', '7124');
+  await expect(page.getByRole('group', { name: 'Lines of its entry' })).toContainText('7124');
+  await field(page, 'Due').fill('31/12/2025');
+  await expect(page.getByRole('alert')).toContainText('SYNC-INV-16');
+  await expect(page.getByText('To fix', { exact: true })).toBeVisible();
+  await field(page, 'Due').fill('');
+  await field(page, 'Date').click();
+  await expect(field(page, 'Due')).toHaveValue('28/08/2025');
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await button(page, 'Make the draft').click();
+  await expect(button(page, 'Submit')).toBeEnabled();
+  await go(page);
+  await expect(lane(page, 'Riad Zitoun')).toContainText('Not in the books yet');
+
+  await open(page, db, OMAR);
+  await expect(button(page, 'New invoice')).toHaveCount(0);
+  await button(page, 'Open FAC-2025-0009').click();
+  await expect(page.getByRole('article', { name: 'What is left' })).toContainText('2 400,00');
+  await expect(page.locator('.nv-dot')).toHaveText(['C']);
+  await expect(button(page, 'Remind')).toHaveCount(0);
+
+  await open(page, db, ILYAS);
+  await button(page, 'Open FAC-2025-0006').click();
+  await expect(page.locator('.nv-days')).toHaveText('41 days late');
+  await button(page, 'Remind').click();
+  await expect(page.getByText('Reminded today')).toBeVisible();
+  await go(page);
+  await button(page, 'Open INV-000019').click();
+  await page.getByRole('link', { name: 'Open in Journal', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: 'Selected entry' })).toContainText('INV-000019');
+});

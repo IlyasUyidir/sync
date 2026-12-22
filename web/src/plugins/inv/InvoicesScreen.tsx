@@ -1,22 +1,30 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { act, useOutcome } from '../../core/api/action';
-import { rpc, rpcId } from '../../core/api/client';
+import { currentEpoch, rpc, rpcId, uuidOf } from '../../core/api/client';
 import { peek, useReading, useRpc } from '../../core/api/useRpc';
 import { formatAmount, formatDate, isZero, monthYear, plural, type Amount, type IsoDate } from '../../core/format';
 import { Header, Pair } from '../../core/header/Header';
-import { EqualsIcon, NotEqualsIcon, UnequalIcon } from '../../core/icons';
+import { BackIcon, EqualsIcon, NotEqualsIcon, PlusIcon, UnequalIcon } from '../../core/icons';
 import type { At } from '../../core/journal/JournalScreen';
 import { Refusal } from '../../core/Pages';
-import type { Session } from '../../core/session/session';
+import { firstName, type Session } from '../../core/session/session';
+import { changeInvoice, dropInvoice, isChanged, NEW, newInvoice, openedInvoice, useInvoices, type InvoiceForm as Form, type Opened, type Typed } from './desk';
+import { InvoiceForm } from './InvoiceForm';
+import { InvoiceView } from './InvoiceView';
+import { at, pc } from './Sheet';
 import { barOf, monthsOf, place, share, weight, type Invoice } from './timeline';
 import '../../core/journal/journal.css';
+import '../../core/journal/editor.css';
 import './inv.css';
+import './invoice.css';
 
 type Side = 'customers' | 'suppliers';
 type Party = {
-  party_id: string; name: string; invoiced: Amount; settled: Amount; open: Amount; late: number | null; reminded: boolean; invoices: Invoice[];
+  party_id: string; name: string; invoiced: Amount; settled: Amount; open: Amount; late: number | null; reminded: boolean; invoices: Invoice[]; drafts: Draft[];
 };
+/** F4.76: an invoice not in the books yet. */
+type Draft = { id: string; piece_ref: string | null; date: IsoDate; due: IsoDate; total: Amount; status: string };
 /** F4.75: a payment not used up, and the open invoice of the same amount. */
 export type Waiting = {
   party_id: string; party: string; entry_id: number | string; ref: string; label: string; date: IsoDate;
@@ -34,19 +42,19 @@ const SIDES: { key: Side; name: string; headline: string; settled: string }[] = 
 ];
 const REMIND = 'inv-remind';
 const MATCH = 'inv-match';
-const ACTIONS = [REMIND, MATCH] as const;
+const MAKE = 'inv-make';
+const SAVE = 'inv-save';
+const SUBMIT = 'inv-submit';
+const DISCARD = 'inv-discard';
+const PARTY = 'inv-party';
+const WITHDRAW = 'inv-withdraw';
+const ACTIONS = [REMIND, MATCH, MAKE, SAVE, SUBMIT, DISCARD, PARTY, WITHDRAW] as const;
 /** P9.6: how long the payment takes to fold before its letter drops. */
 const FOLD = 450;
 const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** P8.10: positions only known at run time, as custom properties. */
-const at = (vars: Record<string, string>) => (el: HTMLElement | null) => {
-  if (el) for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v);
-};
-const pc = (n: number) => `${n}%`;
-
 /** One invoice on the timeline: from its date to its due date, filled by what settled it, then the days it is late. */
-function Bar({ i, page, ping, waiting, just }: { i: Invoice; page: Page; ping: boolean; waiting: Waiting | null; just: string | null }) {
+function Bar({ i, page, ping, waiting, just, onOpen }: { i: Invoice; page: Page; ping: boolean; waiting: Waiting | null; just: string | null; onOpen: () => void }) {
   const b = barOf(i, page);
   const paid = isZero(i.open);
   const some = !isZero(i.settled);
@@ -65,20 +73,38 @@ function Bar({ i, page, ping, waiting, just }: { i: Invoice; page: Page; ping: b
           ref={at({ '--at': pc(Math.min(place(d.date, page), b.due)) })}>{d.letter}</span>
       ))}
       {waiting ? <span className="iv-dot asks" title="A payment of the same amount waits for its invoice" ref={at({ '--at': pc(place(waiting.date, page)) })}>?</span> : null}
+      <button type="button" className="iv-open" aria-label={`Open ${i.number}`} onClick={onOpen}></button>
     </div>
   );
 }
 
-function Lane({ p, page, pinged, matched, onRemind }: { p: Party; page: Page; pinged: boolean; matched: Waiting | null; onRemind: (() => void) | null }) {
+/** F4.76: a draft, dashed: nobody owes it yet. */
+function DraftBar({ d, page, typed, onOpen }: { d: Draft; page: Page; typed: boolean; onOpen: () => void }) {
+  const b = barOf(d, page);
+  const name = d.piece_ref ?? 'Draft';
+  const said = d.status === 'rejected' ? 'sent back' : 'draft';
+  return (
+    <div className="iv-bar" title={`${name}, ${STATUS[d.status] ?? said}, ${formatAmount(d.total)}, due ${formatDate(d.due)}`} ref={at({ '--x': pc(b.x), '--w': pc(b.w) })}>
+      <span className="iv-no"><b>{name}</b><span className={d.status === 'rejected' ? 'back' : undefined}>{`${said}, ${formatAmount(d.total)}${typed ? ', not saved' : ''}`}</span></span>
+      <div className="iv-span draft"></div>
+      <button type="button" className="iv-open" aria-label={`Open ${name}`} onClick={onOpen}></button>
+    </div>
+  );
+}
+const STATUS: Record<string, string> = { draft: 'draft not submitted', submitted: 'draft, waits for a stamp', rejected: 'draft sent back' };
+
+function Lane({ p, page, pinged, matched, kept, onOpen, onRemind }: {
+  p: Party; page: Page; pinged: boolean; matched: Waiting | null; kept: ReadonlyMap<string, Typed>; onOpen: (id: string) => void; onRemind: (() => void) | null;
+}) {
   const even = isZero(p.open);
   const late = p.late !== null;
-  const note = even ? 'All paid' : late ? '' : `${formatAmount(p.open)} not due yet`;
+  const note = p.invoices.length === 0 ? 'Not in the books yet' : even ? 'All paid' : late ? '' : `${formatAmount(p.open)} not due yet`;
   return (
     <div className="iv-lane">
       <div className="iv-who">
         <div className="iv-name">{p.name}</div>
         <div className="iv-sums"><span>{formatAmount(p.invoiced)}</span>
-          <span role="img" aria-label={even ? 'Fully paid' : 'Not fully paid'} className={even ? 'iv-mark even' : late ? 'iv-mark late' : 'iv-mark'}>
+          <span role="img" aria-label={p.invoices.length === 0 ? 'Nothing owed yet' : even ? 'Fully paid' : 'Not fully paid'} className={even ? 'iv-mark even' : late ? 'iv-mark late' : 'iv-mark'}>
             {even ? <EqualsIcon size={12} stroke="3" /> : <UnequalIcon />}
           </span><span>{formatAmount(p.settled)}</span></div>
         <div className="iv-note"><span>{note}</span>
@@ -90,8 +116,9 @@ function Lane({ p, page, pinged, matched, onRemind }: { p: Party; page: Page; pi
         {/* by place, as the lanes: the bars of one side refill into the other's (P9.6) */}
         {p.invoices.map((i, n) => (
           <Bar key={n} i={i} page={page} ping={pinged && i.late !== null} waiting={page.waiting?.invoice_id === i.id ? page.waiting : null}
-            just={matched?.invoice_id === i.id ? matched.letter : null} />
+            just={matched?.invoice_id === i.id ? matched.letter : null} onOpen={() => { onOpen(i.id); }} />
         ))}
+        {p.drafts.map((d) => <DraftBar key={d.id} d={d} page={page} typed={kept.has(d.id)} onOpen={() => { onOpen(d.id); }} />)}
       </div>
     </div>
   );
@@ -161,6 +188,15 @@ export function InvoicesScreen({ session }: { session: Session }) {
   // F4.75, P9.6: the payment just matched: it folds over the books as they were, then its letter drops on the new ones
   const [folding, setFolding] = useState<Page | null>(null);
   const [matched, setMatched] = useState<Waiting | null>(null);
+  // F4.77, F4.79: the invoice opened in place of the timeline: `new`, or its id
+  const [opened, setOpened] = useState<string | null>(null);
+  const writes = session.role === 'accountant';
+  const kept = useInvoices();
+  const form = useRpc<Form>('inv', 'invoice_form', writes && opened !== null ? undefined : null);
+  const o = useRpc<Opened>('inv', 'invoice_open', opened !== null && opened !== NEW ? { id: opened } : null);
+  const editable = writes && o !== undefined && o.kind === 'sale' && o.draft.mine && ['draft', 'rejected'].includes(o.draft.status);
+  // the same fields until something is typed
+  const base = useMemo(() => (!form ? null : opened === NEW ? newInvoice(form) : o && editable ? openedInvoice(o, form) : null), [form, o, opened, editable]);
   const outcome = useOutcome(ACTIONS);
   const reading = useReading();
   const busy = outcome.busy || reading || folding !== null;
@@ -171,14 +207,25 @@ export function InvoicesScreen({ session }: { session: Session }) {
   const words = SIDES.find((s) => s.key === side);
   if (!page || !words) return null;
   const books = { side, after: of.pages.at(-1) ?? null };
+  // F1.5: an answer that comes in a later session touches nothing typed there
+  const session0 = currentEpoch();
+  const here = () => session0 === currentEpoch();
+  const show = (id: string | null) => {
+    if (folding || outcome.busy) return;
+    // submitted or gone in another session: nothing typed of it can be sent any more
+    if (o && !editable) dropInvoice(o.id);
+    setOpened(id);
+    setMatched(null);
+    window.scrollTo({ top: 0 });
+  };
   const shown = matched && page.parties.some((p) => p.invoices.some((i) => i.id === matched.invoice_id)) ? matched : null;
   const pick = (s: Side) => { if (!folding && s !== side) { setSide(s); setSwapped(true); } };
   // F4.71: one call; the waves play once the books say the customer was reminded
-  const remind = (p: Party) => {
+  const remind = (party_id: string) => {
     if (busy) return;
-    setPinged(p.party_id);
-    void act(REMIND, [() => rpcId('inv', 'remind', { party_id: p.party_id })],
-      () => peek<Page>('inv', 'screen', books)?.parties.some((x) => x.party_id === p.party_id && x.reminded) ?? false);
+    setPinged(party_id);
+    void act(REMIND, [() => rpcId('inv', 'remind', { party_id })],
+      () => (opened === null ? peek<Page>('inv', 'screen', books)?.parties.some((x) => x.party_id === party_id && x.reminded) : peek<Opened>('inv', 'invoice_open', { id: opened })?.reminded) ?? false);
   };
   // F4.31, F4.64; refused (a colleague matched it, or asked to reverse it), the books are read again
   const match = (w: Waiting) => {
@@ -195,6 +242,80 @@ export function InvoicesScreen({ session }: { session: Session }) {
     });
   };
 
+  // F4.80: what is typed of the invoice opened
+  const key = opened ?? '';
+  const typed = kept.get(key) ?? base;
+  const making = outcome.busy && [MAKE, SAVE, SUBMIT, DISCARD].includes(outcome.action);
+  const change = (f: (t: Typed) => Typed) => { if (base && !making) changeInvoice(key, f, base); };
+  const make = (invoice: Record<string, unknown>) => {
+    if (busy) return;
+    let made = '';
+    void act(MAKE, [async () => { made = uuidOf(await rpc<unknown>('inv', 'invoice_create', { invoice }), 'invoice_create'); if (here()) dropInvoice(NEW); }], () => made !== '')
+      .then(() => { if (made && here()) setOpened(made); });
+  };
+  // F4.60: at the version it was opened at; what the desk holds is then what the books hold
+  const saveCall = (invoice: Record<string, unknown>, then: (version: number) => void) => async () => {
+    const version = await rpc<number>('inv', 'invoice_update', { id: key, draft_version: typed?.version, invoice });
+    if (here()) changeInvoice(key, (t) => ({ ...t, version }), base ?? undefined);
+    then(version);
+  };
+  const save = (invoice: Record<string, unknown>) => {
+    if (busy) return;
+    let saved = false;
+    void act(SAVE, [saveCall(invoice, () => { saved = true; })], () => saved).then(() => { if (saved && here()) dropInvoice(key); });
+  };
+  // C7.19: what is typed is saved first; what goes is the version shown; a refused submit leaves it saved
+  const submit = (invoice: Record<string, unknown>) => {
+    if (busy || !o || !base) return;
+    let version = o.draft.version;
+    let saved = false;
+    void act(SUBMIT, [
+      ...(isChanged(typed ?? undefined, base) ? [saveCall(invoice, (v) => { version = v; saved = true; })] : []),
+      async () => { await rpc('core', 'draft_finish', { id: o.draft.id, version, action: 'submit' }); saved = true; },
+    ], () => peek<Opened>('inv', 'invoice_open', { id: key })?.draft.status === 'submitted').then(() => { if (saved && here()) dropInvoice(key); });
+  };
+  const discard = (reason: string) => {
+    if (busy || !o) return;
+    let gone = false;
+    void act(DISCARD, [async () => { await rpc('core', 'draft_finish', { id: o.draft.id, version: o.draft.version, action: 'discard', reason }); gone = true; }], () => gone)
+      .then(() => { if (gone && here()) { dropInvoice(key); setOpened(null); } });
+  };
+  const withdraw = () => {
+    if (busy || !o) return;
+    void act(WITHDRAW, [() => rpc('core', 'draft_withdraw', { id: o.draft.id })], () => peek<Opened>('inv', 'invoice_open', { id: key })?.draft.status === 'draft');
+  };
+  const addParty = (party: Record<string, unknown>, name: string) => {
+    if (busy) return;
+    let id = '';
+    void act(PARTY, [async () => {
+      id = uuidOf(await rpc<unknown>('core', 'party_create', { party }), 'party_create');
+      if (here()) changeInvoice(key, (t) => ({ ...t, customer: { id, text: name } }));
+    }], () => peek<Form>('inv', 'invoice_form')?.customers.some((c) => c.id === id) ?? false).then(() => { if (id && here()) changeInvoice(key, (t) => ({ ...t, adding: null })); });
+  };
+  const one = () => {
+    const title = opened === NEW ? 'New invoice' : o?.number ?? o?.piece_ref ?? '';
+    const who = opened === NEW ? (typed?.customer.id ? `for ${typed.customer.text}` : '') : o ? (o.entry ? o.party.name : o.kind === 'sale' ? `draft for ${o.party.name}` : `draft from ${o.party.name}`) : '';
+    const refused = outcome.refused;
+    return (
+      <>
+        <div className="j-bar"><button type="button" className="nv-back" onClick={() => { show(null); }}><BackIcon />All invoices</button><span className="nv-name">{title}<span>{who}</span></span></div>
+        {o?.draft.reason && opened !== NEW ? <div className="nv-note" role="note"><b>{`Sent back${o.draft.by === null ? '' : ` by ${firstName(o.draft.by)}`}`}</b><span>{o.draft.reason}</span></div> : null}
+        {typed && form && (opened === NEW || editable) ? (
+          <InvoiceForm key={key} typed={typed} o={opened === NEW ? null : o ?? null} form={form} changed={base !== null && isChanged(typed, base)} busy={busy} held={making}
+            stale={!busy && opened !== NEW && o !== undefined && typed.version !== o.draft.version}
+            refused={outcome.action === PARTY ? null : refused} partyRefused={outcome.action === PARTY ? refused : null}
+            onTyped={change} onReload={() => { dropInvoice(key); }} onAddParty={addParty} onMake={make} onSave={save} onSubmit={submit} onDiscard={discard} onCancel={() => { dropInvoice(NEW); show(null); }} />
+        ) : o && !editable ? (
+          <>
+            {refused ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
+            <InvoiceView o={o} busy={busy} pinged={outcome.moment && outcome.action === REMIND} onRemind={o.kind === 'sale' && o.late !== null && !o.reminded && session.role !== 'auditor' ? () => { remind(o.party.id); } : null}
+              onWithdraw={writes && o.draft.mine && o.draft.status === 'submitted' ? withdraw : null} />
+          </>
+        ) : <section className="nv nv-wait" aria-busy="true" aria-label="Opening"></section>}
+      </>
+    );
+  };
+
   return (
     <>
       <Header title="Invoices" headline={words.headline} period={monthYear(page.as_of)} figures={
@@ -202,10 +323,15 @@ export function InvoicesScreen({ session }: { session: Session }) {
           mark={page.even ? <span className="pair-mark" role="img" aria-label="In sync"><EqualsIcon size={20} stroke="2.4" /></span>
             : <span className="pair-mark differs" role="img" aria-label="Out of sync"><NotEqualsIcon size={20} /></span>} />
       } />
+      {opened !== null ? one() : <>
       <div className="j-bar">
         <div role="tablist" aria-label="Side" className="j-tabs iv-sides">
           {SIDES.map((s) => <button key={s.key} type="button" className="j-tab" role="tab" aria-selected={side === s.key} onClick={() => { pick(s.key); }}>{s.name}</button>)}
         </div>
+        {/* F4.77; a purchase starts from its paper (F2.10) */}
+        {writes ? <><span className="j-space"></span>{side === 'customers'
+          ? <button type="button" className="j-all" onClick={() => { show(NEW); }}><PlusIcon />{kept.has(NEW) ? 'Go on with the new invoice' : 'New invoice'}</button>
+          : <Link className="j-all" to="/inbox"><PlusIcon />Add a paper</Link>}</> : null}
       </div>
       {outcome.refused ? <Refusal sentence={outcome.refused.sentence} code={outcome.refused.code} /> : null}
       <section className={`iv-lanes${swapped ? (side === 'customers' ? ' swapC' : ' swapS') : ''}`} aria-label="Invoice timeline">
@@ -215,7 +341,7 @@ export function InvoicesScreen({ session }: { session: Session }) {
             <span>{`Today, ${formatDate(page.as_of)}`}</span></div>
           {page.parties.map((p, n) => (
             <Lane key={n} p={p} page={page} pinged={pinged === p.party_id && outcome.moment && outcome.action === REMIND} matched={shown}
-              onRemind={side === 'customers' && p.late !== null && session.role !== 'auditor' ? () => { remind(p); } : null} />
+              kept={kept} onOpen={show} onRemind={side === 'customers' && p.late !== null && session.role !== 'auditor' ? () => { remind(p.party_id); } : null} />
           ))}
           {page.parties.length ? null : <p className="iv-empty">{side === 'customers' ? 'No customer owes you anything this month' : 'You owe no supplier anything this month'}</p>}
         </div>
@@ -232,6 +358,7 @@ export function InvoicesScreen({ session }: { session: Session }) {
         <div className="iv-done" role="status"><span className="iv-letter">{shown.letter}</span><span><b>{shown.number}</b>{` settled by ${shown.ref} of ${formatDate(shown.date)}`}</span>
           <Link to="/journal" state={{ row: `e${shown.entry_id}`, date: shown.date } satisfies At}>See it in Journal</Link></div>
       ) : null}
+      </>}
     </>
   );
 }

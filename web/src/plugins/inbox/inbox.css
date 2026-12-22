@@ -283,19 +283,6 @@
 }
 
 /* the draft */
-.ib-card {
-  width: 100%;
-  max-width: 440px;
-  box-sizing: border-box;
-  padding: 18px 22px 20px;
-  border: 2px dashed var(--c-85837d);
-  border-radius: var(--r-24);
-}
-
-.ib-card.solid {
-  border: 2px solid var(--c-dedcd6);
-}
-
 .ib-kinds {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -326,13 +313,6 @@
   box-shadow: var(--sh-11);
 }
 
-.ib-row {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--gap-10);
-  margin-top: 12px;
-}
-
 .ib-d,
 .ib-a {
   flex: 0 0 104px;
@@ -344,10 +324,6 @@
 
 .ib-v {
   flex: 0 0 58px;
-}
-
-.ib-p {
-  flex: 0 0 124px;
 }
 
 .ib-row .ib-r {
@@ -434,17 +410,6 @@
   color: var(--c-6b6a65);
 }
 
-.ib-card .refusal {
-  margin: 14px 0 0;
-}
-
-.ib-h {
-  margin: 0;
-  font-size: var(--fs-20);
-  font-weight: var(--fw-600);
-  overflow-wrap: anywhere;
-}
-
 .ib-w {
   flex: 1;
   min-width: 0;
@@ -458,16 +423,6 @@
 
 .ib-start {
   justify-content: flex-start;
-}
-
-.ib-hint {
-  margin: 4px 0 0;
-  font-size: var(--fs-13);
-  color: var(--c-muted);
-}
-
-.ib-hint.wrong {
-  color: var(--c-orange);
 }
 
 .ib-why {

@@ -46,3 +46,15 @@ export function share(part: Amount, of: Amount): number {
 
 /** An amount's share of a scale, against the others of it. */
 export const weight = (a: Amount) => Math.max(Number(centsForDrawing(a)) / 100, 0.0001);
+
+const later = (a: IsoDate, b: IsoDate) => (a > b ? a : b);
+
+/** F4.79: one invoice's own bar, over the width it has: from its date to its due date, today while it is late, or its last payment. A late one
+ * leaves room at the end for how late it is. */
+export function lifeOf(o: { date: IsoDate; due: IsoDate; as_of: IsoDate; late: number | null; dots: IsoDate[] }): { due: number; end: number; at: (d: IsoDate) => number } {
+  const last = [o.due, ...(o.late === null ? [] : [o.as_of]), ...o.dots].reduce(later);
+  const room = o.late === null ? 100 : 88;
+  // due the day it is made: the whole bar is that day
+  const at = (d: IsoDate) => (last > o.date ? Math.round(place(d, { from: o.date, to: last }) * room) / 100 : room);
+  return { due: Math.max(at(o.due), THIN), end: at(last), at };
+}

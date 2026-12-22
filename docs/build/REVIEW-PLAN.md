@@ -95,6 +95,12 @@ Areas: invoices
 SQL: `inv_screen`, `inv_aged_balance`
 Verify: The Invoices screen shows each invoice and payment as F4 holds them, its sums agree with the aged balance and the ledger, and it offers to match only what F4 lets be matched.
 
+### invoices-form
+Status: next
+Areas: invoices
+SQL: `inv_invoice_form`
+Verify: What a sale's fields show while it is typed is what is written when it is made, one invoice opened shows it as F4 holds it, and a draft never counts in what is owed.
+
 ### tva
 Status: done
 Areas: tva
