@@ -2,7 +2,7 @@
 
 Touches: `core/ledger.md`
 
-SQL: `core_documents`, `core_drafts`, `core_draft_status_at`, `core_draft_save`, `core_draft_save_review`, `core_draft_editor`
+SQL: `core_documents`, `core_drafts`, `core_draft_status_at`, `core_draft_save`, `core_draft_save_review`, `core_draft_editor`, `core_draft_finish`
 
 ## C7 Drafts
 
@@ -24,7 +24,7 @@ SQL: `core_documents`, `core_drafts`, `core_draft_status_at`, `core_draft_save`,
 - C7.16: `core.draft_problems(id)` returns core problems plus every plugin draft check (mode `submit`) for one draft; called when a draft opens, never per row of a list.
 - C7.17: `core.draft_from_template(code, params jsonb)`: caller `accountant`; returns uuid.
 - C7.18: `core.draft_regenerate(id, version, params jsonb)`: caller `accountant` (maker); returns the new version.
-- C7.19: `core.draft_submit(id)`: caller `accountant` (maker); returns warnings; its audit row holds the draft with its lines.
+- C7.19: `core.draft_submit(id)`: caller `accountant` (maker); returns warnings; its audit row holds the draft with its lines. The editor calls `core.draft_finish(id, version, action, reason)`, its maker's, `action` being `submit` or `discard` (C7.21): it holds the draft, checks that it is editable (`SYNC-ECR-10`) and still at that version (`SYNC-ECR-09`), then does the same; it returns the warnings of a submit, null for a discard.
 - C7.20: `core.draft_withdraw(id)`: caller `accountant` (maker).
 - C7.21: `core.draft_discard(id, reason)`: caller `accountant` (maker; any accountant when the maker is inactive).
 - C7.22: `core.draft_create_lines(journal, date, label, piece_ref, document_id, lines jsonb, meta jsonb)`: plugin only; returns uuid.
@@ -74,6 +74,7 @@ Code · HTTP · message.
 - [C7-19] `abc`, `1e3`, `1_000`, `1,5` as an amount → `SYNC-ECR-19` naming its line, or listed by the check; a text that is no text, a day written another way, no `lines` → refused, nothing written; `[]` takes the lines away.
 - [C7-20] a save, a check and a rebuild while a direct edit holds a line → `SYNC-ECR-09` at once; a line added by hand during a save waits, then finds its number taken; a check holds nothing once answered.
 - [C7-21] the form's templates come in their order, without the four of other screens; each with its party, its accounts and its T; a retired one is gone, one published since comes last.
+- [C7-22] a maker finishing an older version, or without a version, can neither submit nor discard the newer draft. At its version both actions work, once, for its maker alone.
 - [C17-1] a file of another type renamed `.pdf` → `SYNC-DOC-01`; a real PNG named `a.pdf` is stored as `image/png`.
 - [C17-2] 5 242 881 bytes → `SYNC-DOC-02`; an empty body → `SYNC-DOC-01`.
 - [C17-3] the same file uploaded twice → the same id, one row.

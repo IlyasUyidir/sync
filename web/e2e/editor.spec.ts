@@ -85,7 +85,7 @@ test('F3-21 a draft written by hand: checked as it is typed, saved, its receipt 
     const from = api.calls.length;
     await button(page, 'Submit').click();
     await expect(panel(page).locator('.sel-meta')).toContainText('Aya → Ilyas waiting');
-    expect(api.calls.slice(from).filter((c) => c.startsWith('draft_') && c !== 'draft_check' && c !== 'draft_form')).toEqual(['draft_save', 'draft_submit']);
+    expect(api.calls.slice(from).filter((c) => c.startsWith('draft_') && c !== 'draft_check' && c !== 'draft_form')).toEqual(['draft_save', 'draft_finish']);
     await expect(panel(page)).toContainText('reçu juin.pdf');
     expect(state(db, id)).toBe('submitted');
     await expect(button(page, 'Edit')).toHaveCount(0);
@@ -165,9 +165,16 @@ test('F3-23 a template shows its lines before anything is written, then makes th
   await expect(preview.locator('.line-total')).toHaveText('1 715,001 715,00');
   expect([api.calls.includes('draft_from_template'), draft(db, 'IN-9')]).toEqual([false, '']);
   // another template of a supplier keeps the supplier; one of a customer does not
+  // what it has no place for is left once its maker says so: the second amount, the accounts, then the supplier
   await page.getByRole('button', { name: /^Supplier payment by bank/ }).click();
+  await button(page, 'Keep editing').click();
+  await expect(second.getByLabel('Before TVA')).toHaveValue('10,00');
+  await page.getByRole('button', { name: /^Supplier payment by bank/ }).click();
+  await button(page, 'Leave it').click();
   await expect(page.getByLabel('Supplier', { exact: true })).toHaveValue('Imprimerie Nour');
+  await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('1 420,00');
   await page.getByRole('button', { name: /^Customer advance/ }).click();
+  await button(page, 'Leave it').click();
   await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('');
   await choose(page, page.getByLabel('Customer', { exact: true }), 'acme');
   await page.getByLabel('Amount', { exact: true }).fill('1 200,00');
@@ -179,7 +186,7 @@ test('F3-23 a template shows its lines before anything is written, then makes th
   // still an advance (F4.37): its template goes with it, so it is not turned into a sale
   await choose(page, line(page, 'Account', 2), '7111');
   await expect(button(page, 'Submit')).toBeEnabled();
-  await expect(check(page).getByRole('list', { name: 'To fix' })).toContainText('An advance goes whole to account 4421 (SYNC-INV-25)');
+  await expect(check(page).getByRole('list', { name: 'To fix' })).toContainText('An advance is money received by the bank or the cash, whole on account 4421 (SYNC-INV-25)');
   await button(page, 'June').click();
   await button(page, 'Leave it').click();
   await expect(panel(page)).toContainText('IN-9');
@@ -229,4 +236,95 @@ test('F3-24 what is typed is never lost unsaid: on another page, on a change mad
     await expect(button(page, 'Withdraw')).toBeVisible();
     expect([state(db, printing), psql(db, `SELECT piece_ref FROM core.draft_entry WHERE id = '${printing}'`)]).toEqual(['submitted', 'PR-3']);
   });
+});
+
+/** Holds the next answer of a function, until the function it gives is called. */
+async function hold(page: Page, fn: string): Promise<() => void> {
+  let free: () => void = () => undefined;
+  const held = new Promise<void>((r) => { free = r; });
+  await page.route(`**/api/rpc/${fn}`, async (route) => { await held; await route.fallback(); }, { times: 1 });
+  return free;
+}
+
+test('F3-26 a template and what was typed before it: nothing goes unsaid, and its draft is made once', async ({ page }) => {
+  test.setTimeout(60_000);
+  const db = freshCopy('sync_june_0', 'f3_26');
+  await openJournal(page, db);
+  const asked = page.getByRole('alertdialog', { name: 'Not saved' });
+  await button(page, 'New draft').click();
+  await choose(page, line(page, 'Account', 1), '6111');
+  await line(page, 'Debit', 1).fill('777');
+  await button(page, 'From a template').click();
+  await choose(page, page.getByLabel('Supplier', { exact: true }), 'imprimerie');
+  await page.getByLabel('Piece reference').fill('IN-7');
+  await choose(page, page.getByLabel('Expense account'), '6125');
+  await page.getByLabel('Before TVA').fill('1420');
+
+  await test.step('another template keeps the amount and an account it takes', async () => {
+    await page.getByRole('button', { name: /^Purchase paid in cash/ }).click();
+    await expect(page.getByLabel('Before TVA')).toHaveValue('1 420,00');
+    await expect(page.getByLabel('Expense account')).toHaveValue(/^6125 /);
+  });
+
+  await test.step('back to the blank draft: it asks first, and keeps the header', async () => {
+    await button(page, 'Blank draft').click();
+    await expect(asked).toBeVisible();
+    await button(page, 'Keep editing').click();
+    await expect(page.getByLabel('Before TVA')).toHaveValue('1 420,00');
+    await button(page, 'Blank draft').click();
+    await button(page, 'Leave it').click();
+    await expect(page.getByLabel('Piece reference')).toHaveValue('IN-7');
+    await expect(line(page, 'Debit', 1)).toHaveValue('777,00');
+  });
+
+  await test.step('made: the lines typed by hand are left only once their maker says so; not opened, it is not made again', async () => {
+    await button(page, 'From a template').click();
+    await choose(page, page.getByLabel('Supplier', { exact: true }), 'imprimerie');
+    await choose(page, page.getByLabel('Expense account'), '6125');
+    await page.getByLabel('Before TVA').fill('1420');
+    await button(page, 'Make the draft').click();
+    await expect(asked).toBeVisible();
+    expect(draft(db, 'IN-7')).toBe('');
+    await page.route('**/api/rpc/draft_open', (r) => r.abort(), { times: 1 });
+    await button(page, 'Leave it').click();
+    await expect(page.locator('.shell-page > .refusal')).toHaveText('No answer from the server');
+    await expect(panel(page)).toContainText('IN-7');
+    await expect(button(page, 'Make the draft')).toHaveCount(0);
+    expect(draft(db, 'IN-7')).toMatch(/^[0-9a-f-]{36}$/);
+    await button(page, 'Edit').click();
+    await expect(page.getByLabel('Piece reference')).toHaveValue('IN-7');
+  });
+});
+
+test('F3-27 submitted or discarded as the desk shows it: not what another session saved, nor without what was typed meanwhile', async ({ page }) => {
+  test.setTimeout(60_000);
+  const db = freshCopy('sync_june_0', 'f3_27');
+  const printing = psql(db, "SELECT id FROM core.draft_entry WHERE label = 'Printing'");
+  psql(db, `UPDATE core.draft_entry SET piece_ref = 'PR-9' WHERE id = '${printing}'`);
+  await openJournal(page, db);
+  await button(page, 'T 26').click();
+  await button(page, 'Edit').click();
+  await expect(check(page).getByRole('heading')).toHaveText('Ready to submit');
+  psql(db, `UPDATE core.draft_entry SET label = 'Printing, twice' WHERE id = '${printing}'`);
+  await button(page, 'Submit').click();
+  await expect(page.locator('.shell-page > .refusal')).toContainText('SYNC-ECR-09');
+  // nor is it discarded
+  await button(page, 'Discard').click();
+  const refused = page.waitForResponse('**/api/rpc/draft_finish');
+  await button(page, 'Discard').click();
+  expect((await refused).status()).toBe(409);
+  await expect(page.locator('.shell-page > .refusal')).toContainText('SYNC-ECR-09');
+  expect(state(db, printing)).toBe('draft');
+  await button(page, 'Reload it, without what you typed').click();
+  await expect(page.getByLabel('Label', { exact: true })).toHaveValue('Printing, twice');
+
+  const free = await hold(page, 'draft_finish');
+  const sent = page.waitForRequest('**/api/rpc/draft_finish');
+  await button(page, 'Submit').click();
+  await sent;
+  await page.getByLabel('Label', { exact: true }).pressSequentially(' more');
+  await expect(page.getByLabel('Label', { exact: true })).toHaveValue('Printing, twice');
+  free();
+  await expect(button(page, 'Withdraw')).toBeVisible();
+  expect([state(db, printing), psql(db, `SELECT label FROM core.draft_entry WHERE id = '${printing}'`)]).toEqual(['submitted', 'Printing, twice']);
 });

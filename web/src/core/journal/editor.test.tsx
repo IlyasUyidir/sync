@@ -51,7 +51,7 @@ describe('a draft, typed and sent', () => {
     expect(lines).toHaveLength(4);
     expect(withBlank(lines)).toBe(lines);
     const sent = JSON.parse(draftOf({ ...w.sheet, lines }) ?? '') as { lines: Record<string, unknown>[] };
-    expect(sent.lines.map((l) => [l.account_no, l.party_id, l.debit, l.credit])).toEqual([[null, null, '2,700', null], [null, null, null, null], ['61', 'Nobody', null, '1420.5']]);
+    expect(sent.lines.map((l) => [l.account_no, l.party_id, l.debit, l.credit])).toEqual([[null, null, '2,700', null], [null, null, null, null], ['61 rent', 'Nobody', null, '1420.5']]);
     expect(draftOf({ ...w.sheet, date: '30/02/2025' })).toBeNull();
     expect(draftOf({ ...w.sheet, date: '' })).toBeNull();
   });
@@ -136,6 +136,59 @@ const checked = (problems: object[] = []) => ({ debit: A('0.00'), credit: A('0.0
 const names = () => calls.map((c) => c.name);
 
 describe('the desk', () => {
+  test('F1.5 a submit answered after sign-out never clears the next session’s work', async () => {
+    setToken('a.b.c');
+    const j = await open(june([]));
+    await j.click('New draft');
+    await j.type('Label', 'June rent');
+    await j.click('Submit');
+    await j.answer('draft_save', { id: opened().id, version: 2 });
+    const pending = calls.at(-1);
+    await unmount();
+    setToken(null);
+    setToken('d.e.f');
+    const next = await open(june([]));
+    await next.click('New draft');
+    await next.type('Label', 'July rent');
+    await act(async () => { pending?.answer([]); });
+    expect(next.field('Label')?.value).toBe('July rent');
+    setToken(null);
+  });
+
+  test('F3.7 unrecognised account text is never saved as its first word', async () => {
+    const j = await open(june([]));
+    await j.click('New draft');
+    await j.type('Account, line 1', '6131 Wrong account');
+    await j.type('Debit, line 1', '10');
+    await j.wait(400);
+    expect(calls.at(-1)?.args).toMatchObject({ draft: { lines: [{ account_no: '6131 Wrong account' }] } });
+  });
+
+  test('F3.7 a late open leaves a draft begun on a return to the Journal alone', async () => {
+    const m = june([row('A', '2025-06-26')]);
+    const j = await open(m);
+    await j.click('Edit');
+    await unmount();
+    const next = await open(m);
+    await next.click('New draft');
+    await next.type('Label', 'Keep this');
+    await next.answer('draft_open', opened());
+    expect(next.field('Label')?.value).toBe('Keep this');
+  });
+
+  test('F3.7 a changed TVA code alone is unsaved, including when leaving for a blank draft', async () => {
+    const j = await open(june([]));
+    await j.click('New draft');
+    await j.click('From a template');
+    await j.type('TVA code', 'T10');
+    await j.click('Blank draft');
+    expect(j.text('.ed-ask p')).toBe('What you typed is not saved.');
+    await j.click('Keep editing');
+    expect(j.field('TVA code')?.value).toBe('T10');
+    await j.click('Cancel');
+    expect(j.text('.ed-ask p')).toBe('What you typed is not saved.');
+  });
+
   test('F3.7 its maker edits a saved draft and withdraws a submitted one; no one else sees either, and only the accountant makes one', async () => {
     const mine = await open(june([row('A', '2025-06-26')]));
     expect([mine.button('Edit') !== undefined, mine.button('Withdraw'), mine.button('New draft') !== undefined]).toEqual([true, undefined, true]);
@@ -234,7 +287,8 @@ describe('the desk', () => {
     await j.type('Label', 'Rent');
     await j.click('Submit');
     await j.answer('draft_save', { id: opened().id, version: 2 });
-    await j.answer('draft_submit', []);
+    expect(calls.at(-1)?.args).toEqual({ id: opened().id, version: 2, action: 'submit' });
+    await j.answer('draft_finish', []);
     await j.wait(10);
     expect([j.field('Label'), j.button('Month')?.getAttribute('aria-pressed')]).toEqual([undefined, 'true']);
   });

@@ -84,9 +84,9 @@ SQL: `inv_reminder`, `inv_remind_party`
 Verify: A late customer is reminded at most once a day, only by an accountant or a finance manager, only while a sale of theirs is overdue, and a reminder never changes or goes.
 
 ### invoices-advance
-Status: next
+Status: done
 Areas: invoices
-SQL: `inv_advance_whole`
+SQL: `inv_advance_whole`, `inv_advance_money`
 Verify: An advance's draft cannot be validated as anything but an advance, whole on 4421 with its TVA code, by a save or by a direct write, and one that is right, bank fee or reversal included, is never refused.
 
 ### tva
@@ -102,9 +102,9 @@ SQL: `tva_close`, `tva_refusals`, `tva_review`, `tva_cash_supplier`
 Verify: The fixes after the tva review keep F6 intact: the AN passes the lock wall and no other line does, no return is prepared for a closed year, and every refused preparation leaves one refusal row.
 
 ### tva-drafts
-Status: next
+Status: done
 Areas: tva
-SQL: `tva_drafts`
+SQL: `tva_drafts`, `tva_drafts_review`
 Verify: The payment and the non-deductible draft of a return cannot be validated with other accounts or amounts than the return gives, by a save or by a direct write, and one that is right, bank fee or reversal included, is never refused.
 
 ### bank
@@ -118,7 +118,7 @@ Areas: inbox
 Verify: F2 cannot receive a document twice, lose one, or turn one into an entry without the checks drafts require.
 
 ### inbox-screen
-Status: next
+Status: done
 Areas: inbox, journal, frontend
 SQL: `inbox_screen`
 Verify: The Inbox screen shows each item as the database holds it, keeps what is typed for each paper, and makes only the draft its fields and its preview show, or none, and says why.
@@ -135,9 +135,9 @@ SQL: `core_draft_editor`, `core_journal_lines`, `core_account_month`, `core_jour
 Verify: The Journal screen shows the month exactly as `core.journal_month()` gives it, its drafts as the drafts rules define them, pixel for pixel against the mockup's patched golden.
 
 ### draft-editor
-Status: next
+Status: done
 Areas: journal, drafts
-SQL: `core_documents`, `core_draft_save`, `core_draft_save_review`, `core_draft_editor`
+SQL: `core_documents`, `core_draft_save`, `core_draft_save_review`, `core_draft_editor`, `core_draft_finish`
 Verify: The editor loses nothing its maker typed and overwrites nothing another session saved, shows every problem the database finds, and a draft it makes, from a template or by hand, is the one the database would refuse or accept the same way.
 
 ### reports

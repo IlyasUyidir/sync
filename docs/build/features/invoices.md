@@ -2,7 +2,7 @@
 
 Touches: `core/ledger.md`, `core/rules-engine.md`, `features/tva.md`
 
-SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `inv_remind_party`, `inv_advance_whole`
+SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `inv_remind_party`, `inv_advance_whole`, `inv_advance_money`
 
 ## F4 Invoices, payments, matching
 
@@ -42,7 +42,7 @@ SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `in
 - F4.34: Matching writes no ledger line and never changes a balance.
 - F4.35: Not matchable: lines in journal `AN`, lines of reversed entries or of entries with a live reversal draft, lines of reversals (`SYNC-INV-20`); checked under the party's lock (F4.32), which `inv_reverse` takes first for each party of its target, in order, so a match and a reversal request never both pass.
 - F4.36: An allocation's date (`on_date`): a match's = the later `entry_date` of its two lines; an unmatch's = `core.today()` when written; set by the BEFORE INSERT trigger.
-- F4.37: Advance: "Record advance" (`inv.advance_draft`) posts `CUST_ADVANCE` (bank → 4421, full amount, with its TVA code), with payment evidence as F4.26–F4.28; every credit line of the entry is on 4421 (`SYNC-INV-25`) and keeps a TVA code (`SYNC-INV-22`), so no advance is booked as a sale.
+- F4.37: Advance: "Record advance" (`inv.advance_draft`) posts `CUST_ADVANCE` (bank → 4421, full amount, with its TVA code), with payment evidence as F4.26–F4.28. It stays money received, whole (`SYNC-INV-25`): in a bank or cash journal (F6.14), more in than out; other credits on 4421; no debit on a collective account, 7 or 4455. A bank fee may join it, apart or not. Each 4421 line keeps a TVA code (`SYNC-INV-22`).
 - F4.38: When the invoice exists, "Apply advance" (`inv.advance_apply`) posts `ADVANCE_APPLY` (4421 → 3421, same party), on an invoice whose items are all at the advance's TVA code (`SYNC-INV-21`); at validation its 4421 line is matched to the advance's line and its 3421 line to the invoice, as F4.49 does for a payment.
 - F4.39: Cash to one supplier above the `tva.cash_limit` per day or per month → warning on a draft of a cash journal that TVA above the limit will not be deductible, naming the supplier; each supplier the draft pays is checked on its own; the cash is counted as F6.17 (every cash journal entry to the supplier, with or without its `inv.payment` row).
 - F4.40: An overpayment stays unapplied on the party, shows in the aged balance and can be matched later.
@@ -58,7 +58,7 @@ SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `in
 - F4.50: `inv.allocation` BEFORE INSERT for a match: both lines on the same collective account and party; debit line has a debit, credit line a credit; neither in journal `AN`; neither entry reversed nor a reversal; amount ≤ what remains on each line. With the `tva` plugin, a match or unmatch takes the `tva` lock shared (F6.39).
 - F4.51: `inv.allocation` BEFORE INSERT for an unmatch: target is an active match (`SYNC-INV-18`); same lines and amount; reason required (`SYNC-PER-04`).
 - F4.52: Draft check `inv_consistency` (block, modes `submit` and `approve`): invoice draft lines, journal and date equal what F4.11 gives for its items; credit note as F4.22; sale needs `core.company_ready_for_sales()` and a professional customer's ICE; supplier number free.
-- F4.53: Draft check `inv_payment_evidence` (block): a payment draft with `meta.inv.payment` follows F4.27 and F4.28, and every `CUST_ADVANCE` draft, with or without `meta.inv.payment`, goes whole to 4421 with a TVA code (F4.37); its reversal excepted.
+- F4.53: Draft check `inv_payment_evidence` (block): a payment draft with `meta.inv.payment` follows F4.27 and F4.28, and every `CUST_ADVANCE` draft, with or without `meta.inv.payment`, stays an advance (F4.37), its reversal excepted.
 - F4.54: Draft check `inv_cash_limit` (warn): F4.39.
 - F4.55: Draft check `inv_reverse` (block, mode `reverse`, and mode `approve` for a reversal draft): target entry belongs to a `sale` or `sale_credit` (`SYNC-INV-04`), or a line of it is in an active match (`SYNC-INV-10`).
 - F4.56: `inv.v_allocation_active`: match rows with no unmatch row.
@@ -106,7 +106,7 @@ Code · HTTP · message.
 - SYNC-INV-22 · 422 · An advance needs its TVA code
 - SYNC-INV-23 · 422 · This customer has no overdue sale
 - SYNC-INV-24 · 409 · This customer was already reminded today
-- SYNC-INV-25 · 422 · An advance goes whole to account 4421
+- SYNC-INV-25 · 422 · An advance is money received by the bank or the cash, whole on account 4421
 
 ## Tests
 
@@ -171,3 +171,4 @@ Code · HTTP · message.
 - [F4-59] Souk with an overdue sale: reminded by Aya on 24/06 and by Ilyas on 25/06 → two reminders with their day and who, each with its audit row; again on 25/06 → `SYNC-INV-24`; a customer with no overdue sale, or with it paid → `SYNC-INV-23`; an unknown party → not found; Omar → refused by the grant (`42501`); a reminder neither changes nor goes (`SYNC-ECR-00`).
 - [F4-60] Souk's overdue sale of 1 200,00 paid in full by a validation not yet committed, and Aya reminds Souk at that moment → the reminder waits, then `SYNC-INV-23`, no reminder.
 - [F4-61] a `CUST_ADVANCE` draft of 120,00 with a line credited to 7111, alone, with its tax or beside 4421 → `SYNC-INV-25`; with a bank fee → submitted; as made → posted, then reversed.
+- [F4-62] an advance in `OD` or `VTE`, from 3421, 7111, 4455 or 4421, or with nothing banked → `SYNC-INV-25`; its fee apart, or in cash → posted.

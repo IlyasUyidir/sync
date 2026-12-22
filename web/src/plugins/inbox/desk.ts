@@ -3,15 +3,20 @@
 import { useSyncExternalStore } from 'react';
 import { currentEpoch } from '../../core/api/client';
 import { formatAmount, type Amount, type IsoDate } from '../../core/format';
-import { accountText, newItem, paramsOf, templateStep, type Form, type Template, type TypedTemplate } from '../../core/journal/draft';
+import { accountText, hasLines, itemsFor, paramsOf, templateStep, type Form, type Template, type TypedTemplate } from '../../core/journal/draft';
 import { amountArg } from '../../core/journal/JournalList';
 
 /** F2.19: inbox.suggest(). */
 export type Suggestion = { template_code: string | null; account_no: string | null; based_on: number };
 
-/** `like`: the suggestion the fields were filled from (F2.9); `chosen`: the kind was picked by hand; `total`: the paper's
- * own total (F2.29). */
-export type Typed = { step: TypedTemplate; total: string; chosen: boolean; like: { code: string; account: string | null; n: number } | null };
+/** F2.8: a party the books do not have yet, as it is typed. */
+export type NewParty = { name: string; ice: string; days: string; city: string };
+
+/** `like`: the suggestion the fields were filled from (F2.9), `from` the kind before it; `chosen`: the kind was picked by hand;
+ * `filled`: the account is still the suggestion's own, not typed since or before; `total`: the paper's own total (F2.29); `adding`: the party being made for it (F2.8). */
+export type Typed = {
+  step: TypedTemplate; total: string; chosen: boolean; like: { code: string; from: string; account: string | null; n: number; filled: boolean } | null; adding: NewParty | null;
+};
 
 const NOTHING: ReadonlyMap<string, Typed> = new Map();
 let desk: { epoch: number; papers: ReadonlyMap<string, Typed> } = { epoch: -1, papers: NOTHING };
@@ -46,8 +51,8 @@ export function usePapers(): ReadonlyMap<string, Typed> {
 
 export function isStarted(t: Typed | undefined): boolean {
   if (!t) return false;
-  const { step: s } = t;
-  return [s.party.text, s.piece, s.label, s.date, t.total, ...s.items.flatMap((i) => [i.amount, ...Object.values(i.accounts).map((a) => a.text)])].some((x) => x.trim() !== '');
+  const { step: s, adding: p } = t;
+  return t.chosen || hasLines(s) || [s.party.text, s.piece, s.label, s.date, t.total, p?.name ?? '', p?.ice ?? '', p?.city ?? ''].some((x) => x.trim() !== '');
 }
 
 // a page closed or reloaded would lose what was typed: the browser asks first
@@ -61,41 +66,40 @@ export function kindsOf(form: Form, codes: string[]): Template[] {
 }
 
 const NAMES: Record<string, string> = { PUR_EXP: 'On credit', PUR_CASH: 'In cash', PUR_ASSET: 'Equipment', BANK_FEE: 'Bank fee' };
+/** F2.11: the kind that is an invoice; the others are plain drafts. */
+export const isInvoice = (t: Template) => t.code === 'PUR_EXP';
 export const kindName = (t: Template) => NAMES[t.code] ?? t.label;
 
 export function blankPaper(kind: Template, form: Form): Typed {
-  return { step: templateStep(kind, form, { date: '', label: '', piece: '' }), total: '', chosen: false, like: null };
+  return { step: templateStep(kind, form, { date: '', label: '', piece: '' }), total: '', chosen: false, like: null, adding: null };
 }
 
 /** F2.28: another kind keeps what it shares with the one before: the paper's own words, its amounts, and an account it takes. */
 export function toKind(t: Typed, kind: Template, form: Form): Typed {
-  const items = t.step.items.map((i) => {
-    const fresh = newItem(kind, form);
-    const [was] = Object.values(i.accounts);
-    const accounts = Object.fromEntries(kind.accounts.map((a) => [a.param, was?.id?.startsWith(a.prefix) ? was : fresh.accounts[a.param] ?? { text: '', id: null }]));
-    return { ...fresh, amount: i.amount, tax: kind.tva && i.tax.id !== null ? i.tax : fresh.tax, accounts };
-  });
-  return { ...t, step: { ...t.step, code: kind.code, journal: kind.journal, items: kind.items ? items : items.slice(0, 1) } };
+  if (t.step.code === kind.code) return t;
+  return { ...t, step: { ...t.step, code: kind.code, journal: kind.journal, initialJournal: kind.journal, items: itemsFor(kind, form, t.step.items) } };
 }
 
 /** F2.9: the suggestion fills the kind, unless one was picked by hand, and the first amount's account, unless one was typed;
- * what an earlier supplier's suggestion filled gives way. */
+ * what an earlier supplier's suggestion filled gives way, its kind to the one before it. */
 export function applyLike(t: Typed, s: Suggestion, kinds: Template[], form: Form): Typed {
   const kind = kinds.find((k) => k.code === s.template_code);
   const [first, ...rest] = t.step.items;
-  const ours = t.like?.account ?? null;
-  const cleared: Typed = {
+  const ours = t.like?.filled ? t.like.account : null;
+  const emptied: Typed = {
     ...t, like: null,
     step: { ...t.step, items: first ? [{ ...first, accounts: Object.fromEntries(Object.entries(first.accounts).map(([k, a]) => [k, ours !== null && a.id === ours ? { text: '', id: null } : a])) }, ...rest] : [] },
   };
+  const before = t.like !== null && !t.chosen && t.step.code === t.like.code ? kinds.find((k) => k.code === t.like?.from) : undefined;
+  const cleared = before ? toKind(emptied, before, form) : emptied;
   if (!kind || s.based_on < 1 || (t.chosen && t.step.code !== kind.code)) return cleared;
-  const next = t.step.code === kind.code ? cleared : toKind(cleared, kind, form);
+  const next = toKind(cleared, kind, form);
   const [item, ...others] = next.step.items;
   const param = kind.accounts[0]?.param;
   const account = form.accounts.find((a) => a.number === s.account_no);
   const free = item !== undefined && param !== undefined && account !== undefined && (item.accounts[param]?.text ?? '').trim() === '';
   const items = free ? [{ ...item, accounts: { ...item.accounts, [param]: { id: account.number, text: accountText(account.number, account.label) } } }, ...others] : next.step.items;
-  return { ...next, step: { ...next.step, items }, like: { code: kind.code, account: account?.number ?? null, n: s.based_on } };
+  return { ...next, step: { ...next.step, items }, like: { code: kind.code, from: cleared.step.code, account: account?.number ?? null, n: s.based_on, filled: free } };
 }
 
 /** Whether the paper is still filled as the suggestion says. */
@@ -114,7 +118,7 @@ export function makeCall(kind: Template, t: Typed, form: Form, document: string)
   if (text === null) return null;
   const params = JSON.parse(text) as { date: IsoDate };
   const { date } = params;
-  if (kind.code !== 'PUR_EXP') return { name: 'make_draft', args: { document_id: document, template_code: kind.code, params }, params, date };
+  if (!isInvoice(kind)) return { name: 'make_draft', args: { document_id: document, template_code: kind.code, params }, params, date };
   if (step.party.id === null) return null;
   const items = step.items.map((i) => {
     const account = i.accounts[kind.accounts[0]?.param ?? '']?.id ?? null;

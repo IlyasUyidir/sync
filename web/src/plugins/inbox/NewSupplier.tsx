@@ -1,16 +1,16 @@
-import { useState } from 'react';
 import type { Said } from '../../core/api/action';
 import { Cell } from '../../core/journal/DraftEditor';
 import { Refusal } from '../../core/Pages';
+import type { NewParty } from './desk';
 
 const digits = (s: string) => s.replace(/\s/g, '');
 
 /** F2.8, C4.11: a party the books do not have yet, made while its paper waits. `what`: supplier, customer or party. */
-export function NewSupplier({ name, what, busy, refused, onCancel, onAdd }: {
-  name: string; what: string; busy: boolean; refused: Said | null; onCancel: () => void; onAdd: (party: Record<string, unknown>, name: string) => void;
+export function NewSupplier({ typed, what, busy, refused, onTyped, onCancel, onAdd }: {
+  typed: NewParty; what: string; busy: boolean; refused: Said | null; onTyped: (more: Partial<NewParty>) => void; onCancel: () => void;
+  onAdd: (party: Record<string, unknown>, name: string) => void;
 }) {
-  const [typed, setTyped] = useState({ name, ice: '', days: '60', city: '' });
-  const set = (more: Partial<typeof typed>) => { setTyped({ ...typed, ...more }); };
+  const set = onTyped;
   const ice = digits(typed.ice);
   const count = ice.length;
   const short = count > 0 && !/^\d{15}$/.test(ice);
