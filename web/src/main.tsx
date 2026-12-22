@@ -11,6 +11,7 @@ import { auth } from './core/session/session';
 import { SignIn } from './core/signin/SignIn';
 import { RoleHome } from './plugins/home/Summaries';
 import { InboxScreen } from './plugins/inbox/InboxScreen';
+import { InvoicesScreen } from './plugins/inv/InvoicesScreen';
 
 function Home() {
   return <RoleHome session={useSession()} />;
@@ -24,10 +25,15 @@ function Inbox() {
   return <InboxScreen session={useSession()} />;
 }
 
+function Invoices() {
+  return <InvoicesScreen session={useSession()} />;
+}
+
 // P8.6: every route; the shell lets each role open only its own (F1.10). A screen whose slice is not built shows its title.
 const BUILT: Partial<Record<Screen, RouteObject>> = {
   home: { element: <Home /> },
   inbox: { element: <Inbox /> },
+  invoices: { element: <Invoices /> },
   journal: { element: <Journal /> },
   settings: { element: <Settings /> },
 };

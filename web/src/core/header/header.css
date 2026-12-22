@@ -75,6 +75,11 @@
   place-items: center;
 }
 
+.pair-mark.differs {
+  background: var(--c-orange);
+  color: var(--c-ffffff);
+}
+
 .period {
   display: inline-flex;
   align-items: center;

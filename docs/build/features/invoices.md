@@ -2,7 +2,7 @@
 
 Touches: `core/ledger.md`, `core/rules-engine.md`, `features/tva.md`
 
-SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `inv_remind_party`, `inv_advance_whole`, `inv_advance_money`
+SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `inv_remind_party`, `inv_advance_whole`, `inv_advance_money`, `inv_screen`, `inv_aged_balance`
 
 ## F4 Invoices, payments, matching
 
@@ -77,6 +77,10 @@ SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `in
 - F4.69: An invoice's draft, and so its entry, is labelled by the invoice's kind and party: `Sale <party>`, `Credit note <party>`, `Purchase <party>`, `Supplier credit note <party>`.
 - F4.70: An invoice's draft has piece ref its supplier number (purchases), else `INV-` and six digits from a counter of the invoices made, so the same steps on a fresh database give the same references; the sale number (F4.19) comes at validation.
 - F4.71: A reminder records that a late customer was reminded, in any way outside Sync (Sync sends nothing), at most once a day: `inv.reminder` (party, `on_date` = `core.today()`, time, who), append-only. `inv.remind(party_id)`: caller `accountant` or `finance_manager`; an unknown party → not found (G6.1); takes the party lock of F4.32 first, so a payment of that customer not yet committed is waited for; then the party has an `overdue` sale (F4.42), else `SYNC-INV-23`; reminded already on `core.today()` → `SYNC-INV-24`; one audit row `remind`.
+- F4.72: The Invoices screen, one side at a time (customers, suppliers): a lane for each party with its invoices posted, not reversed, open at some time in the month of `core.today()` (still open, or settled since its first day). An invoice's total is its TTC less its credit notes; credited in full, it is not shown. The timeline goes from the 15th of the second month before to the end of the second month after; what is outside it stops at its edge. Parties with the most days late first, then by name. The header adds up the totals and what is settled of every party of the side. Drafts are not on it. On the customers' side "Remind" (F4.71) stands on a late customer until reminded that day, for the roles F4.71 allows; the waves play once the books hold the reminder.
+- F4.73: `inv.screen(side, after)`: what the screen reads, by the books readers: the day, the ends of the timeline, the header's sums, 50 parties with their invoices and payments (`next` the last when more follow, `after` it for the next page), the aged balance of the whole side (F4.43), over 60 days as one, and the payment to match (F4.75). Another side → `22023`; an unknown party → not found.
+- F4.74: A payment's letter is its place among the payments of its party ever matched on 3421 or 4411, in the order of their first match (A to Z, then AA); the same on each invoice it settles, and kept when a match is undone. A credit note has its place too, and no letter shown.
+- F4.75: The payment to match: the oldest payment on 3421 or 4411 whose part not matched yet equals the open amount of an invoice shown for that party (the first due), when F4.35 lets both be matched. An `accountant` matches it there (F4.64), with the letter it will have; the other readers see it. Refused, the books are read again.
 
 ## Error codes
 
@@ -172,3 +176,11 @@ Code · HTTP · message.
 - [F4-60] Souk's overdue sale of 1 200,00 paid in full by a validation not yet committed, and Aya reminds Souk at that moment → the reminder waits, then `SYNC-INV-23`, no reminder.
 - [F4-61] a `CUST_ADVANCE` draft of 120,00 with a line credited to 7111, alone, with its tax or beside 4421 → `SYNC-INV-25`; with a bank fee → submitted; as made → posted, then reversed.
 - [F4-62] an advance in `OD` or `VTE`, from 3421, 7111, 4455 or 4421, or with nothing banked → `SYNC-INV-25`; its fee apart, or in cash → posted.
+- [F4-63] Souk's sales paid on 31/05, paid on 01/06 and paid in part, Amine's credited in part and in full, on 29/06 → the first and the last out, the credited part off the total, the sums of the header, due today not late; drafts only → nothing.
+- [F4-64] one payment on two invoices → one letter; the first payment unmatched → the others keep theirs; an older payment matched last → the next letter.
+- [F4-65] two payments of 120,00 and two invoices of 120,00 → the oldest payment, the invoice due first; the payment's or the invoice's reversal requested, the payment reversed or used up, another party's amount → not offered; the rest of a payment used in part → offered with the letter it has.
+- [F4-66] 52 customers → 50, then 2, the sums of all on each page; the most days late first; what is not applied apart from the aged sums.
+- [F4-67] a reversed purchase → not shown; a customer reminded yesterday → not reminded today; the same answer for the three readers; the system administrator → `42501`; another side → `22023`; an unknown party → not found.
+- [F4-68] June in the browser: both sides from one reading; "Remind" on a late customer → "Reminded today"; one a colleague reminded meanwhile → `SYNC-INV-24`, no waves, the books read again.
+- [F4-69] a payment to match in the browser: seen by the finance manager and the auditor without "Match"; matched by Aya → its letter on the invoice, the payment opened in the Journal; matched by a colleague meanwhile → `SYNC-INV-09`, and gone from the screen; at 390 pixels wide the page does not scroll sideways.
+- [F4-70] 64 customers in the browser → "Next 50" and "First page"; none → "No customer owes you anything this month".

@@ -89,6 +89,12 @@ Areas: invoices
 SQL: `inv_advance_whole`, `inv_advance_money`
 Verify: An advance's draft cannot be validated as anything but an advance, whole on 4421 with its TVA code, by a save or by a direct write, and one that is right, bank fee or reversal included, is never refused.
 
+### invoices-screen
+Status: next
+Areas: invoices
+SQL: `inv_screen`, `inv_aged_balance`
+Verify: The Invoices screen shows each invoice and payment as F4 holds them, its sums agree with the aged balance and the ledger, and it offers to match only what F4 lets be matched.
+
 ### tva
 Status: done
 Areas: tva

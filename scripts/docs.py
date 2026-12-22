@@ -21,11 +21,11 @@ API = BUILD / "CORE-API.md"
 NOT_AREAS = {"INDEX", "CORE-API", "STACK", "REVIEW", "REVIEW-PLAN"}
 PLAN = BUILD / "REVIEW-PLAN.md"
 STATUSES = ("next", "optional", "done")
-MAX_PART_TOKENS = 46500  # 46 000 until the Core API grew past it for the invoices part (46 007, Dec 2026)
+MAX_PART_TOKENS = 48500  # raised for the invoices part, which holds all of F4 and grew with its screen (47 377, Dec 2026)
 
 # Change these numbers only when a rule, test or error code is added on purpose.
-RULE_COUNT = 945
-TEST_COUNT = 615
+RULE_COUNT = 949
+TEST_COUNT = 623
 CODE_COUNT = 140
 
 GUARDED = {"G5.3", "C1.12", "C1.19", "C2.17", "C8.4", "C8.23", "C10.2",

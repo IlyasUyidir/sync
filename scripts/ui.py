@@ -797,8 +797,10 @@ def golden_values(html):
         sources += [(css, binds) for css in re.findall(r'\sstyle="([^"]*)"', tpl)]
         for c in re.findall(r'\s(?:fill|stroke|stop-color|color)="(#[0-9A-Fa-f]{3,8})"', tpl):
             vals["c"].add(norm("c", c))
-        for key, vs in binds.items():
+        for vs in binds.values():
             vals["c"].update(norm("c", v) for v in vs if COLOUR_VALUE.fullmatch(v))
+        # a colour the script keeps in its rows and binds by its place in one (Invoices' aged balance)
+        vals["c"].update(norm("c", v) for v in re.findall(r"'(#[0-9A-Fa-f]{6})'", logic))
 
     for css, binds in sources:
         for prop, raw in declarations(css):

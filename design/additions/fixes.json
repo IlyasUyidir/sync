@@ -40,5 +40,47 @@
     "new": "piece: (val[e[0]] && { 'INV-000019': 'VTE-0019', 'ES-25-0624': 'BQ-0031' }[e[0]]) || e[0]",
     "rule": "F3.8",
     "why": "A draft gets its number when it is validated: the June drafts get the next numbers of their journals."
+  },
+  {
+    "old": "[['FAC-0005', '2025-06-17', '2025-07-17', 15120, matched ? [[15120, '2025-06-29', 'F']] : []], ['FAC-0007', '2025-06-28', '2025-07-28', 10560, []]]",
+    "new": "[['FAC-2025-0017', '2025-06-17', '2025-08-16', 15120, []], ['FAC-2025-0018', '2025-06-28', '2025-08-27', 10560, []]]",
+    "rule": "P7.6",
+    "why": "The books hold no payment of Sahara Foods, so nothing is matched on this invoice."
+  },
+  {
+    "old": "[\n      { name: 'Atlas Logistique', inv: [['FF-0103', '2025-06-19', '2025-07-19', 2880, []]] },\n      { name: 'Imprimerie Nour', inv: [['FF-0102', '2025-06-10', '2025-08-09', 3840, [[3840, '2025-06-26', 'E']]], ['FF-0104', '2025-06-26', '2025-08-25', 1704, []]] },\n      { name: 'Marjane SA', inv: [['FF-0101', '2025-06-03', '2025-07-03', 2220, [[2220, '2025-06-16', 'D']]]] }\n    ]",
+    "new": "[\n      { name: 'Al Baraka Market', inv: [['F-87990', '2025-06-03', '2025-08-02', 2220, [[2220, '2025-06-16', 'E']]]] },\n      { name: 'Atlas Logistique', inv: [['AL-851', '2025-05-13', '2025-07-12', 2520, []], ['AL-903', '2025-06-19', '2025-08-18', 2880, []]] },\n      { name: 'Imprimerie Nour', inv: [['IN-2025-17', '2025-05-19', '2025-07-18', 1320, []], ['IN-2025-21', '2025-06-10', '2025-08-09', 3840, [[3840, '2025-06-26', 'C']]]] }\n    ]",
+    "rule": "P7.6",
+    "why": "The suppliers' invoices of the books. Written as a fix because the letter C is also the key of the Customers tab in the script."
+  },
+  {
+    "old": "const x = pos(i[1]), xe = pos(i[2]);",
+    "new": "const x = Math.max(pos(i[1]), 0), xe = pos(i[2]);",
+    "rule": "F4.72",
+    "why": "An invoice older than the timeline starts at its left edge; the mockup drew it over the customer's name."
+  },
+  {
+    "old": "<button class=\"ghost\" style=\"display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 20px;border-radius:999px;border:0;background:#FAFAF8;color:#18181B;font-family:Archivo,'Archivo Variable',system-ui,sans-serif;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(24,24,27,.08)\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M12 5v14M5 12h14\"></path></svg>New invoice</button>",
+    "new": "",
+    "rule": "R.4",
+    "why": "The golden is Ilyas's view; making an invoice is an accountant's (R.4), so a finance manager sees no New invoice."
+  },
+  {
+    "old": "showSug: side === 'C' && !matched",
+    "new": "showSug: false",
+    "rule": "P7.6",
+    "why": "The books hold no payment that waits for an invoice on 29/06/2025, so there is nothing to match."
+  },
+  {
+    "old": "<button class=\"ghost\" onClick=\"{{p.remind}}\" style=",
+    "new": "<button class=\"ghost\" onClick=\"{{p.remind}}\" aria-label=\"Remind {{p.name}}\" style=",
+    "rule": "P9.9",
+    "why": "Several Remind buttons on one page: each says whom it reminds."
+  },
+  {
+    "old": "[['FAC-0002', '2025-05-10', '2025-06-24', 4800, [[2400, '2025-06-20', 'C']]], ['FAC-0004', '2025-06-08', '2025-07-23', 8880, [[8880, '2025-06-27', 'B']]]]",
+    "new": "[['FAC-2025-0009', '2025-04-25', '2025-06-24', 4800, [[2400, '2025-06-20', 'C']]], ['FAC-2025-0016', '2025-06-08', '2025-08-07', 8880, [[8880, '2025-06-27', 'D']]]]",
+    "rule": "P7.6",
+    "why": "The books' invoices of Atlas Trading. Written as a fix because the letters C and D are also keys of the script."
   }
 ]

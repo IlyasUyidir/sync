@@ -1,0 +1,144 @@
+// F4.72 to F4.75: the Invoices screen against the real database functions, on fresh copies of the june checkpoint.
+import { expect, test, type Page } from '@playwright/test';
+import { callAs, freshCopy, psql, serveBooks, type Api } from './support/books';
+
+const ILYAS = ['ilyas@sync-demo.ma', 'Ilyas-demo-2025'] as const;
+const AYA = ['aya@sync-demo.ma', 'Aya-demo-2025'] as const;
+const OMAR = ['omar@sync-demo.ma', 'Omar-demo-2025'] as const;
+
+async function open(page: Page, db: string, who: readonly [string, string]): Promise<Api> {
+  await page.context().clearCookies();
+  await page.unrouteAll();
+  const api = await serveBooks(page, db, ...who);
+  await page.goto('/invoices');
+  await expect(page.getByRole('region', { name: 'Aged balance' })).toBeVisible();
+  return api;
+}
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true });
+const lane = (page: Page, name: string) => page.locator('.iv-lane').filter({ hasText: name });
+const bar = (page: Page, number: string) => page.locator('.iv-bar').filter({ hasText: number });
+const wait = (page: Page) => page.getByRole('region', { name: 'Payment to match' });
+const party = (db: string, name: string) => psql(db, `SELECT id FROM core.party WHERE name = '${name}'`);
+
+/** Money booked by Aya and validated by Ilyas, matched to nothing; its entry. */
+function booked(db: string, template: string, name: string, amount: string, piece: string): string {
+  const made = callAs(db, AYA, 'core', 'draft_from_template', { code: template,
+    params: { date: '2025-06-27', party_id: party(db, name), piece_ref: piece, amount: Number(amount) } });
+  expect(made.status, made.body).toBe(200);
+  const id = JSON.parse(made.body) as string;
+  expect(callAs(db, AYA, 'core', 'draft_submit', { id }).status).toBe(200);
+  const version = Number(psql(db, `SELECT version FROM core.draft_entry WHERE id = '${id}'`));
+  expect(callAs(db, ILYAS, 'core', 'draft_approve', { id, version }).status).toBe(200);
+  return psql(db, `SELECT id FROM core.entry WHERE draft_id = '${id}'`);
+}
+
+test('F4-68 both sides of June, each customer reminded once a day, a refusal shown and the books read again', async ({ page }) => {
+  test.setTimeout(60_000);
+  const db = freshCopy('sync_june_0', 'f4_68');
+  const api = await open(page, db, ILYAS);
+  await expect(page.locator('.iv-name')).toHaveText(['Acme SARL', 'Atlas Trading', 'Hôtel Medina', 'Sahara Foods']);
+  await expect(bar(page, 'FAC-2025-0009')).toHaveAttribute('title', 'FAC-2025-0009, 4 800,00, due 24/06/2025');
+  await expect(bar(page, 'FAC-2025-0009')).toContainText('2 400,00 left');
+  await expect(lane(page, 'Sahara Foods')).toContainText('25 680,00 not due yet');
+  await expect(button(page, /^Remind /)).toHaveCount(3);
+  await expect(wait(page)).toHaveCount(0);
+
+  // both sides are read before the screen shows: no call when one is picked
+  const read = api.calls.length;
+  await page.getByRole('tab', { name: 'Suppliers', exact: true }).click();
+  await expect(page.locator('.iv-name')).toHaveText(['Al Baraka Market', 'Atlas Logistique', 'Imprimerie Nour']);
+  await expect(lane(page, 'Al Baraka Market')).toContainText('All paid');
+  await expect(button(page, /^Remind /)).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Customers', exact: true }).click();
+  expect(api.calls).toHaveLength(read);
+
+  await button(page, 'Remind Acme SARL').click();
+  await expect(lane(page, 'Acme SARL')).toContainText('Reminded today');
+  await expect(button(page, /^Remind /)).toHaveCount(2);
+  expect(api.requests.filter((r) => r.fn === 'remind').map((r) => r.args)).toEqual([{ party_id: party(db, 'Acme SARL') }]);
+
+  // Aya reminds Medina first
+  expect(callAs(db, AYA, 'inv', 'remind', { party_id: party(db, 'Hôtel Medina') }).status).toBe(200);
+  await button(page, 'Remind Hôtel Medina').click();
+  await expect(page.getByRole('alert')).toContainText('SYNC-INV-24');
+  await expect(lane(page, 'Hôtel Medina')).toContainText('Reminded today');
+  await expect(page.locator('.iv-ping')).toHaveCount(0);
+});
+
+test('F4-69 a payment that waits is matched by the accountant with the letter told, then seen in the Journal', async ({ page }) => {
+  test.setTimeout(60_000);
+  const db = freshCopy('sync_june_0', 'f4_69');
+  const entry = booked(db, 'CUST_PAY', 'Hôtel Medina', '4200.00', 'VIR-M');
+  await test.step('the finance manager and the auditor see it, without Match; the auditor without Remind', async () => {
+    await open(page, db, ILYAS);
+    await expect(wait(page)).toContainText('4 200,00 = 4 200,00');
+    await expect(button(page, /^Match/)).toHaveCount(0);
+    // on a phone the timeline slides in its card, the page does not
+    await page.setViewportSize({ width: 390, height: 900 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, db, OMAR);
+    await expect(wait(page)).toBeVisible();
+    await expect(button(page, /^(Match|Remind)/)).toHaveCount(0);
+  });
+  await test.step('matched', async () => {
+    const api = await open(page, db, AYA);
+    await expect(page.getByRole('region', { name: 'Aged balance' })).toContainText('4 200,00 not applied yet');
+    await expect(bar(page, 'FAC-2025-0010').locator('.asks')).toHaveText('?');
+    const name = await button(page, /^Match, letter /).textContent();
+    const letter = (name ?? '').split(' ').at(-1) ?? '';
+    await button(page, name ?? '').click();
+    await expect(page.locator('.iv-done')).toContainText(`${letter}FAC-2025-0010 settled by BQ-`);
+    await expect(wait(page)).toHaveCount(0);
+    await expect(bar(page, 'FAC-2025-0010')).toContainText('paid');
+    await expect(bar(page, 'FAC-2025-0010').locator('.iv-dot')).toHaveText([letter]);
+    await expect(page.getByRole('region', { name: 'Aged balance' })).not.toContainText('not applied yet');
+    expect(api.calls.filter((c) => c === 'allocate')).toHaveLength(1);
+    await page.getByRole('link', { name: 'See it in Journal', exact: true }).click();
+    await expect(page.getByRole('complementary', { name: 'Selected entry' })).toContainText(psql(db, `SELECT ref FROM core.entry WHERE id = ${entry}`));
+  });
+  await test.step('a supplier\'s, matched by a colleague meanwhile: refused, and gone', async () => {
+    booked(db, 'SUPP_PAY', 'Atlas Logistique', '2520.00', 'VIR-L');
+    const api = await open(page, db, AYA);
+    await page.getByRole('tab', { name: 'Suppliers', exact: true }).click();
+    await expect(wait(page)).toContainText('−2 520,00');
+    const side = JSON.parse(api.requests.filter((r) => r.fn === 'screen').at(-1)?.body ?? '{}') as { waiting: Record<string, unknown> };
+    expect(callAs(db, AYA, 'inv', 'allocate', { debit_line_id: side.waiting.debit_line_id, credit_line_id: side.waiting.credit_line_id, amount: 2520 }).status).toBe(200);
+    await button(page, /^Match, letter /).click();
+    await expect(page.getByRole('alert')).toContainText('SYNC-INV-09');
+    await expect(wait(page)).toHaveCount(0);
+    await expect(bar(page, 'AL-851')).toContainText('paid');
+    await expect(page.locator('.iv-done')).toHaveCount(0);
+  });
+});
+
+test('F4-70 a page of fifty customers and the next; with none, the screen says so', async ({ page }) => {
+  test.setTimeout(60_000);
+  const db = freshCopy('sync_june_0', 'f4_70');
+  // 60 customers with one invoice each, written past the ledger's rules: the screen only reads them
+  psql(db, `SET session_replication_role = replica;
+    CREATE TEMP TABLE c AS SELECT n, gen_random_uuid() AS party, gen_random_uuid() AS draft FROM generate_series(1, 60) n;
+    INSERT INTO core.party (id, kind, name, is_professional) SELECT party, 'customer', 'Zone ' || lpad(n::text, 2, '0'), false FROM c;
+    INSERT INTO inv.invoice (kind, party_id, invoice_date, due_date, posting_date, draft_id) SELECT 'sale', party, '2025-06-10', '2025-07-10', '2025-06-10', draft FROM c;
+    INSERT INTO core.entry (fiscal_year_id, journal_code, number, entry_date, label, piece_ref, draft_id, created_by, validated_by, validated_at)
+      SELECT e.fiscal_year_id, 'VTE', 1000 + n, '2025-06-10', 'Sale', 'Z-' || n, draft, e.created_by, e.validated_by, e.validated_at
+        FROM c CROSS JOIN (SELECT * FROM core.entry WHERE journal_code = 'VTE' ORDER BY id LIMIT 1) e;
+    INSERT INTO core.entry_line (entry_id, line_no, account_no, party_id, debit, credit)
+      SELECT e.id, k, CASE k WHEN 1 THEN '3421' ELSE '7111' END, CASE k WHEN 1 THEN c.party END, CASE k WHEN 1 THEN 100 ELSE 0 END, CASE k WHEN 2 THEN 100 ELSE 0 END
+        FROM c JOIN core.entry e ON e.draft_id = c.draft CROSS JOIN generate_series(1, 2) k;`);
+  await open(page, db, ILYAS);
+  await expect(page.locator('.iv-lane')).toHaveCount(50);
+  const head = await page.locator('header').first().textContent();
+  await button(page, 'Next 50').click();
+  await expect(page.locator('.iv-lane')).toHaveCount(14);
+  await expect(page.locator('.iv-name').last()).toHaveText('Zone 60');
+  await expect(button(page, 'Next 50')).toHaveCount(0);
+  expect(await page.locator('header').first().textContent()).toBe(head);
+  await button(page, 'First page').click();
+  await expect(page.locator('.iv-name').first()).toHaveText('Acme SARL');
+
+  psql(db, "SET session_replication_role = replica; DELETE FROM inv.invoice WHERE kind = 'sale'");
+  await open(page, db, ILYAS);
+  await expect(page.getByText('No customer owes you anything this month', { exact: true })).toBeVisible();
+  await expect(page.locator('.iv-lane')).toHaveCount(0);
+});

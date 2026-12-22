@@ -150,8 +150,8 @@ export function reread(): Promise<void> {
 }
 
 /** The value a query shows now, outside a component (undefined while it loads or after an error). */
-export function peek<T>(schema: Schema, name: string): T | undefined {
-  const now = cache.get(`${schema}.${name}`)?.now;
+export function peek<T>(schema: Schema, name: string, args?: Args): T | undefined {
+  const now = cache.get(keyOf(schema, name, args))?.now;
   return now && 'value' in now ? now.value as T : undefined;
 }
 
