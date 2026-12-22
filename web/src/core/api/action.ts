@@ -16,11 +16,15 @@ const IDLE: Outcome = { action: '', busy: false, refused: null, moment: false };
 // have been done. It is never sent again; the books are read again before anything can act on them.
 const LOST: Said = { sentence: 'No answer from the server: check the books before trying again', code: '' };
 
+const answered = (e: unknown): e is ApiError => e instanceof ApiError && !(e.status >= 500 && e.code === '');
+
 function refusal(e: unknown): { said: Said; stale: boolean } {
-  if (e instanceof ApiError && !(e.status >= 500 && e.code === '')) {
-    return { said: { sentence: e.message, code: e.code }, stale: STALE.has(e.code) };
-  }
-  return { said: LOST, stale: true };
+  return answered(e) ? { said: { sentence: e.message, code: e.code }, stale: STALE.has(e.code) } : { said: LOST, stale: true };
+}
+
+/** F1.13: why a call that writes nothing gave no answer: the database's refusal, or `lost`. */
+export function said(e: unknown, lost: string): Said {
+  return answered(e) ? { sentence: e.message, code: e.code } : { sentence: lost, code: '' };
 }
 
 // The outcome belongs to the session (its epoch, F1.5), not to the screen that started it: it outlives that screen and the

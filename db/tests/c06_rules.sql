@@ -234,3 +234,27 @@ BEGIN
   RETURN NEXT is((t.preview(p, 'CUST_ADVANCE')).code, '22023', 'without a code');
   RETURN NEXT is((t.preview(p || '{"tva_code": "T20"}', 'CUST_ADVANCE')).value, '5141 D 1200.00 | 4421 T20 C 1200.00', 'with T20');
 END $$;
+
+CREATE FUNCTION test."C6-25 a template's lines before a draft is made: those the draft then gets, their sums, nothing written"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  p jsonb := t.purchase(jsonb_build_array(t.item(100), t.item(50.5, 'T10', '6125')));
+  a jsonb;
+  d uuid;
+  before text;
+BEGIN
+  PERFORM t.run('aya', 'SELECT 1');
+  before := t.counts();
+  a := t.must('aya', format('SELECT core.template_check(''PUR_EXP'', %L)', p))::jsonb;
+  RETURN NEXT is(t.counts(), before, 'no row written');
+  RETURN NEXT is(a - 'lines', '{"debit": "175.55", "credit": "175.55", "balanced": true}'::jsonb, 'its sums');
+  RETURN NEXT is(a #> '{lines,1}', jsonb_build_object('account_no', '6131', 'account', (SELECT label FROM core.account WHERE number = '6131'), 'label', NULL,
+                                                      'tax_code', 'T20', 'debit', '100.00', 'credit', '0.00'), 'a line, with its account''s name');
+  d := t.must('aya', format('SELECT core.draft_from_template(''PUR_EXP'', %L)', p))::uuid;
+  RETURN NEXT is(ARRAY(SELECT concat_ws(' ', l ->> 'account_no', l ->> 'tax_code', l ->> 'debit', l ->> 'credit') FROM jsonb_array_elements(a -> 'lines') WITH ORDINALITY x(l, n) ORDER BY n),
+                 ARRAY(SELECT concat_ws(' ', l.account_no, l.tax_code, l.debit, l.credit) FROM core.draft_line l WHERE l.draft_id = d ORDER BY l.line_no), 'the lines the draft gets');
+  RETURN NEXT is((t.run('aya', format('SELECT core.template_check(''PUR_EXP'', %L)', p || '{"items": []}'))).code, '22023', 'it refuses what the draft would');
+  RETURN NEXT is((t.run('aya', format('SELECT core.template_check(''NONE'', %L)', p))).code, 'P0002', 'no such template');
+  RETURN NEXT is((t.run('ilyas', format('SELECT core.template_check(''PUR_EXP'', %L)', p))).code, '42501', 'a finance manager does not call it');
+END
+$$;

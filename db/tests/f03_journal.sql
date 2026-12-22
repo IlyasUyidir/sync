@@ -487,3 +487,39 @@ BEGIN
                  'the day after it is in no year');
 END
 $$;
+
+CREATE FUNCTION test."F3-20 the month lists apart the live drafts of other months, counted nowhere; a draft names its maker"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  m   jsonb;
+  bare jsonb;
+  d   uuid;
+  may uuid;
+  gone uuid;
+BEGIN
+  PERFORM t.today('2025-06-29');
+  PERFORM t.posted('2025-06-05', 80);
+  d := t.draft('2025-06-20', 'youssef', 5);
+  bare := t.month();
+  RETURN NEXT is(bare -> 'others', '[]'::jsonb, 'none: an empty list');
+  PERFORM t.posted('2025-05-31', 50);                                  -- an entry of May is in no list
+  PERFORM t.draft('2025-07-01', 'aya', 30);
+  PERFORM t.draft('2025-05-02', 'youssef', 20);
+  PERFORM t.draft('2024-12-31', 'aya', 9);
+  may := t.submitted('2025-05-31', 'aya', 40);
+  gone := t.draft('2025-07-03', 'aya', 7);
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L)', gone));
+  m := t.month();
+  RETURN NEXT is((SELECT array_agg(concat_ws(' ', r ->> 'date', r ->> 'status', r ->> 'debit') ORDER BY n) FROM jsonb_array_elements(m -> 'others') WITH ORDINALITY x(r, n)),
+                 ARRAY['2024-12-31 draft 9.00', '2025-05-02 draft 20.00', '2025-05-31 submitted 40.00', '2025-07-01 draft 30.00'],
+                 'every live draft dated outside the month, by date; no entry, none discarded');
+  RETURN NEXT is(m - 'others', bare - 'others', 'the month itself is as without them: rows, counts, sums, tabs');
+  RETURN NEXT is((SELECT array_agg(DISTINCT k) FROM jsonb_object_keys(m #> '{others,0}') k), (SELECT array_agg(DISTINCT k) FROM jsonb_object_keys(m #> '{rows,0}') k), 'each as a row of the month');
+  RETURN NEXT is((SELECT jsonb_array_length(r -> 'lines') || ' ' || (r ->> 'draft_id') FROM jsonb_array_elements(m -> 'others') r WHERE r ->> 'date' = '2025-05-31'), '2 ' || may, 'with its lines and its id');
+  RETURN NEXT is((SELECT r ->> 'maker_id' FROM jsonb_array_elements(m -> 'rows') r WHERE r ->> 'draft_id' = d::text), t.uid('youssef')::text, 'a draft names its maker by id');
+  RETURN NEXT is((SELECT r -> 'maker_id' FROM jsonb_array_elements(m -> 'rows') r WHERE r ->> 'kind' = 'entry'), 'null'::jsonb, 'an entry does not');
+  RETURN NEXT is(ARRAY[t.month('aya'), t.month('omar')], ARRAY[m, m], 'the same to every reader');
+  PERFORM t.must('ilyas', t.approve(may));
+  RETURN NEXT is(jsonb_array_length(t.month() -> 'others'), 3, 'once validated, it is no longer there');
+END
+$$;

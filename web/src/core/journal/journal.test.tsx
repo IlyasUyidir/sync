@@ -6,7 +6,8 @@ import { parseJson } from '../api/client';
 import type { IsoDate } from '../format';
 import type { Session } from '../session/session';
 import { amountArg, dateArg } from './JournalList';
-import { JournalScreen, reasonLength, type Month } from './JournalScreen';
+import { JournalScreen, reasonLength } from './JournalScreen';
+import type { Month } from './rows';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -39,7 +40,7 @@ function month(rows: R[]): Month {
       receipt: false, document: null, debit: `__A${debit}`, credit: `__A${credit}`, balanced: debit === credit,
       amount: `__A${Number(debit) > Number(credit) ? debit : credit}`, difference: `__A${(Number(debit) - Number(credit)).toFixed(2)}`,
       maker: 'Aya Baha', checker: kind === 'entry' ? 'Ilyas Bouazza' : null, validated_at: null,
-      checkers: kind === 'draft' ? ['Ilyas Bouazza'] : null, reversed_by: null, reverses: r.reverses ?? null, reverses_id: r.reversesId ?? null,
+      checkers: kind === 'draft' ? ['Ilyas Bouazza'] : null, reversed_by: null, reverses: r.reverses ?? null, reverses_id: r.reversesId ?? null, maker_id: null,
       draft_id: kind === 'draft' ? `id-${r.key}` : null, version: kind === 'draft' ? 1 : null, entry_id: kind === 'entry' ? r.id ?? i + 1 : null,
       reason: r.reason ?? null,
       lines: [{ account_no: '6131', account: 'Locations', label: null, tax_code: null, debit: `__A${debit}`, credit: '__A0.00' },
@@ -47,7 +48,7 @@ function month(rows: R[]): Month {
     };
   });
   const m = { as_of: '2025-06-29', from: '2025-06-01', to: '2025-06-30', journals: [{ code: 'OD', label: 'General', count: rs.length }],
-    count: rs.length, drafts: rs.filter((r) => r.kind === 'draft').length, debit: '__A0.00', credit: '__A0.00', balanced: true, rows: rs };
+    count: rs.length, drafts: rs.filter((r) => r.kind === 'draft').length, debit: '__A0.00', credit: '__A0.00', balanced: true, rows: rs, others: [] };
   return parseJson(JSON.stringify(m).replace(/"__A(-?\d+\.\d\d)"/g, '$1')) as Month;
 }
 

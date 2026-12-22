@@ -71,6 +71,11 @@
   box-shadow: var(--sh-16);
 }
 
+.j-all:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
 .j-all:hover {
   background: var(--c-372a8c);
 }
@@ -113,6 +118,69 @@
 
 .cal-scroll {
   overflow-x: auto;
+}
+
+/* F3.23: the months beside, at the ends of the strip, which then gives them its place */
+.strip-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: var(--gap-8);
+  min-width: 700px;
+}
+
+.strip-wrap .strip {
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: repeat(var(--days), minmax(0, 1fr));
+}
+
+.near {
+  flex: none;
+  min-width: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap-3);
+  padding: 6px 2px;
+  border: 0;
+  border-radius: var(--r-10);
+  background: transparent;
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.near .strip-bars {
+  width: 20px;
+}
+
+.near-go {
+  height: 16px;
+  display: grid;
+  place-items: center;
+  color: var(--c-muted);
+}
+
+.near-m {
+  font-size: var(--fs-15);
+  font-weight: var(--fw-700);
+  font-stretch: var(--fx-72);
+  color: var(--c-ink);
+}
+
+.near[aria-pressed='true'] {
+  background: var(--c-e7e4f6);
+}
+
+.near[aria-pressed='true'] .near-go,
+.near[aria-pressed='true'] .near-m {
+  color: var(--c-violet);
+}
+
+.near-cut {
+  flex: none;
+  width: 1px;
+  margin: 6px 0;
+  background: var(--c-line);
 }
 
 /* --days: the month's days, set at run time (P8.10) */
