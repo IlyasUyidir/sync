@@ -2,13 +2,13 @@
 
 Touches: `core/ledger.md`
 
-SQL: `core_documents`, `core_drafts`, `core_draft_status_at`, `core_draft_save`
+SQL: `core_documents`, `core_drafts`, `core_draft_status_at`, `core_draft_save`, `core_draft_save_review`
 
 ## C7 Drafts
 
 - C7.1: Transitions: `draft` →submit→ `submitted`; `submitted` →withdraw→ `draft`; `submitted` →validate→ `posted`; `submitted` →reject (reason)→ `rejected`; `rejected` →submit→ `submitted` (its maker may edit it first); `draft` or `rejected` →discard→ `discarded`. No other transition.
 - C7.2: Draft sources: by hand, from a template, from a plugin (invoice, bank line, TVA return), as a reversal (C9).
-- C7.3: Only the maker edits a draft, only in `draft` or `rejected`. A line edit that waits for a concurrent submit of the same draft fails with `SYNC-ECR-10` and changes nothing.
+- C7.3: Only the maker edits a draft, only in `draft` or `rejected`. A line edit that waits for a concurrent submit of the same draft fails with `SYNC-ECR-10` and changes nothing. A save, a check or a rebuild (C7.18, C7.26, C7.27) never waits for a line a direct edit holds: it fails with `SYNC-ECR-09`; a line added by hand waits for them.
 - C7.4: `accountant` writes directly only `core.draft_entry` columns `journal_code`, `entry_date`, `label`, `piece_ref`, `document_id`, and `core.draft_line` rows, of own drafts in `draft` or `rejected`.
 - C7.5: `status`, `version`, `meta`, `posted_entry_id`, `reject_*`, `discarded_*` are written by functions only.
 - C7.6: A trigger adds 1 to `version` on every edit of the draft or its lines.
@@ -31,9 +31,9 @@ SQL: `core_documents`, `core_drafts`, `core_draft_status_at`, `core_draft_save`
 - C7.23: `core.draft_set_meta(draft_id, value jsonb)`: plugin only; writes only the caller plugin's meta key.
 - C7.24: Draft line amounts with more than 2 decimals are refused (`SYNC-ECR-18`), never rounded (G2.2); accepted amounts are stored with 2 decimals.
 - C7.25: `status_at` is when the draft entered its status: set by a trigger to `created_at` on insert and to the time of every change of status (withdrawal included), kept by every other update; no role writes it.
-- C7.26: `core.draft_save(draft, id, version)`: caller `accountant`; saves a draft whole, in one call: `draft` holds `journal`, `date`, `label`, `piece_ref`, `document_id` and `lines`, each `account_no`, `party_id`, `label`, `tax_code`, `debit`, `credit`, in their order; no other key. Without `id` it makes one; with it, it replaces the header and all the lines of the maker's own, in `draft` or `rejected`, at the version opened (`SYNC-ECR-09`), and leaves its status. Nothing changed → same version, no audit row; else one, with the draft before and after. An unbalanced draft is saved (C7.9); a line without an account or without exactly one amount is not (`SYNC-ECR-19`). A draft a plugin made, or a reversal, is not saved with a blocker of that plugin's checks, or of C9.2, that it did not have (the lines of an invoice's draft, say); completing it is free.
+- C7.26: `core.draft_save(draft, id, version)`: caller `accountant`; saves a draft whole, in one call: `draft` holds `journal`, `date`, `label`, `piece_ref`, `document_id` and `lines`, each `account_no`, `party_id`, `label`, `tax_code`, `debit`, `credit`, in their order; no other key. Each value is a text or null, a `debit` or `credit` a text or a number; the date is `YYYY-MM-DD`; `lines` is always given, `[]` for none; another shape is refused (22023). Without `id` it makes one; with it, it replaces the header and all the lines of the maker's own, in `draft` or `rejected`, at the version opened (`SYNC-ECR-09`), and leaves its status. Nothing changed → same version, no audit row, its lines not written again; else one, with the draft before and after. An unbalanced draft is saved (C7.9); a line without an account or without exactly one amount, in digits and a point (G2.2), is not (`SYNC-ECR-19`). A draft a plugin made, or a reversal, is not saved with a blocker of that plugin's checks, or of C9.2, that it did not have (the lines of an invoice's draft, say); completing it is free.
 - C7.27: Its answer: `id`, `version`, the lines' `debit`, `credit`, `difference` and whether they balance, and `problems` as C7.16 lists them. `core.draft_check(draft, id, version)`: same caller, same refusals of who and when; answers the same without `id` and `version` and writes nothing, no audit row either: what the editor shows while its maker types. A line not finished is not refused but listed first in `problems`, with its number, and left out of the sums.
-- C7.28: `core.draft_open(id)`: caller books readers; one draft as the editor shows it: header, status, version, whether the caller is its maker, the reason it was sent back, the entry it reverses, the plugin whose data it carries, its lines with their account's and party's names, its sums and its problems. Its header and lines, given back to C7.26, change nothing.
+- C7.28: `core.draft_open(id)`: caller books readers; one draft as the editor shows it: header, status, version, whether the caller is its maker, the reason it was sent back, the entry it reverses, the plugin whose data it carries, its lines with their account's and party's names, its sums and its problems. Its header and lines, given back to C7.26, change nothing, spaces and line numbers included.
 - C7.29: `core.draft_form()`: caller `accountant`; what the editor's fields choose from: the books' day, the active journals but the opening one, the active accounts without sub-accounts and which need a party, the active parties, the active TVA codes.
 
 ## C17 Documents
@@ -66,10 +66,13 @@ Code · HTTP · message.
 - [C7-11] the audit row of a submit holds the draft with its lines.
 - [C7-12] a draft line of 2.705, or a credit changed to 1000.001 → `SYNC-ECR-18`; 2.7 is stored as 2.70.
 - [C7-13] `status_at` is the creation time; label and line edits keep it; the accountant cannot write it and a direct update is undone; submit moves it, withdrawal moves it again.
-- [C7-14] a draft saved whole, changed, its lines in a new order, sent back and mended; unchanged → same version, no audit row; an older version, another accountant, a submitted one → refused; each line or header that is not one → refused with its code, nothing written.
-- [C7-15] `core.draft_check` gives the sums and problems the save would, the lines not finished first by number, and changes no row, no version, no audit number.
+- [C7-14] a draft saved whole, changed, its lines in a new order, sent back and mended; unchanged → same version, no audit row; an older version, another accountant, a submitted one → refused; each line or header that is not one → refused with its code, nothing written. The audit rows hold the whole draft, before and after.
+- [C7-15] `core.draft_check` gives the sums and problems the save would, the lines not finished first by number, its whole answer the save's from the same draft, and changes no row, no version, no audit number.
 - [C7-16] a draft opened and given back as it is changes nothing; only its maker reads it as theirs; the form lists nothing inactive, no account with sub-accounts, no opening journal.
-- [C7-17] two saves of one version at the same moment → the second gets `SYNC-ECR-09`, the first is kept whole.
+- [C7-17] two saves of one version at the same moment → the second gets `SYNC-ECR-09`, the first is kept whole, header, lines and version.
+- [C7-18] a draft with spaces around its texts and lines numbered 10, 20 and 500, or with no line, opened and given back as it is → the same rows, version and audit; a new label loses the spaces around it.
+- [C7-19] `abc`, `1e3`, `1_000`, `1,5` as an amount → `SYNC-ECR-19` naming its line, or listed by the check; a text that is no text, a day written another way, no `lines` → refused, nothing written; `[]` takes the lines away.
+- [C7-20] a save, a check and a rebuild while a direct edit holds a line → `SYNC-ECR-09` at once; a line added by hand during a save waits, then finds its number taken; a check holds nothing once answered.
 - [C17-1] a file of another type renamed `.pdf` → `SYNC-DOC-01`; a real PNG named `a.pdf` is stored as `image/png`.
 - [C17-2] 5 242 881 bytes → `SYNC-DOC-02`; an empty body → `SYNC-DOC-01`.
 - [C17-3] the same file uploaded twice → the same id, one row.

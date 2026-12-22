@@ -2,7 +2,7 @@
 
 Touches: `core/rules-engine.md`, `core/ledger.md`, `core/audit.md`, `features/invoices.md`, `features/exports.md`
 
-SQL: `tva`, `tva_close`, `tva_refusals`, `tva_review`, `tva_cash_supplier`
+SQL: `tva`, `tva_close`, `tva_refusals`, `tva_review`, `tva_cash_supplier`, `tva_drafts`
 
 ## F6 TVA
 
@@ -45,7 +45,7 @@ SQL: `tva`, `tva_close`, `tva_refusals`, `tva_review`, `tva_cash_supplier`
 - F6.37: Wall `tva_lock_wall` (BEFORE INSERT on `core.entry_line`): a line on a TVA account or with a `tax_code`, dated inside a `tva.lock` range → `SYNC-TVA-01`; 4456 and 3456 are not walled, nor an AN line without `tax_code`.
 - F6.38: The settlement's own lines are inserted before its reaction writes the lock, so they pass the wall.
 - F6.39: Advisory lock `tva`, transaction-level: the wall, every `inv.allocation` row and `inv.payment_evidence_add` take it shared, and so does the `tva_locked` check of any other draft with a line the wall reads, in mode `approve`, before it is numbered; preparing a return takes it exclusive before its figures, refreshing one before its discard; a settlement takes it exclusive in its `tva_locked` check in mode `approve`, before any of its lines is inserted, and the reaction recomputes after it. GUARD: never shared then exclusive in one transaction (two such transactions deadlock).
-- F6.40: Draft check `tva_codes` (block, modes `submit` and `approve`): a line on a TVA account without `tax_code` (`SYNC-TVA-02`); a taxable code with no rate on the entry date (`SYNC-RULE-01`); TVA lines with a 3421 line and a 4411 or 4481 line in one entry (`SYNC-TVA-15`); a deductible tax line in a cash journal entry that pays more than one supplier (`SYNC-TVA-17`, F6.17); drafts with `meta.tva`, in journal `AN` and reversals excepted.
+- F6.40: Draft check `tva_codes` (block, modes `submit` and `approve`): a line on a TVA account without `tax_code` (`SYNC-TVA-02`); a taxable code with no rate on the entry date (`SYNC-RULE-01`); TVA lines with a 3421 line and a 4411 or 4481 line in one entry (`SYNC-TVA-15`); a deductible tax line in a cash journal entry that pays more than one supplier (`SYNC-TVA-17`, F6.17); drafts with `meta.tva` (F6.36, F6.64), in journal `AN` and reversals excepted.
 - F6.41: Draft check `tva_locked` (block, modes `submit` and `approve`): a line `tva_lock_wall` would refuse. Both checks list in mode `submit` and raise their own code in mode `approve` (F4.67).
 - F6.42: `tva.first_unlocked_day()` = the day after the last locked TVA range; `tva.is_filed(d)` = `d` is inside a locked range; both check their caller (`core.me()`).
 - F6.43: Drill-down: figure → items → entry, invoice or allocation (`tva.v_item`).
@@ -69,6 +69,7 @@ SQL: `tva`, `tva_close`, `tva_refusals`, `tva_review`, `tva_cash_supplier`
 - F6.61: A return ending in no open fiscal year is refused (`SYNC-ECR-07`), at insert, under the lock of F6.28.
 - F6.62: `tva.prepare` and `tva.refresh` are TVA preparation (C11.12): a business refusal undoes their work and leaves one refusal row (C11.13).
 - F6.63: Draft check `tva_reverse` (block, modes `reverse` and `approve`): a validated return's settlement entry is never reversed (`SYNC-TVA-16`); a reversed payment or non-deductible entry no longer counts (F6.47, F6.56).
+- F6.64: Draft check `tva_drafts` (block, modes `submit` and `approve`; reversals excepted): the drafts made from a return keep what it says, whatever its maker edits. A payment (F6.47) debits the TVA due account of the whole TVA due, in a bank or cash journal, with at least as much out of that journal's account; a bank fee may join it (`SYNC-TVA-18`). A non-deductible draft (F6.56) takes the whole refused tax off 34552 and off 34551, each its own, and every other line is on an account under 6 (`SYNC-TVA-19`).
 
 ## Error codes
 
@@ -91,6 +92,8 @@ Code · HTTP · message.
 - SYNC-TVA-15 · 422 · One entry holds one side of TVA: split the sale and the purchase
 - SYNC-TVA-16 · 409 · A validated return's settlement can't be reversed
 - SYNC-TVA-17 · 422 · A cash entry with deductible TVA pays one supplier: make one entry per supplier
+- SYNC-TVA-18 · 422 · A TVA payment moves the whole TVA due, x, out of a bank or cash account
+- SYNC-TVA-19 · 422 · The non-deductible TVA, x, goes whole from the deductible TVA to expense accounts
 
 ## Tests
 
@@ -183,3 +186,5 @@ Code · HTTP · message.
 - [F6-87] a reversed TVA payment → the return unpaid, a new payment draft accepted; a third → `SYNC-TVA-12`.
 - [F6-88] a non-deductible TVA entry being reversed → a second `SYNC-TVA-12`; once reversed, a new one accepted; a third → `SYNC-TVA-12`.
 - [F6-89] after 4 000,00 cash to Atlas on 10/06, one `CAI` entry of two purchases of 2 500,00 + 500,00 TVA paid 3 000,00 to Atlas and 3 000,00 to Medina → `SYNC-TVA-17`, in either line order; the same as one entry per supplier → Atlas loses its 500,00 and Medina keeps its own, whichever is entered first.
+- [F6-90] a TVA payment of 1 000,00 charged to an expense, of another amount, taken back on another line, with nothing out of the bank, or in another journal → `SYNC-TVA-18` at save, submit and approve; with a bank fee of 10,00 → posted, then reversed.
+- [F6-91] a non-deductible draft of 1 166,67 of another amount, off 34551, or to an account not under 6 → `SYNC-TVA-19`; shared between two expenses → posted.

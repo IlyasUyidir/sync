@@ -134,7 +134,10 @@ CREATE FUNCTION test."C7-17 of two saves of one version, the second is refused"(
   LANGUAGE plpgsql AS $$
 DECLARE
   d uuid;
-  s text := $q$SELECT core.draft_save('{"journal": "OD", "date": "2025-06-12", "label": "%s", "lines": [{"account_no": "6131", "debit": "%s"}]}', %L, %s)$q$;
+  one text := '{"journal": "OD", "date": "2025-06-12", "label": "One", "piece_ref": "P-A", "lines": [{"account_no": "6131", "label": "a", "tax_code": "T20", "debit": "1"}, {"account_no": "5141", "credit": "1"}]}';
+  two text := '{"journal": "BQ", "date": "2025-06-13", "label": "Two", "piece_ref": "P-B", "lines": [{"account_no": "6125", "label": "b", "tax_code": "T10", "debit": "2"}, {"account_no": "5161", "credit": "2"}, {"account_no": "6147", "debit": "3"}]}';
+  s text := 'SELECT core.draft_save(%L, %L, %s)';
+  j jsonb;
   v int;
   r record;
 BEGIN
@@ -142,11 +145,64 @@ BEGIN
   d := (t.on('s', 'postgres', $q$SELECT t.draft('2025-06-12')$q$)).value;
   PERFORM t.disconnect('s');
   v := (SELECT version FROM core.draft_entry WHERE id = d);
-  r := t.race('aya', format(s, 'One', 1, d, v), 'aya', format(s, 'Two', 2, d, v));
+  r := t.race('aya', format(s, one, d, v), 'aya', format(s, two, d, v));
   RETURN NEXT ok(r.blocked, 'the second waits for the first');
   RETURN NEXT is((r.first).code, NULL, 'the first saves');
   RETURN NEXT is((r.second).code, 'SYNC-ECR-09', 'the second, on the version before, is refused');
-  RETURN NEXT is((SELECT concat_ws(' ', e.label, (SELECT string_agg(l.debit::text, ',') FROM core.draft_line l WHERE l.draft_id = d)) FROM core.draft_entry e WHERE e.id = d), 'One 1.00', 'the first is kept whole');
+  j := core.draft_json(d);
+  RETURN NEXT is(((r.first).value::jsonb ->> 'version')::int, (SELECT e.version FROM core.draft_entry e WHERE e.id = d), 'at the version the first was given');
+  RETURN NEXT is((SELECT concat_ws(' ', e.journal_code, e.entry_date, e.label, e.piece_ref) FROM core.draft_entry e WHERE e.id = d), 'OD 2025-06-12 One P-A', 'its whole header');
+  RETURN NEXT is((SELECT string_agg(concat_ws(' ', l.line_no, l.account_no, l.label, l.tax_code, l.debit, l.credit), ', ' ORDER BY l.line_no) FROM core.draft_line l WHERE l.draft_id = d),
+                 '1 6131 a T20 1.00 0.00, 2 5141 0.00 1.00', 'and all its lines');
+  RETURN NEXT is((SELECT a.after FROM core.audit_log a WHERE a.object_id = d::text ORDER BY a.id DESC LIMIT 1), j, 'as the audit has it');
+END $$;
+
+CREATE FUNCTION test."C7-20 a save, a check or a rebuild never waits for a line another call edits: it is told to reload"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid;
+  e uuid;
+  x record;
+  r record;
+  h t.result;
+  s text := '{"journal": "OD", "date": "2025-06-12", "label": "Whole", "lines": [{"account_no": "6131", "debit": "1"}]}';
+BEGIN
+  PERFORM t.connect('s');
+  d := (t.on('s', 'postgres', $q$SELECT t.draft('2025-06-12')$q$)).value;
+  e := btrim((t.on('s', 'aya', format('SELECT core.draft_from_template(''PUR_EXP'', %L)', t.purchase(jsonb_build_array(t.item(100)), '{"piece_ref": "RB-1"}')))).value, '"');
+  -- a direct edit holds a line and has not reached the draft yet: what its trigger would wait for
+  FOR x IN SELECT * FROM (VALUES ('a check', d, format('SELECT core.draft_check(%L, %L, %s)', s, d, (SELECT y.version FROM core.draft_entry y WHERE y.id = d))),
+      ('a save', d, format('SELECT core.draft_save(%L, %L, %s)', s, d, (SELECT y.version FROM core.draft_entry y WHERE y.id = d))),
+      ('a rebuild', e, format('SELECT core.draft_regenerate(%L, %s, %L)', e, (SELECT y.version FROM core.draft_entry y WHERE y.id = e), t.purchase(jsonb_build_array(t.item(200)))))) v(what, id, call) LOOP
+    r := t.race('postgres', format('SELECT line_no FROM core.draft_line WHERE draft_id = %L AND line_no = 1 FOR UPDATE', x.id), 'aya', x.call);
+    RETURN NEXT is(r.blocked, false, x.what || ' does not wait for the line');
+    RETURN NEXT is((r.second).code, 'SYNC-ECR-09', 'and is told the draft changed');
+  END LOOP;
+  -- a line added by hand waits for the save, before it takes its number
+  -- (the draft is held, the line's insert starts, then the save takes the same number)
+  PERFORM t.connect('a', 'b');
+  PERFORM dblink_exec('a', 'BEGIN');
+  PERFORM t.on('a', 'postgres', format('SELECT id FROM core.draft_entry WHERE id = %L FOR UPDATE', d));
+  PERFORM dblink_send_query('b', t.call('aya', format('INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit) VALUES (%L, 3, ''5141'', 0, 1)', d)));
+  RETURN NEXT ok(t.waits('b', 'aya'), 'a line added by hand waits for the draft');
+  h := t.on('a', 'aya', format('SELECT core.draft_save(%L, %L, %s)', jsonb_set(s::jsonb, '{lines}', (SELECT jsonb_agg('{"account_no": "6131", "debit": "1"}'::jsonb) FROM generate_series(1, 3))),
+                               d, (SELECT y.version FROM core.draft_entry y WHERE y.id = d)));
+  PERFORM dblink_exec('a', 'COMMIT');
+  RETURN NEXT is(h.code, NULL, 'and never holds the save, which gives its number to another');
+  RETURN NEXT is((t.result_of('b')).code, '23505', 'then finds it taken');
+  PERFORM t.disconnect('a', 'b');
+  r := t.race('aya', format('INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit) VALUES (%L, 4, ''5141'', 0, 1)', d),
+              'aya', format('SELECT core.draft_save(%L, %L, %s)', s, d, (SELECT y.version FROM core.draft_entry y WHERE y.id = d)));
+  RETURN NEXT is(concat_ws(' ', r.blocked, (r.first).code, (r.second).code), 't SYNC-ECR-09', 'and the save waits for a line added first, then is refused');
+  -- a check leaves nothing held: what it did is undone, its call not ended yet
+  PERFORM t.on('s', 'postgres', 'BEGIN');
+  h := t.on('s', 'aya', format('SELECT core.draft_check(%L, %L, %s)', s, d, (SELECT y.version FROM core.draft_entry y WHERE y.id = d)));
+  RETURN NEXT is(h.code, NULL, 'a check, in a call not ended yet');
+  PERFORM t.connect('n');
+  h := t.on('n', 'postgres', format('SELECT 1 FROM core.draft_entry e JOIN core.draft_line l ON l.draft_id = e.id WHERE e.id = %L FOR UPDATE NOWAIT', d));
+  RETURN NEXT is(h.code, NULL, 'holds neither the draft nor its lines');
+  PERFORM t.on('s', 'postgres', 'ROLLBACK');
+  PERFORM t.disconnect('n', 's');
 END $$;
 
 CREATE FUNCTION test."C17-4 two uploads of one file give one document"() RETURNS SETOF text

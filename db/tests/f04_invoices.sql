@@ -1113,3 +1113,36 @@ BEGIN
   UPDATE core.company SET demo_today = '2025-06-26';
   RETURN NEXT is((t.run('aya', format('SELECT inv.remind(%L)', souk))).code, 'SYNC-INV-23', 'paid: nothing to remind');
 END $$;
+
+CREATE FUNCTION test."F4-61 an advance goes whole to 4421: it is not turned into a sale"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid;
+  x record;
+  r t.result;
+BEGIN
+  d := t.must('aya', format('SELECT core.draft_from_template(''CUST_ADVANCE'', %L)', jsonb_build_object(
+         'party_id', t.party('Souk'), 'amount', 120, 'tva_code', 'T20', 'date', '2025-06-05', 'piece_ref', 'ADV-1')))::uuid;
+  FOR x IN SELECT * FROM (VALUES
+      ('booked as a sale', '[["5141", 120, 0], ["7111", 0, 120]]', 'SYNC-INV-25'),
+      ('booked as a sale with its tax', '[["5141", 120, 0], ["7111", 0, 100], ["4455", 0, 20]]', 'SYNC-INV-25'),
+      ('a part of it as a sale', '[["5141", 120, 0], ["4421", 0, 20], ["7111", 0, 100]]', 'SYNC-INV-25'),
+      ('on the other side', '[["5141", 0, 120], ["4421", 120, 0]]', 'SYNC-INV-25'),
+      ('with the bank''s fee', '[["5141", 110, 0], ["6147", 10, 0], ["4421", 0, 120]]', NULL)) v(what, lines, code) LOOP
+    BEGIN
+      PERFORM t.must('aya', format('DELETE FROM core.draft_line WHERE draft_id = %L', d));
+      PERFORM t.must('aya', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, party_id, tax_code, debit, credit)
+        SELECT %L, n, l ->> 0, CASE WHEN l ->> 0 LIKE '4421%%' THEN %L::uuid END, CASE WHEN l ->> 0 ~ '^(4421|7|4455)' THEN 'T20' END, (l ->> 1)::numeric, (l ->> 2)::numeric
+          FROM jsonb_array_elements(%L) WITH ORDINALITY g(l, n)$q$, d, t.party('Souk'), x.lines));
+      r := t.run('aya', format('SELECT core.draft_submit(%L)', d));
+      RAISE EXCEPTION USING ERRCODE = 'TT000';
+    EXCEPTION WHEN SQLSTATE 'TT000' THEN NULL;
+    END;
+    RETURN NEXT is(substring(r.message FROM 'SYNC-INV-\d+'), x.code, x.what);
+  END LOOP;
+  UPDATE core.draft_entry SET meta = '{"inv": {"payment": {"method": "transfer", "reference": "V-1"}}}' WHERE id = d;
+  RETURN NEXT is((t.reopen(d, '{"lines": []}')).message, 'Blocked by: An advance goes whole to account 4421 (SYNC-INV-25)', 'recorded as a payment, its lines are not taken away either');
+  RETURN NEXT ok(t.post_draft(d) IS NOT NULL, 'as made, it validates');
+  d := t.must('aya', format('SELECT core.entry_reverse(%s)', (SELECT id FROM core.entry WHERE draft_id = d)))::uuid;
+  RETURN NEXT ok(t.post_draft(d) IS NOT NULL, 'and is reversed');
+END $$;
