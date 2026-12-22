@@ -339,8 +339,114 @@ BEGIN
   RETURN NEXT is((SELECT count(*) FROM pg_policies WHERE schemaname = 'inv' AND 'sync_inbox' = ANY (roles)), 0::bigint, 'nor holds a policy there');
   RETURN NEXT is((SELECT string_agg(p.proname, ' ' ORDER BY p.proname) FROM pg_proc p
                    WHERE p.pronamespace = 'inbox'::regnamespace AND has_function_privilege('accountant', p.oid, 'EXECUTE')),
-                 'dismiss make_draft make_invoice restore suggest', 'the accountant calls five functions');
-  RETURN NEXT is((SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'inbox'::regnamespace
-                   AND (has_function_privilege('finance_manager', p.oid, 'EXECUTE') OR has_function_privilege('auditor', p.oid, 'EXECUTE')
-                        OR has_function_privilege('sysadmin', p.oid, 'EXECUTE'))), 0::bigint, 'no other role any');
+                 'dismiss item make_draft make_invoice restore screen suggest templates', 'the accountant''s functions');
+  RETURN NEXT is((SELECT string_agg(r.role || ' ' || p.proname, ', ' ORDER BY r.role, p.proname) FROM pg_proc p, unnest(ARRAY['auditor', 'finance_manager', 'sysadmin']) r(role)
+                   WHERE p.pronamespace = 'inbox'::regnamespace AND has_function_privilege(r.role, p.oid, 'EXECUTE')),
+                 'auditor item, auditor screen, finance_manager item, finance_manager screen', 'the other books readers read, the sysadmin nothing');
+END $$;
+
+-- The screen of a state, as `who` reads it.
+CREATE FUNCTION t.screen(state text, after uuid DEFAULT NULL, who text DEFAULT 'aya') RETURNS jsonb
+  LANGUAGE sql
+  RETURN t.must(who, format('SELECT inbox.screen(%L, %L)', state, after))::jsonb;
+
+-- The names of the items of a page, in its order.
+CREATE FUNCTION t.names(page jsonb) RETURNS text
+  LANGUAGE sql
+  RETURN (SELECT string_agg(r ->> 'filename', ' ' ORDER BY n) FROM jsonb_array_elements(page -> 'rows') WITH ORDINALITY x(r, n));
+
+CREATE FUNCTION test."F2-17 the screen counts every state and pages one"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  had   jsonb := t.screen('new');
+  p     jsonb;
+  q     jsonb;
+  ids   uuid[] := '{}';
+  seen  text[];
+  mid   uuid;
+BEGIN
+  FOR i IN 1..52 LOOP
+    ids := ids || t.doc('page-' || i, 'aya', 'n' || lpad(i::text, 2, '0'));
+  END LOOP;
+  p := t.screen('new');
+  RETURN NEXT is((p #>> '{counts,new}')::int, (had #>> '{counts,new}')::int + 52, 'all of them counted');
+  RETURN NEXT is(jsonb_array_length(p -> 'rows') || ' ' || (p ->> 'state') || ' ' || (p ->> 'as_of'), '50 new ' || (SELECT core.today()), '50 a page, the state, the books'' day');
+  RETURN NEXT is(p ->> 'next', p #>> '{rows,49,document_id}', 'next is the last of the page');
+  -- between two pages: one more comes, the last of the first page is dismissed
+  mid := t.doc('page-late', 'youssef', 'n99');
+  PERFORM t.dismiss((p ->> 'next')::uuid, 'Not ours');
+  q := t.screen('new', (p ->> 'next')::uuid);
+  seen := string_to_array(t.names(p) || ' ' || t.names(q), ' ');
+  RETURN NEXT is(cardinality(seen), (had #>> '{counts,new}')::int + 53, 'every one, the late one too');
+  RETURN NEXT is(cardinality(seen), (SELECT count(DISTINCT x)::int FROM unnest(seen) x), 'each once');
+  RETURN NEXT ok(array_position(seen, 'n01') < array_position(seen, 'n02') AND seen[cardinality(seen)] = 'n99', 'oldest first');
+  RETURN NEXT is(q ->> 'next', NULL, 'no more');
+  RETURN NEXT is(jsonb_array_length(t.screen('new', mid) -> 'rows'), 0, 'nothing after the last');
+
+  PERFORM t.dismiss(ids[1], 'Not ours');
+  p := t.screen('dismissed');
+  RETURN NEXT ok((p #>> '{rows,0,received_at}')::timestamptz > (p #>> '{rows,1,received_at}')::timestamptz, 'the other states latest first');
+  RETURN NEXT is((p #>> '{counts,dismissed}')::int, jsonb_array_length(p -> 'rows'), 'their count');
+  RETURN NEXT is(t.names(t.screen('dismissed', (p #>> '{rows,0,document_id}')::uuid)), 'n01', 'after the first, the older one');
+
+  PERFORM t.make_draft(ids[2], 'PUR_CASH', t.buy_params('2025-06-10'));
+  PERFORM t.post_as((t.make_draft(ids[3], 'PUR_CASH', t.buy_params('2025-06-11'))).value::uuid);
+  RETURN NEXT is(t.names(t.screen('drafted')) || ' ' || t.names(t.screen('posted')), 'n02 n03', 'drafted, posted');
+  RETURN NEXT is(t.screen('drafted', NULL, 'ilyas') - 'read_at' - 'rows', t.screen('drafted', NULL, 'omar') - 'read_at' - 'rows', 'the books readers read the same');
+
+  RETURN NEXT is((t.run('aya', 'SELECT inbox.screen(''lost'')')).code, '22023', 'no such state');
+  RETURN NEXT is((t.run('aya', 'SELECT inbox.screen(NULL)')).code, '22023', 'nor none');
+  RETURN NEXT is((t.run('aya', format('SELECT inbox.screen(''new'', %L)', gen_random_uuid()))).code, 'P0002', 'a key of no document');
+  RETURN NEXT is((t.run('admin', 'SELECT inbox.screen()')).code, '42501', 'not the sysadmin');
+END $$;
+
+CREATE FUNCTION test."F2-18 an item gives its drafts and what its reader may do"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d    uuid := t.doc('item', 'aya', 'mine.pdf');
+  read text := format('SELECT inbox.item(%L)', d);
+  i    jsonb := t.must('aya', read)::jsonb;
+  r    json;
+  x    uuid;
+  e    bigint;
+BEGIN
+  RETURN NEXT is(i ->> 'filename' || ' ' || (i ->> 'state') || ' ' || (i ->> 'received_by_name') || ' ' || (i ->> 'links'), 'mine.pdf new Aya []', 'a new item');
+  RETURN NEXT is(i ->> 'mine' || ' ' || (t.must('youssef', read)::jsonb ->> 'mine') || ' ' || (t.must('ilyas', read)::jsonb ->> 'mine'), 'true false false', 'its uploader alone may dismiss it');
+  r := (t.make_invoice(d, 'F-18')).value::json;
+  x := (t.make_draft(d, 'PUR_CASH', t.buy_params('2025-06-05'), 'youssef')).value;
+  i := t.must('aya', read)::jsonb;
+  RETURN NEXT is((SELECT string_agg(concat_ws(' ', l ->> 'key', l ->> 'status', l ->> 'piece_ref', l ->> 'maker', l ->> 'date'), ', ' ORDER BY n) FROM jsonb_array_elements(i -> 'links') WITH ORDINALITY y(l, n)),
+                 format('d%s draft P-2025-06-05 Youssef 2025-06-05, d%s draft F-18 Aya 2025-06-10', x, r ->> 'draft_id'), 'its two drafts, by date');
+  e := t.post_as((r ->> 'draft_id')::uuid);
+  i := t.must('omar', read)::jsonb;
+  RETURN NEXT is(i ->> 'state' || ' ' || (i #>> '{links,1,key}') || ' ' || (i #>> '{links,1,ref}') || ' ' || (i #>> '{links,1,status}'),
+                 'posted e' || e || ' ' || (SELECT ref FROM core.entry WHERE id = e) || ' posted', 'posted: the entry in its place');
+  PERFORM t.dismiss(d, 'Twice');
+  i := t.must('ilyas', read)::jsonb;
+  RETURN NEXT is(i ->> 'dismiss_reason' || ' ' || (i ->> 'dismissed_by_name'), 'Twice Aya', 'why and by whom');
+  PERFORM t.must('aya', format('SELECT inbox.restore(%L)', d));
+  i := t.must('ilyas', read)::jsonb;
+  RETURN NEXT is((i ->> 'dismiss_reason') IS NULL AND (i ->> 'dismissed_by_name') IS NULL, true, 'restored: neither');
+  PERFORM t.must('admin', format('SELECT core.user_set_active(%L, false, ''Left'')', t.uid('aya')));
+  RETURN NEXT is(t.must('youssef', read)::jsonb ->> 'mine' || ' ' || (t.must('ilyas', read)::jsonb ->> 'mine'), 'true false', 'once she is inactive, any accountant');
+  RETURN NEXT is((t.run('youssef', format('SELECT inbox.item(%L)', gen_random_uuid()))).code, 'P0002', 'an unknown document');
+END $$;
+
+CREATE FUNCTION test."F2-19 the kinds an item can make"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  kinds text := 'SELECT string_agg(x, '' '' ORDER BY n) FROM inbox.templates() WITH ORDINALITY y(x, n)';
+  d     uuid := t.doc('kinds');
+  k     text;
+BEGIN
+  RETURN NEXT is(t.must('aya', kinds), 'PUR_EXP PUR_CASH PUR_ASSET BANK_FEE', 'the seeded ones, in this order');
+  PERFORM t.must('ilyas', t.publish('AAA', jsonb_build_array(t.line('D', '{expense:6}', 'ht'), t.line('D', '34552', 'tva'), t.line('C', '5161', 'ttc', true)), 'CAI'));
+  PERFORM t.must('ilyas', t.publish('OWED', jsonb_build_array(t.line('D', '{expense:6}', 'ht'), t.line('C', '{owed:44}', 'ht', true))));
+  RETURN NEXT is(t.must('aya', kinds), 'PUR_EXP PUR_CASH PUR_ASSET BANK_FEE AAA', 'an added one after them; not one that can post to 4411');
+  FOREACH k IN ARRAY ARRAY['PUR_CASH', 'PUR_ASSET', 'BANK_FEE', 'AAA'] LOOP
+    RETURN NEXT is((t.make_draft(d, k, CASE k WHEN 'PUR_ASSET' THEN t.asset_params('2025-06-10') ELSE t.buy_params('2025-06-10') END)).code, NULL, k || ' makes its draft');
+  END LOOP;
+  PERFORM t.must('ilyas', 'SELECT core.template_retire(''PUR_CASH'')');
+  RETURN NEXT is(t.must('aya', kinds), 'PUR_EXP PUR_ASSET BANK_FEE AAA', 'a retired one is gone');
+  RETURN NEXT is((t.run('ilyas', 'SELECT inbox.templates()')).code, '42501', 'only for the accountant');
 END $$;

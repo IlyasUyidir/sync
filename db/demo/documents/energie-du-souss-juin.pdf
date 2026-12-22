@@ -6,36 +6,44 @@ endobj
 << /Type /Pages /Kids [3 0 R] /Count 1 >>
 endobj
 3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 380 279] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>
 endobj
 4 0 obj
-<< /Length 279 >>
+<< /Length 896 >>
 stream
-BT /F1 12 Tf 60 780 Td 16 TL
-(ENERGIE DU SOUSS) '
-(Avenue des FAR, Agadir) '
-(ICE 007286450000765) '
-() '
-(Facture electricite  juin 2025) '
-(Montant HT                       377,37) '
-(TVA 14 %                          52,83) '
-(Total TTC                        430,20 MAD) '
-ET
+BT /F2 20 Tf 0.094 0.094 0.106 rg 24 237 Td (ENERGIE DU SOUSS) Tj ET
+BT /F1 13 Tf 0.333 0.325 0.306 rg 24 219 Td (Avenue des FAR, Agadir) Tj ET
+BT /F1 13 Tf 0.333 0.325 0.306 rg 24 201 Td (ICE 007286450000765) Tj ET
+0.094 0.094 0.106 rg 24 185 332 2 re f
+BT /F1 14 Tf 0.094 0.094 0.106 rg 24 161 Td (Facture) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 281.296 161 Td (ES-25-0624) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 24 132 Td (Date) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 285.944 132 Td (24/06/2025) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 24 103 Td (Electricité, juin 2025) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 313.188 103 Td (377,37) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 24 74 Td (TVA 14 %) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 320.972 74 Td (52,83) Tj ET
+BT /F2 14 Tf 0.094 0.094 0.106 rg 24 45 Td (Total TTC) Tj ET
+BT /F2 14 Tf 0.094 0.094 0.106 rg 277.418 45 Td (430,20 MAD) Tj ET
 endstream
 endobj
 5 0 obj
 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
 endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
 xref
-0 6
+0 7
 0000000000 65535 f 
 0000000009 00000 n 
 0000000058 00000 n 
 0000000115 00000 n 
-0000000241 00000 n 
-0000000571 00000 n 
+0000000251 00000 n 
+0000001198 00000 n 
+0000001295 00000 n 
 trailer
-<< /Size 6 /Root 1 0 R >>
+<< /Size 7 /Root 1 0 R >>
 startxref
-668
+1397
 %%EOF

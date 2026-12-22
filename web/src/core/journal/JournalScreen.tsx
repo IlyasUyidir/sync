@@ -50,20 +50,25 @@ function who(r: Row | null, by?: Session): string {
   return to.length ? `${maker} → ${to.map(firstName).join(', ')}` : maker;
 }
 
-export function JournalScreen({ session }: { session: Session }) {
+/** F3.25: the row another screen opens the Journal on: a draft (`d` and its id) or an entry (`e` and its id), and its date. */
+export type At = { row: string; date: IsoDate };
+
+export function JournalScreen({ session, at = null }: { session: Session; at?: At | null }) {
+  // an entry of another month shows in the List's panel, which reads any entry (F3.22)
+  const elsewhere = at !== null && at.row.startsWith('e') && at.date.slice(0, 7) !== session.today.slice(0, 7);
   const m = useRpc<Month>('core', 'journal_month');
   const [journal, setJournal] = useState(ALL);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(at?.row ?? null);
   const [day, setDay] = useState<number | null>(null);
   // P9.6: the entries the last validation made, which the stamp moment plays on
   const [just, setJust] = useState<string[]>([]);
   const [skipped, setSkipped] = useState<Skipped[]>([]);
   const [asking, setAsking] = useState<Asking | null>(null);
   // F3.22: the month, or the list of lines with its filters and the entry a line picked
-  const [view, setView] = useState<'month' | 'list'>('month');
+  const [view, setView] = useState<'month' | 'list'>(elsewhere ? 'list' : 'month');
   const [filters, setFilters] = useState<Filters | null>(null);
   const [listAt, setListAt] = useState<ListAt | null>(null);
-  const [linePick, setLinePick] = useState<Pick<ListLine, 'entry_id' | 'entry_key'> | null>(null);
+  const [linePick, setLinePick] = useState<Pick<ListLine, 'entry_id' | 'entry_key'> | null>(elsewhere ? { entry_id: at.row.slice(1), entry_key: at.row } : null);
   const lineEntry = useRpc<Row>('core', 'journal_entry', view === 'list' && linePick ? { entry_id: linePick.entry_id } : null);
   const [reason, setReason] = useState('');
   // F3.6: the account whose T the panel shows, over the month of the row it was opened from; `back`: the line of the

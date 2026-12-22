@@ -6,34 +6,45 @@ endobj
 << /Type /Pages /Kids [3 0 R] /Count 1 >>
 endobj
 3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 380 303] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>
 endobj
 4 0 obj
-<< /Length 186 >>
+<< /Length 953 >>
 stream
-BT /F1 12 Tf 60 780 Td 16 TL
-(SOUSS CARBURANTS) '
-(Station Tikiouine, Agadir) '
-() '
-(Ticket 004512  du 25/06/2025) '
-(Gasoil 40,0 L) '
-(Total TTC                        480,00 MAD) '
-ET
+BT /F2 20 Tf 0.094 0.094 0.106 rg 24 261 Td (SOUSS CARBURANTS) Tj ET
+BT /F1 13 Tf 0.333 0.325 0.306 rg 24 243 Td (Station Tikiouine, Agadir) Tj ET
+BT /F1 13 Tf 0.333 0.325 0.306 rg 24 225 Td (ICE 004700110000287) Tj ET
+0.094 0.094 0.106 rg 24 209 332 2 re f
+BT /F1 14 Tf 0.094 0.094 0.106 rg 24 185 Td (Ticket) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 309.296 185 Td (004512) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 24 156 Td (Date) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 285.944 156 Td (25/06/2025) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 24 127 Td (Gasoil, 40,0 L) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 313.188 127 Td (400,00) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 24 98 Td (TVA 20 %) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 320.972 98 Td (80,00) Tj ET
+BT /F2 14 Tf 0.094 0.094 0.106 rg 24 69 Td (Total TTC) Tj ET
+BT /F2 14 Tf 0.094 0.094 0.106 rg 277.418 69 Td (480,00 MAD) Tj ET
+BT /F1 13 Tf 0.333 0.325 0.306 rg 24 41 Td (Payé en espèces) Tj ET
 endstream
 endobj
 5 0 obj
 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
 endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
 xref
-0 6
+0 7
 0000000000 65535 f 
 0000000009 00000 n 
 0000000058 00000 n 
 0000000115 00000 n 
-0000000241 00000 n 
-0000000478 00000 n 
+0000000251 00000 n 
+0000001255 00000 n 
+0000001352 00000 n 
 trailer
-<< /Size 6 /Root 1 0 R >>
+<< /Size 7 /Root 1 0 R >>
 startxref
-575
+1454
 %%EOF

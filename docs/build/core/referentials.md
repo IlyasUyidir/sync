@@ -2,7 +2,7 @@
 
 Touches: `core/rules-engine.md`, `core/ledger.md`, `platform/migrations.md`, `features/tva.md`, `features/close.md`, `features/bank.md`
 
-SQL: `core_referentials`, `core_one_opening_journal`, `core_template_accounts`
+SQL: `core_referentials`, `core_one_opening_journal`, `core_template_accounts`, `core_party_create`
 
 ## C3 Chart of accounts
 
@@ -32,6 +32,7 @@ SQL: `core_referentials`, `core_one_opening_journal`, `core_template_accounts`
 - C4.8: Deactivation is refused while `core.party_balance(party_id, core.today())` is non-zero on any collective account (`SYNC-REF-05`); a posting in flight is waited for first.
 - C4.9: Every party edit is audited with before and after values.
 - C4.10: For individuals, store only the fields invoicing needs.
+- C4.11: `core.party_create(party jsonb)`: callers `accountant`, `finance_manager`; makes one party from its fields of C4.1, all texts or null: `kind` and `name` are required, no other key is taken, spaces around a value and inside the ICE are dropped, the payment days default as C4.7; with an ICE it is professional, without one it is not (C4.6). It runs as its caller, so the checks above refuse it as a direct write. Returns its id.
 
 ## C5 Company, journals, fiscal years, periods
 
@@ -97,6 +98,7 @@ Code · HTTP · message.
 - [C4-5] a 15-digit ICE with a wrong key → refused.
 - [C4-6] an ICE already used by an active party → refused; the message names that party.
 - [C4-7] two parties with the same ICE added at the same moment → the second gets `SYNC-REF-02` naming the first; 150 days with a blank sector decree → refused.
+- [C4-8] a party made in one call: its fields, its default days, one audit row; with an ICE typed in groups; without one, not professional; an ICE of 14 or 16 digits, a wrong key, one already used, 181 days, `ten` days, no name, an unknown kind or key → refused, nothing written; the auditor may not.
 - [C5-1] opening a 12-month year creates 12 open periods.
 - [C5-2] a second open year (2026 while 2025 is open) → refused.
 - [C5-3] an overlapping year → refused.

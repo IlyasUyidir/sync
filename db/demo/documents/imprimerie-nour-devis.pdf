@@ -6,34 +6,41 @@ endobj
 << /Type /Pages /Kids [3 0 R] /Count 1 >>
 endobj
 3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 380 245] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>
 endobj
 4 0 obj
-<< /Length 184 >>
+<< /Length 706 >>
 stream
-BT /F1 12 Tf 60 780 Td 16 TL
-(IMPRIMERIE NOUR) '
-(3, rue Ibn Battouta, Agadir) '
-() '
-(DEVIS D-2025-31  du 26/06/2025) '
-(Catalogues 500 ex.             1 900,00 HT) '
-(Non signe) '
-ET
+BT /F2 20 Tf 0.094 0.094 0.106 rg 24 203 Td (IMPRIMERIE NOUR) Tj ET
+BT /F1 13 Tf 0.333 0.325 0.306 rg 24 185 Td (3, rue Ibn Battouta, Agadir) Tj ET
+BT /F1 13 Tf 0.333 0.325 0.306 rg 24 167 Td (ICE 006337720000618) Tj ET
+0.094 0.094 0.106 rg 24 151 332 2 re f
+BT /F1 14 Tf 0.094 0.094 0.106 rg 24 127 Td (Devis) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 289.864 127 Td (D-2025-31) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 24 98 Td (Date) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 285.944 98 Td (26/06/2025) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 24 69 Td (Catalogues, 500 ex.) Tj ET
+BT /F1 14 Tf 0.094 0.094 0.106 rg 278.958 69 Td (1 900,00 HT) Tj ET
+BT /F1 13 Tf 0.333 0.325 0.306 rg 24 41 Td (Non signé) Tj ET
 endstream
 endobj
 5 0 obj
 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
 endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
 xref
-0 6
+0 7
 0000000000 65535 f 
 0000000009 00000 n 
 0000000058 00000 n 
 0000000115 00000 n 
-0000000241 00000 n 
-0000000476 00000 n 
+0000000251 00000 n 
+0000001008 00000 n 
+0000001105 00000 n 
 trailer
-<< /Size 6 /Root 1 0 R >>
+<< /Size 7 /Root 1 0 R >>
 startxref
-573
+1207
 %%EOF

@@ -43,7 +43,7 @@ DECLARE
       'change_password ' || signed, 'whoami ' || signed, 'export_log ' || signed,
       'user_create sysadmin', 'user_set_role sysadmin', 'user_set_active sysadmin', 'user_reset_password sysadmin', 'session_list sysadmin', 'session_revoke sysadmin',
       'company_update finance_manager', 'company_ready_for_sales ' || readers, 'journal_create finance_manager', 'journal_update finance_manager',
-      'fiscal_year_open finance_manager', 'ice_ok accountant,finance_manager',
+      'fiscal_year_open finance_manager', 'ice_ok accountant,finance_manager', 'party_create accountant,finance_manager',
       'tva_rate_add finance_manager', 'template_publish finance_manager', 'template_retire finance_manager', 'template_preview accountant', 'engine_lines sync_inv',
       'document_upload accountant', 'document_file ' || readers, 'content_disposition ' || readers,
       'draft_problems ' || readers, 'draft_core_messages ' || readers, 'period_blockers ' || readers, 'draft_from_template accountant', 'draft_regenerate accountant',

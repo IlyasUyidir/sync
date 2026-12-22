@@ -10,7 +10,7 @@ export type Template = {
 };
 export type Form = {
   today: IsoDate; journals: { code: string; label: string; kind: string }[]; accounts: { number: string; label: string }[];
-  parties: { id: string; name: string; kind: 'customer' | 'supplier' | 'both' }[]; tax_codes: { code: string; label: string }[]; templates: Template[];
+  parties: { id: string; name: string; kind: 'customer' | 'supplier' | 'both'; ice?: string | null }[]; tax_codes: { code: string; label: string }[]; templates: Template[];
 };
 
 /** C7.27: one thing the checks say of a draft; `line`: the line it is about, counted from 1. */

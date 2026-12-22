@@ -290,6 +290,18 @@
   color: var(--c-muted);
 }
 
+/* F2.8: the line that makes what the list lacks */
+.combo-list .combo-new {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-8);
+  border-top: 1px solid var(--c-e4e3de);
+  border-top-left-radius: var(--r-0);
+  border-top-right-radius: var(--r-0);
+  color: var(--c-violet);
+  font-weight: var(--fw-600);
+}
+
 /* F3.24: each template as the T it books */
 .tpl {
   display: grid;

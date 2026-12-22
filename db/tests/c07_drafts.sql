@@ -354,6 +354,7 @@ BEGIN
   UPDATE core.tva_code SET active = false WHERE code = 'T7';
   RETURN NEXT is(f -> 'today', to_jsonb(core.today()), 'the day of the books');
   RETURN NEXT is(ARRAY(SELECT p ->> 'name' FROM jsonb_array_elements(f -> 'parties') p ORDER BY 1), names, 'every party');
+  RETURN NEXT is((SELECT p ->> 'ice' FROM jsonb_array_elements(f -> 'parties') p WHERE p ->> 'name' = 'Atlas'), '000000000000097', 'with its ICE');
   RETURN NEXT is(ARRAY(SELECT c ->> 'code' FROM jsonb_array_elements(f -> 'tax_codes') c ORDER BY 1), codes, 'every TVA code');
   f := t.must('aya', 'SELECT core.draft_form()')::jsonb;
   RETURN NEXT is(ARRAY(SELECT p ->> 'name' FROM jsonb_array_elements(f -> 'parties') p ORDER BY 1), array_remove(names, 'Atlas'), 'but the inactive one');

@@ -1,27 +1,33 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBrowserRouter, Navigate, RouterProvider, type RouteObject } from 'react-router';
+import { createBrowserRouter, Navigate, RouterProvider, useLocation, type RouteObject } from 'react-router';
 import './core/tokens.css';
 import './core/base.css';
-import { JournalScreen } from './core/journal/JournalScreen';
+import { JournalScreen, type At } from './core/journal/JournalScreen';
 import { Failed, Settings, Unbuilt } from './core/Pages';
 import { PAGES, type Screen } from './core/routes';
 import { Shell, useSession } from './core/Shell';
 import { auth } from './core/session/session';
 import { SignIn } from './core/signin/SignIn';
 import { RoleHome } from './plugins/home/Summaries';
+import { InboxScreen } from './plugins/inbox/InboxScreen';
 
 function Home() {
   return <RoleHome session={useSession()} />;
 }
 
 function Journal() {
-  return <JournalScreen session={useSession()} />;
+  return <JournalScreen session={useSession()} at={useLocation().state as At | null} />;
+}
+
+function Inbox() {
+  return <InboxScreen session={useSession()} />;
 }
 
 // P8.6: every route; the shell lets each role open only its own (F1.10). A screen whose slice is not built shows its title.
 const BUILT: Partial<Record<Screen, RouteObject>> = {
   home: { element: <Home /> },
+  inbox: { element: <Inbox /> },
   journal: { element: <Journal /> },
   settings: { element: <Settings /> },
 };
