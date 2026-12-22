@@ -29,7 +29,7 @@ export function AccountT({ a, from, onBack, onPick, onList }: {
   );
   return (
     <article className="sel-card" aria-label={`Account ${a.account_no}`}>
-      <button type="button" className="t-link t-back" autoFocus onClick={onBack}><BackIcon />{from}</button>
+      <button type="button" className="t-link t-back" aria-label={`Back to ${from}`} autoFocus onClick={onBack}><BackIcon />{from}</button>
       <div className="sel-head"><h2 className="sel-party">{`${a.account_no} ${a.account}`}</h2></div>
       <div className="sel-meta mono"><span>{formatDate(a.from)}</span><span>{formatDate(a.to)}</span></div>
       <div className="t-top mono" aria-hidden="true"><span>debit</span><span>credit</span></div>

@@ -270,6 +270,12 @@ test('F3-16 on untouched filters Next 50 shows the next page and stays there; Fi
   await expect(panel(page).locator('.sel-meta')).toContainText('ACH-0015');
   await page.waitForTimeout(1000);
   await expect(lines(page)).toHaveCount(june - 50);
+  await expect(panel(page).locator('.sel-meta')).toContainText('ACH-0015');
+  await expect(lines(page).filter({ hasText: 'ACH-0015' }).first()).toHaveAttribute('aria-pressed', 'true');
+  // the month and back: the same filters, the same page
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Month', exact: true }).click();
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'List', exact: true }).click();
+  await expect(lines(page)).toHaveCount(june - 50);
   await page.getByRole('button', { name: 'First page' }).click();
   await expect(lines(page)).toHaveCount(50);
 });
@@ -290,7 +296,7 @@ test('F3-18 the account of a line opens its T, by mouse and by keyboard; a movem
   expect(psql(db, "SELECT closing FROM core.trial_balance('2025-06-01', '2025-06-30') WHERE account_no = '4411'")).toBe('-6720.00');
 
   await test.step('by keyboard: Back holds the focus, then the account\'s line; a movement opens its entry and its day', async () => {
-    await expect(t.getByRole('button', { name: 'ACH-0014', exact: true })).toBeFocused();
+    await expect(t.getByRole('button', { name: 'Back to ACH-0014', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(panel(page).getByRole('button', { name: '4411 Fournisseurs', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
@@ -312,8 +318,12 @@ test('F3-18 the account of a line opens its T, by mouse and by keyboard; a movem
     await expect(b.locator('.sel-meta')).toHaveText('01/05/202531/05/2025');
     const closing = psql(db, "SELECT closing FROM core.trial_balance('2025-05-01', '2025-05-31') WHERE account_no = '5141'");
     expect((await b.locator('.t-close b').textContent())?.replace(/[^\d,]/g, '')).toBe(closing.replace('-', '').replace('.', ','));
-    await b.locator('button.t-item').first().click();
-    await expect(panel(page).locator('.sel-meta')).toContainText('/05/2025');
+    // a movement of another entry than the one it was opened from
+    const other = b.locator('button.t-item').first();
+    const [ref = '', day = ''] = [(/[A-Z]+-\d+/.exec(await other.innerText()) ?? [])[0], (/^\d\d/.exec(await other.innerText()) ?? [])[0]];
+    expect(ref).not.toBe((await b.getByRole('button', { name: /^Back to / }).innerText()).trim());
+    await other.click();
+    await expect(panel(page).locator('.sel-meta')).toContainText(`${ref}${day}/05/2025`);
   });
 });
 

@@ -265,8 +265,10 @@ BEGIN
                  'status validated: not it');
   RETURN NEXT is((t.run('omar', 'SELECT core.journal_lines(status => ''posted'')')).code, '22023', 'an unknown status is refused');
   RETURN NEXT is((t.run('omar', 'SELECT core.journal_lines(after => ''1; DROP'')')).code, '22023', 'so is a malformed page key');
-  FOREACH bad IN ARRAY ARRAY['amount_from => 2.700', 'amount_to => 2.700', 'amount_from => -5', 'amount_to => -5'] LOOP
-    RETURN NEXT is((t.run('omar', format('SELECT core.journal_lines(%s)', bad))).code, '22023', 'refused, as the screen does (G2): ' || bad);
+  FOREACH bad IN ARRAY ARRAY['amount_from => 2.700', 'amount_to => 2.700', 'amount_from => -5', 'amount_to => -5',
+      'amount_from => ''NaN''', 'amount_to => ''NaN''', 'amount_from => ''infinity''', 'amount_to => ''infinity''',
+      'date_from => ''-infinity''', 'date_to => ''infinity'''] LOOP
+    RETURN NEXT is((t.run('omar', format('SELECT core.journal_lines(%s)', bad))).code, '22023', 'refused, as the screen does (G2, G3.1): ' || bad);
   END LOOP;
   RETURN NEXT is((t.run('admin', 'SELECT core.journal_lines()')).code, '42501', 'the sysadmin cannot read the list');
   -- F3.22: one entry, as a row of the month
@@ -303,6 +305,8 @@ BEGIN
     FROM core.fiscal_year y, (VALUES ('ACH', 71, date '2025-06-10', 'One', 'PX-1'), ('OD', 72, date '2025-06-11', 'Two', 'PX-2'),
                                      ('OD', 73, date '2025-06-12', 'Three', 'PY-3')) v(j, n, d, l, p)
    WHERE v.d BETWEEN y.starts_on AND y.ends_on;
+  -- C9.6: Three reverses Two: Two is reversed, and Three itself is validated
+  UPDATE core.entry SET reverses_entry_id = (SELECT x.id FROM core.entry x WHERE x.label = 'Two') WHERE label = 'Three';
   INSERT INTO core.entry_line (entry_id, line_no, account_no, debit, credit, party_id, label)
   SELECT e.id, v.n, v.a, v.d, v.c, CASE WHEN v.party THEN t.party('Atlas') END, v.l
     FROM core.entry e JOIN (VALUES
@@ -319,6 +323,8 @@ BEGIN
       ('party => ''aTL''', 'One:2'),
       ('amount_from => 20', 'Three:1 Three:2 Two:1 Two:2'),
       ('amount_to => 20', 'Two:1 Two:2 One:1 One:2'),
+      ('status => ''validated''', 'Three:1 Three:2 One:1 One:2'),
+      ('status => ''reversed''', 'Two:1 Two:2'),
       ('search => ''tHREE''', 'Three:1 Three:2'),
       ('search => ''water''', 'Two:1'),
       ('search => ''px-''', 'Two:1 Two:2 One:1 One:2'),
@@ -391,8 +397,10 @@ BEGIN
   RETURN NEXT is((SELECT array_agg(concat_ws(' ', right(l ->> 'date', 2), l ->> 'side', l ->> 'amount') ORDER BY n)
                     FROM jsonb_array_elements(a -> 'lines') WITH ORDINALITY x(l, n)),
                  ARRAY['03 debit 120.00', '05 debit 80.00', '10 debit 100.00', '29 credit 80.00'], 'its movements, oldest first, without the draft');
-  RETURN NEXT is((SELECT bool_and(l ->> 'entry_key' = 'e' || x.id AND l ->> 'ref' = x.ref) FROM jsonb_array_elements(a -> 'lines') l
-                    LEFT JOIN core.entry x ON x.id = (l ->> 'entry_id')::bigint), true, 'each names its entry');
+  RETURN NEXT is((SELECT array_agg(concat_ws(' ', l ->> 'key', l ->> 'entry_id', l ->> 'entry_key', l ->> 'ref', l ->> 'label') ORDER BY n)
+                    FROM jsonb_array_elements(a -> 'lines') WITH ORDINALITY x(l, n)),
+                 ARRAY(SELECT concat_ws(' ', 'l' || l.id, x.id, 'e' || x.id, x.ref, x.label) FROM core.entry x JOIN core.entry_line l ON l.entry_id = x.id
+                        WHERE l.account_no = '6131' AND x.entry_date >= '2025-06-01' ORDER BY x.entry_date, x.id, l.line_no), 'each names its entry');
   -- C3.11: an account with sub-accounts holds theirs
   RETURN NEXT is(t.balance(t.account('3455', '2025-06-15')), '0.00 - 20.00 0.00 20.00 debit', 'an account with sub-accounts, which the trial balance has no row for');
   RETURN NEXT is(t.account('3455', '2025-06-15') -> 'lines', t.account('34552', '2025-06-15') -> 'lines', 'and their movements');
@@ -440,5 +448,42 @@ BEGIN
                         WHERE l.account_no = '5141' AND e.entry_date >= '2025-05-01' ORDER BY e.entry_date, e.id LIMIT 50), 'oldest first');
   a := t.account('5141', '2024-11-25');
   RETURN NEXT is(concat_ws(' ', a ->> 'from', a ->> 'to', a ->> 'closing'), '2024-11-20 2024-11-30 0.00', 'the period, not the calendar month');
+END
+$$;
+
+CREATE FUNCTION test."F3-19 the T of a year's first month holds its opening entry; of a period that ends inside a month, ends there"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid;
+  a jsonb;
+BEGIN
+  PERFORM t.today('2025-06-29');
+  PERFORM t.posted('2025-06-05', 80);
+  d := t.opening_draft();                                              -- 2026 opens on 5141, 80 credit
+  PERFORM t.must('ilyas', t.approve(d));
+  a := t.account('5141', '2026-01-15');
+  RETURN NEXT is(t.balance(a), '0.00 - 0.00 80.00 80.00 credit', 'the opening entry is a movement of the first month');
+  RETURN NEXT is((SELECT string_agg(concat_ws(' ', x.journal_code, l ->> 'ref', l ->> 'date', l ->> 'side', l ->> 'amount'), ', ')
+                    FROM jsonb_array_elements(a -> 'lines') l LEFT JOIN core.entry x ON 'e' || x.id = l ->> 'entry_key'),
+                 'AN AN-0001 2026-01-01 credit 80.00', 'and shows as one');
+  RETURN NEXT is(t.balance(t.account('5141', '2026-02-15')), '80.00 credit 0.00 0.00 80.00 credit', 'the next month opens on it');
+  -- a year that ends on 23/12/2024, one entry on its last day, written with the triggers off: only the reading is tested
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO core.fiscal_year (label, starts_on, ends_on, status, closed_at) VALUES ('2024s', '2024-11-20', '2024-12-23', 'closed', now());
+  INSERT INTO core.period (fiscal_year_id, starts_on, ends_on, status, closed_at)
+  SELECT y.id, p.s, p.e, 'closed', now() FROM core.fiscal_year y, (VALUES (date '2024-11-20', date '2024-11-30'), ('2024-12-01', '2024-12-23')) p(s, e) WHERE y.label = '2024s';
+  INSERT INTO core.entry (fiscal_year_id, journal_code, number, entry_date, label, piece_ref, draft_id, created_by, validated_by, validated_at)
+  SELECT y.id, 'OD', v.n, v.d, 'Last', 'L', gen_random_uuid(), t.uid('aya'), t.uid('ilyas'), now()
+    FROM core.fiscal_year y, (VALUES (1, date '2024-11-25'), (2, '2024-12-23')) v(n, d) WHERE y.label = '2024s';
+  INSERT INTO core.entry_line (entry_id, line_no, account_no, debit, credit)
+  SELECT e.id, v.n, v.a, v.d * e.number, v.c * e.number FROM core.entry e, (VALUES (1, '6131', 7, 0), (2, '5141', 0, 7)) v(n, a, d, c) WHERE e.label = 'Last';
+  INSERT INTO core.entry_seal (entry_id, prev_hash, hash) SELECT id, sha256(convert_to(id::text, 'UTF8')), sha256('x') FROM core.entry WHERE label = 'Last';
+  SET LOCAL session_replication_role = origin;
+  a := t.account('6131', '2024-12-10');
+  RETURN NEXT is(concat_ws(' ', a ->> 'from', a ->> 'to', t.balance(a), a -> 'lines' -> 0 ->> 'date', a ->> 'count'),
+                 '2024-12-01 2024-12-23 7.00 debit 14.00 0.00 21.00 debit 2024-12-23 1', 'C5.18: its last period ends on the year''s last day, included');
+  a := t.account('6131', '2024-12-24');
+  RETURN NEXT is(concat_ws(' ', a ->> 'from', a ->> 'to', t.balance(a), a ->> 'count'), '2024-12-01 2024-12-31 0.00 - 0.00 0.00 0.00 - 0',
+                 'the day after it is in no year');
 END
 $$;
