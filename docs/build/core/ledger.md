@@ -88,6 +88,7 @@ Code · HTTP · message.
 - SYNC-ECR-16 · 422 · A reversal keeps its entry's journal and lines, sides swapped
 - SYNC-ECR-17 · 422 · x is inactive; reactivate it first
 - SYNC-ECR-18 · 422 · Amounts have at most 2 decimals
+- SYNC-ECR-19 · 422 · Line x needs an account and one amount, debit or credit
 - SYNC-PER-01 · 409 · Drafts still dated in this month: …
 - SYNC-PER-02 · 409 · Close earlier months first
 - SYNC-PER-03 · 409 · Only the latest closed month can reopen

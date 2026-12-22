@@ -130,6 +130,25 @@ BEGIN
   RETURN NEXT is((SELECT (status, version)::text FROM core.draft_entry WHERE id = d), format('(submitted,%s)', before.version), 'and the version');
 END $$;
 
+CREATE FUNCTION test."C7-17 of two saves of one version, the second is refused"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid;
+  s text := $q$SELECT core.draft_save('{"journal": "OD", "date": "2025-06-12", "label": "%s", "lines": [{"account_no": "6131", "debit": "%s"}]}', %L, %s)$q$;
+  v int;
+  r record;
+BEGIN
+  PERFORM t.connect('s');
+  d := (t.on('s', 'postgres', $q$SELECT t.draft('2025-06-12')$q$)).value;
+  PERFORM t.disconnect('s');
+  v := (SELECT version FROM core.draft_entry WHERE id = d);
+  r := t.race('aya', format(s, 'One', 1, d, v), 'aya', format(s, 'Two', 2, d, v));
+  RETURN NEXT ok(r.blocked, 'the second waits for the first');
+  RETURN NEXT is((r.first).code, NULL, 'the first saves');
+  RETURN NEXT is((r.second).code, 'SYNC-ECR-09', 'the second, on the version before, is refused');
+  RETURN NEXT is((SELECT concat_ws(' ', e.label, (SELECT string_agg(l.debit::text, ',') FROM core.draft_line l WHERE l.draft_id = d)) FROM core.draft_entry e WHERE e.id = d), 'One 1.00', 'the first is kept whole');
+END $$;
+
 CREATE FUNCTION test."C17-4 two uploads of one file give one document"() RETURNS SETOF text
   LANGUAGE plpgsql AS $$
 DECLARE

@@ -47,6 +47,7 @@ DECLARE
       'tva_rate_add finance_manager', 'template_publish finance_manager', 'template_retire finance_manager', 'template_preview accountant', 'engine_lines sync_inv',
       'document_upload accountant', 'document_file ' || readers, 'content_disposition ' || readers,
       'draft_problems ' || readers, 'draft_core_messages ' || readers, 'period_blockers ' || readers, 'draft_from_template accountant', 'draft_regenerate accountant',
+      'draft_save accountant', 'draft_check accountant', 'draft_open ' || readers, 'draft_form accountant',
       'draft_submit accountant', 'draft_withdraw accountant', 'draft_discard accountant',
       'draft_approve finance_manager', 'draft_reject finance_manager', 'entry_reverse accountant', 'period_close finance_manager', 'period_reopen finance_manager',
       'verify_integrity auditor,sync_ops', 'chain_head ' || readers,

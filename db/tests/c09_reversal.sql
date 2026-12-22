@@ -84,6 +84,13 @@ BEGIN
   PERFORM t.must('aya', format('UPDATE core.draft_line SET debit = CASE WHEN debit > 0 THEN 1000 ELSE 0 END, credit = CASE WHEN credit > 0 THEN 1000 ELSE 0 END WHERE draft_id = %L', d));
   PERFORM t.must('aya', format('UPDATE core.draft_entry SET journal_code = ''BQ'' WHERE id = %L', d));
   RETURN NEXT is((t.run('aya', format('SELECT core.draft_submit(%L)', d))).code, 'SYNC-ECR-16', 'journal changed: submit');
+  -- C7.26: the draft editor's save refuses it at once; the label and the piece are free
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L)', d));
+  d := t.must('aya', format('SELECT core.entry_reverse(%s)', (SELECT reverses_entry_id FROM core.draft_entry WHERE id = d)));
+  RETURN NEXT is((t.reopen(d, '{}', '{"label": "Mirror"}')).code, NULL, 'a line''s label changed: saved');
+  RETURN NEXT is((t.reopen(d, '{}', '{"account_no": "6125"}')).code, 'SYNC-ECR-16', 'an account changed: not saved');
+  RETURN NEXT is((t.reopen(d, '{"journal": "ACH"}')).code, 'SYNC-ECR-16', 'nor the journal');
+  RETURN NEXT is((t.reopen(d, '{"label": "Mistake of June", "piece_ref": "P-1b"}')).code, NULL, 'its own label and piece: saved');
   PERFORM t.must('aya', format('UPDATE core.draft_entry SET journal_code = ''OD'', label = ''Wrong rent'' WHERE id = %L', d));
   PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
   RETURN NEXT is((t.run('ilyas', t.approve(d))).code, NULL, 'mirrored again, a new label: validates');

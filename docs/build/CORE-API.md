@@ -80,6 +80,10 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.journal_lines(journal text DEFAULT NULL, date_from date DEFAULT NULL, date_to date DEFAULT NULL, account text DEFAULT NULL, party text DEFAULT NULL, status text DEFAULT NULL, amount_from numeric DEFAULT NULL, amount_to numeric DEFAULT NULL, search text DEFAULT NULL, after text DEFAULT NULL)` → `json` · accountant, finance_manager, auditor · F3.21, F3.3
 - `core.journal_entry(entry_id bigint)` → `json` · accountant, finance_manager, auditor
 - `core.account_month(account_no text, on_date date)` → `json` · accountant, finance_manager, auditor · F3.6
+- `core.draft_save(draft jsonb, id uuid DEFAULT NULL, version int DEFAULT NULL)` → `json` · accountant · C7.26
+- `core.draft_check(draft jsonb, id uuid DEFAULT NULL, version int DEFAULT NULL)` → `json` · accountant · C7.27
+- `core.draft_open(id uuid)` → `json` · accountant, finance_manager, auditor · C7.28
+- `core.draft_form()` → `json` · accountant · C7.29
 
 ## Types
 
