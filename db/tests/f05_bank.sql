@@ -205,6 +205,11 @@ BEGIN
                  'prefilled from the rule and the line, the line in meta');
   RETURN NEXT is((t.run('aya', format('SELECT bank.draft_from_line(%s, ''BANK_FEE'', ''{}'')', t.sl(s)))).code, 'SYNC-BNK-06',
                  'one live draft per line');
+  -- C7.26: a draft made from a line is there to be completed: saved half done, though the TVA check would refuse its submit
+  RETURN NEXT is((t.reopen(d, '{"lines": [{"account_no": "6147", "debit": 20}, {"account_no": "34552", "debit": 2}, {"account_no": "5141", "credit": 22}]}')).code, NULL,
+                 'its TVA code not typed yet: saved');
+  RETURN NEXT is((t.run('aya', format('SELECT core.draft_submit(%L)', d))).code, 'SYNC-ECR-15', 'and not submitted');
+  RETURN NEXT is((t.reopen(d, '{"lines": [{"account_no": "6147", "tax_code": "T10", "debit": 20}, {"account_no": "34552", "tax_code": "T10", "debit": 2}, {"account_no": "5141", "credit": 22}]}')).code, NULL, 'completed');
   e := (t.validate(d)).value::bigint;
   RETURN NEXT ok(e IS NOT NULL, 'validated');
   RETURN NEXT is((SELECT string_agg(coalesce(m.statement_line_id, m.entry_line_id)::text, ',' ORDER BY m.statement_line_id NULLS LAST)

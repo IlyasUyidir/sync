@@ -177,3 +177,165 @@ BEGIN
   PERFORM t.must('aya', format('SELECT core.draft_withdraw(%L)', d));
   RETURN NEXT ok((SELECT status_at FROM core.draft_entry WHERE id = d) > s1, 'withdrawn: it moves again, though no content changed');
 END $$;
+
+CREATE FUNCTION t.cell(account text, debit text, credit text, tax text DEFAULT NULL, party uuid DEFAULT NULL) RETURNS jsonb
+  LANGUAGE sql IMMUTABLE
+  RETURN jsonb_build_object('account_no', account, 'debit', debit, 'credit', credit, 'tax_code', tax, 'party_id', party, 'label', NULL);
+
+-- A draft as the editor sends it: a purchase of 120,00 from Atlas; `more` adds or replaces keys.
+CREATE FUNCTION t.sheet(more jsonb DEFAULT '{}') RETURNS jsonb
+  LANGUAGE sql STABLE
+  RETURN jsonb_build_object('journal', 'ACH', 'date', '2025-06-10', 'label', 'Printing', 'piece_ref', 'F-9', 'document_id', NULL, 'lines', jsonb_build_array(
+    t.cell('6131', '100', NULL, 'T20'), t.cell('34552', '20.00', NULL, 'T20'), t.cell('4411', NULL, '120', NULL, t.party('Atlas')))) || more;
+
+CREATE FUNCTION t.save(sheet jsonb, id uuid DEFAULT NULL, version int DEFAULT NULL, who text DEFAULT 'aya', fn text DEFAULT 'save') RETURNS t.result
+  LANGUAGE sql
+  RETURN t.run(who, format('SELECT core.draft_%s(%L, %L, %L)', fn, sheet, id, version));
+
+CREATE FUNCTION test."C7-14 a draft is saved whole: made, changed, its lines in a new order; unchanged, it keeps its version"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  a  jsonb;
+  d  uuid;
+  n  bigint;
+  v  int;
+  s  jsonb;
+  r  t.result;
+  x  record;
+  st text;
+BEGIN
+  a := (t.save(t.sheet())).value::jsonb;
+  d := a ->> 'id';
+  RETURN NEXT is(a - 'id', '{"version": 2, "debit": "120.00", "credit": "120.00", "balanced": true, "difference": "0.00", "problems": []}'::jsonb, 'made, ready to submit');
+  RETURN NEXT is((SELECT concat_ws(' ', e.journal_code, e.entry_date, e.label, e.piece_ref, e.status, e.created_by = t.uid('aya'), e.meta) FROM core.draft_entry e WHERE e.id = d),
+                 'ACH 2025-06-10 Printing F-9 draft t {}', 'its header, its maker');
+  RETURN NEXT is((SELECT string_agg(concat_ws(' ', l.line_no, l.account_no, p.name, l.tax_code, l.debit, l.credit), ', ' ORDER BY l.line_no)
+                    FROM core.draft_line l LEFT JOIN core.party p ON p.id = l.party_id WHERE l.draft_id = d),
+                 '1 6131 T20 100.00 0.00, 2 34552 T20 20.00 0.00, 3 4411 Atlas 0.00 120.00', 'its lines');
+  RETURN NEXT is((SELECT concat_ws(' ', action, before IS NULL, jsonb_array_length(after -> 'lines')) FROM core.audit_log ORDER BY id DESC LIMIT 1), 'draft_create t 3', 'one audit row, with its lines');
+
+  n := (SELECT count(*) FROM core.audit_log);
+  a := (t.save(t.sheet(), d, 2)).value::jsonb;
+  RETURN NEXT is(concat_ws(' ', a ->> 'version', (SELECT count(*) FROM core.audit_log) - n), '2 0', 'saved again as it is: the same version, no audit row');
+
+  -- the lines the other way round, one gone, one new: in one call
+  s := t.sheet(jsonb_build_object('label', 'Cards', 'lines', jsonb_build_array(t.cell('4411', NULL, '50', NULL, t.party('Atlas')), t.cell('6131', '70', NULL))));
+  a := (t.save(s, d, 2)).value::jsonb;
+  v := (a ->> 'version')::int;
+  RETURN NEXT ok(v > 2, 'a change gives a new version');
+  RETURN NEXT is(concat_ws(' ', a ->> 'debit', a ->> 'credit', a ->> 'balanced', a ->> 'difference', t.wrong(a)), '70.00 50.00 false 20.00 SYNC-ECR-01 block', 'C7.9: unbalanced, saved all the same');
+  RETURN NEXT is((SELECT string_agg(l.line_no || ' ' || l.account_no, ', ' ORDER BY l.line_no) FROM core.draft_line l WHERE l.draft_id = d), '1 4411, 2 6131', 'in the order given');
+  RETURN NEXT is((SELECT concat_ws(' ', action, before ->> 'label', after ->> 'label', (SELECT count(*) FROM core.audit_log) - n) FROM core.audit_log ORDER BY id DESC LIMIT 1),
+                 'draft_edit Printing Cards 1', 'one audit row, before and after');
+
+  -- C7.3: at the version opened, by its maker, while it is a draft or sent back
+  RETURN NEXT is((t.save(t.sheet(), d, 2)).code, 'SYNC-ECR-09', 'an older version');
+  RETURN NEXT is((t.save(t.sheet(), d)).code, 'SYNC-ECR-09', 'no version');
+  RETURN NEXT is((t.save(t.sheet(), d, v, 'youssef')).code, 'SYNC-PERM-01', 'another accountant');
+  RETURN NEXT is((t.save(t.sheet(), d, v, 'ilyas')).code, '42501', 'a finance manager');
+  RETURN NEXT is((t.save(t.sheet(), gen_random_uuid(), 1)).code, 'P0002', 'no such draft');
+  RETURN NEXT is((SELECT label FROM core.draft_entry WHERE id = d), 'Cards', 'none of them wrote');
+  a := (t.save(t.sheet(), d, v)).value::jsonb;
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  RETURN NEXT is((t.save(t.sheet('{"label": "Late"}'), d, (a ->> 'version')::int)).code, 'SYNC-ECR-10', 'once submitted');
+  PERFORM t.must('ilyas', format('SELECT core.draft_reject(%L, %s, ''Wrong amount, see the paper'')', d, a ->> 'version'));
+  RETURN NEXT is((t.save(t.sheet('{"label": "Mended"}'), d, (a ->> 'version')::int)).code, NULL, 'sent back, it is mended');
+  RETURN NEXT is((SELECT concat_ws(' ', e.status, e.label) FROM core.draft_entry e WHERE e.id = d), 'rejected Mended', 'and waits for its submit');
+
+  -- what is not a draft, or not a line
+  st := core.draft_json(d)::text;
+  n := (SELECT count(*) FROM core.draft_entry);
+  FOR x IN SELECT * FROM (VALUES
+      ('a line without an account', jsonb_build_object('lines', jsonb_build_array(t.cell('6131', '5', NULL), t.cell(NULL, '5', NULL))), 'SYNC-ECR-19'),
+      ('a line without an amount', jsonb_build_object('lines', jsonb_build_array(t.cell('6131', NULL, '0'))), 'SYNC-ECR-19'),
+      ('a line with both amounts', jsonb_build_object('lines', jsonb_build_array(t.cell('6131', '5', '5'))), 'SYNC-ECR-19'),
+      ('an amount below 0', jsonb_build_object('lines', jsonb_build_array(t.cell('6131', '-5', NULL))), 'SYNC-ECR-19'),
+      ('an amount that is no number', jsonb_build_object('lines', jsonb_build_array(t.cell('6131', 'NaN', NULL))), 'SYNC-ECR-19'),
+      ('an amount too large', jsonb_build_object('lines', jsonb_build_array(t.cell('6131', NULL, '1000000000000'))), 'SYNC-ECR-19'),
+      ('three decimals', jsonb_build_object('lines', jsonb_build_array(t.cell('6131', '2.705', NULL))), 'SYNC-ECR-18'),
+      ('an account not in the chart', jsonb_build_object('lines', jsonb_build_array(t.cell('9999', '5', NULL))), 'SYNC-ECR-03'),
+      ('501 lines', jsonb_build_object('lines', (SELECT jsonb_agg(t.cell('6131', '5', NULL)) FROM generate_series(1, 501))), 'SYNC-ECR-14'),
+      ('no such party', jsonb_build_object('lines', jsonb_build_array(t.cell('4411', '5', NULL, NULL, gen_random_uuid()))), 'P0002'),
+      ('no such TVA code', jsonb_build_object('lines', jsonb_build_array(t.cell('6131', '5', NULL, 'T99'))), 'P0002'),
+      ('no such journal', '{"journal": "ZZ"}', 'P0002'), ('the opening journal (C5.12)', '{"journal": "AN"}', 'SYNC-PERM-01'),
+      ('no such document', jsonb_build_object('document_id', gen_random_uuid()), 'P0002'),
+      ('no date', '{"date": null}', '22023'), ('no day of the calendar', '{"date": "infinity"}', '22023'),
+      ('a key it does not know', '{"piece": "F-1"}', '22023'), ('a line key it does not know', '{"lines": [{"account": "6131"}]}', '22023'),
+      ('lines that are no list', '{"lines": {}}', '22023')) v(what, more, code) LOOP
+    r := t.save(t.sheet(x.more));
+    RETURN NEXT is(r.code, x.code, x.what);
+    RETURN NEXT is((t.save(t.sheet(x.more), d, (SELECT e.version FROM core.draft_entry e WHERE e.id = d))).code, x.code, x.what || ', on a draft that exists');
+  END LOOP;
+  RETURN NEXT is(core.draft_json(d)::text || (SELECT count(*) FROM core.draft_entry), st || n, 'and nothing was written');
+END
+$$;
+
+CREATE FUNCTION test."C7-15 a check answers what the save would, lists the lines not finished, and writes nothing"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d      uuid := (t.save(t.sheet())).value::jsonb ->> 'id';
+  before text := core.draft_json(d)::text;
+  counts text;
+  last   bigint := (SELECT last_value FROM core.audit_log_id_seq);
+  s      jsonb := t.sheet('{"piece_ref": " ", "date": "2025-06-11"}');
+  a      jsonb;
+BEGIN
+  -- (their sessions, opened by the helper, are not the check's)
+  PERFORM t.run('youssef', 'SELECT 1'), t.run('ilyas', 'SELECT 1');
+  counts := t.counts();
+  a := (t.save(s, NULL, NULL, 'aya', 'check')).value::jsonb;
+  RETURN NEXT is(a - 'problems', '{"debit": "120.00", "credit": "120.00", "balanced": true, "difference": "0.00"}'::jsonb, 'a new one: its sums, no id');
+  RETURN NEXT is(t.wrong(a), 'SYNC-ECR-05 block', 'and what is wrong');
+  a := (t.save(s, d, 2, 'aya', 'check')).value::jsonb;
+  RETURN NEXT is(t.wrong(a), 'SYNC-ECR-05 block', 'a change to one that exists');
+  RETURN NEXT is(core.draft_json(d)::text, before, 'the draft is as it was, its version too');
+  a := (t.save(s || jsonb_build_object('lines', jsonb_build_array(t.cell('6131', '100', NULL), t.cell('6125', NULL, NULL), t.cell('9999', '5', NULL), t.cell('5141', NULL, '80'))),
+               d, 2, 'aya', 'check')).value::jsonb;
+  RETURN NEXT is(t.wrong(a), '2 SYNC-ECR-19 block, 3 SYNC-ECR-03 block, SYNC-ECR-01 block, SYNC-ECR-05 block', 'the lines not finished, by their number, then the draft''s');
+  RETURN NEXT is(concat_ws(' ', a ->> 'debit', a ->> 'credit', a ->> 'difference', a -> 'problems' -> 0 ->> 'message'),
+                 '100.00 80.00 20.00 Line 2 needs an account and one amount, debit or credit', 'the sums are of the finished lines');
+  a := (t.save(t.sheet('{"lines": []}'), NULL, NULL, 'aya', 'check')).value::jsonb;
+  RETURN NEXT is(concat_ws(' ', a ->> 'debit', t.wrong(a)), '0.00 SYNC-ECR-02 block', 'an empty one');
+  -- it refuses who and what the save refuses
+  RETURN NEXT is((t.save(s, d, 1, 'aya', 'check')).code, 'SYNC-ECR-09', 'an older version');
+  RETURN NEXT is((t.save(s, d, 2, 'youssef', 'check')).code, 'SYNC-PERM-01', 'another accountant');
+  RETURN NEXT is((t.save(s, NULL, NULL, 'ilyas', 'check')).code, '42501', 'a finance manager');
+  RETURN NEXT is(concat_ws(' ', core.draft_json(d)::text, t.counts(), (SELECT last_value FROM core.audit_log_id_seq), coalesce(current_setting('sync.audited', true), '')),
+                 concat_ws(' ', before, counts, last, ''), 'no row anywhere, no audit number taken, the audit still on');
+END
+$$;
+
+CREATE FUNCTION test."C7-16 a draft opens with its lines, its problems and whose it is; the form lists what a line may take"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid := (t.save(t.sheet('{"piece_ref": null}'))).value::jsonb ->> 'id';
+  o jsonb;
+  f jsonb;
+  s jsonb;
+BEGIN
+  o := t.must('aya', format('SELECT core.draft_open(%L)', d))::jsonb;
+  RETURN NEXT is(o - 'lines' - 'problems' - 'id' - 'maker', '{"version": 2, "status": "draft", "mine": true, "journal": "ACH", "date": "2025-06-10", "label": "Printing",
+    "piece_ref": null, "document_id": null, "document": null, "reason": null, "reverses": null, "plugin": null, "debit": "120.00", "credit": "120.00",
+    "balanced": true, "difference": "0.00"}'::jsonb, 'its header');
+  RETURN NEXT is(o -> 'lines' -> 2, jsonb_build_object('account_no', '4411', 'account', (SELECT label FROM core.account WHERE number = '4411'), 'party_id', t.party('Atlas'),
+    'party', 'Atlas', 'label', NULL, 'tax_code', NULL, 'debit', '0.00', 'credit', '120.00'), 'a line, as the save takes it back');
+  RETURN NEXT is(t.wrong(o), 'SYNC-ECR-05 block', 'what is wrong');
+  -- what it gives, sent back as it is, changes nothing
+  s := jsonb_build_object('journal', o ->> 'journal', 'date', o ->> 'date', 'label', o ->> 'label', 'piece_ref', o ->> 'piece_ref', 'document_id', o ->> 'document_id',
+    'lines', (SELECT jsonb_agg(l - 'account' - 'party' ORDER BY n) FROM jsonb_array_elements(o -> 'lines') WITH ORDINALITY x(l, n)));
+  RETURN NEXT is((t.save(s, d, 2)).value::jsonb ->> 'version', '2', 'opened and saved: unchanged');
+  RETURN NEXT is(t.must('omar', format('SELECT core.draft_open(%L)', d))::jsonb ->> 'mine', 'false', 'the auditor opens it, not as theirs');
+  RETURN NEXT is((t.run('admin', format('SELECT core.draft_open(%L)', d))).code, '42501', 'the sysadmin does not');
+  RETURN NEXT is((t.run('aya', format('SELECT core.draft_open(%L)', gen_random_uuid()))).code, 'P0002', 'no such draft');
+
+  f := t.must('aya', 'SELECT core.draft_form()')::jsonb;
+  RETURN NEXT is(ARRAY(SELECT a ->> 'number' FROM jsonb_array_elements(f -> 'accounts') a), ARRAY(SELECT a.number FROM core.account a WHERE core.is_postable(a.number) ORDER BY a.number), 'C3.8: the accounts that take lines');
+  RETURN NEXT ok((SELECT bool_or(a ->> 'number' = '4411' AND (a ->> 'needs_party')::boolean) FROM jsonb_array_elements(f -> 'accounts') a), 'and which need a party');
+  RETURN NEXT is(ARRAY(SELECT j ->> 'code' FROM jsonb_array_elements(f -> 'journals') j), ARRAY['ACH', 'VTE', 'BQ', 'CAI', 'OD'], 'the journals, not the opening one');
+  PERFORM t.must('ilyas', 'SELECT core.journal_update(''CAI'', active => false)');
+  UPDATE core.party SET active = false WHERE name = 'Atlas';
+  f := t.must('aya', 'SELECT core.draft_form()')::jsonb;
+  RETURN NEXT is(concat_ws(' ', position('"CAI"' in f::text), position('"Atlas"' in f::text)), '0 0', 'nothing inactive');
+  RETURN NEXT is((t.run('omar', 'SELECT core.draft_form()')).code, '42501', 'only for the accountant');
+END
+$$;

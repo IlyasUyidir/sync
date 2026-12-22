@@ -466,6 +466,17 @@ BEGIN
                    t.sale_json('Souk', jsonb_build_array(t.sitem(1000)))))).code, NULL, 'the journal edited: regenerated');
   RETURN NEXT is((SELECT journal_code FROM core.draft_entry WHERE id = t.draft_of(k)), 'VTE', 'back on its journal');
   RETURN NEXT is((t.run('aya', format('SELECT core.draft_submit(%L)', t.draft_of(k)))).code, NULL, 'and it submits');
+  -- C7.26: the draft editor's save refuses that edit at once, and takes the ones the invoice leaves free
+  i := t.sale('Souk', jsonb_build_array(t.sitem(1000)));
+  r := t.reopen(t.draft_of(i), '{}', '{"account_no": "7124"}');
+  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-ECR-15 Blocked by: Lines were edited by hand; regenerate them from the invoice (SYNC-INV-05)', 'saved with another account');
+  RETURN NEXT is((t.reopen(t.draft_of(i), '{"date": "2025-06-11"}')).code, 'SYNC-ECR-15', 'with another date');
+  RETURN NEXT is((SELECT concat_ws(' ', x.entry_date, (SELECT count(*) FROM core.draft_line l WHERE l.draft_id = x.id AND l.account_no = '7124')) FROM core.draft_entry x WHERE x.id = t.draft_of(i)),
+                 '2025-06-10 0', 'neither is written');
+  RETURN NEXT is(t.wrong((t.reopen(t.draft_of(i), '{}', '{"account_no": "7124"}', 'check')).value::jsonb), 'SYNC-ECR-15 block', 'the check says so before');
+  RETURN NEXT is((t.reopen(t.draft_of(i), '{"piece_ref": "BC-77"}')).code, NULL, 'another piece reference is saved');
+  RETURN NEXT is((t.run('aya', format('SELECT core.draft_submit(%L)', t.draft_of(i)))).code, NULL, 'and the draft still submits');
+  RETURN NEXT is(t.must('aya', format('SELECT core.draft_open(%L)', t.draft_of(i)))::jsonb ->> 'plugin', 'inv', 'opened, it says where it comes from');
 END $$;
 
 CREATE FUNCTION test."F4-20 one transfer pays two invoices, the second partly"() RETURNS SETOF text
