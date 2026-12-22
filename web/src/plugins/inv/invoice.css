@@ -50,6 +50,7 @@
   --paid: 0%;
   --mark: 100%;
   --at: 0%;
+  --next: 0%;
   position: relative;
   height: 60px;
   margin: 0 0 18px;
@@ -109,6 +110,29 @@
   bottom: 0;
   width: var(--paid);
   background: var(--c-ink);
+}
+
+/* F4.81: the payment being typed: the part it fills under what is paid, its letter not given yet */
+.nv-bar .next {
+  width: var(--next);
+  background: var(--c-c6bfef);
+}
+
+.nv-bar.late .next {
+  box-shadow: var(--sh-8);
+}
+
+/* the letter stands where the delay ends: how late it is goes past it */
+.nv-dot.next ~ .nv-days {
+  margin-left: 24px;
+}
+
+.nv-dot.next {
+  box-sizing: border-box;
+  border: 2px dashed var(--c-violet);
+  background: var(--c-card);
+  color: var(--c-violet);
+  box-shadow: none;
 }
 
 .nv-over {
@@ -616,6 +640,10 @@ tr:hover .nv-x,
   margin-top: 10px;
 }
 
+.nv-card .f + .nv-t2 {
+  margin-top: 18px;
+}
+
 .nv-card .refusal {
   margin: 14px 0 0;
 }
@@ -707,6 +735,7 @@ tr:hover .nv-x,
 }
 
 .nv-rest b {
+  white-space: nowrap;
   font-size: var(--fs-24);
   color: var(--c-orange);
 }
@@ -789,6 +818,262 @@ tr:hover .nv-x,
   overflow-wrap: anywhere;
 }
 
+/* F4.81: a payment, on the paper it is */
+.nv-big {
+  height: 52px;
+  font-size: var(--fs-24);
+  font-weight: var(--fw-700);
+}
+
+.nv-tall {
+  height: 52px;
+}
+
+.nv-by {
+  margin-top: 16px;
+}
+
+.nv-how {
+  display: flex;
+  gap: var(--gap-4);
+  padding: 4px;
+  border-radius: var(--r-12);
+  background: var(--c-f1f0ec);
+}
+
+.nv-how button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-8);
+  background: transparent;
+  color: var(--c-muted);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-15);
+  font-weight: var(--fw-500);
+  cursor: pointer;
+}
+
+.nv-how button[aria-pressed='true'] {
+  background: var(--c-e7e4f6);
+  color: var(--c-violet);
+}
+
+.nv-cap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: var(--gap-14);
+  margin-top: 22px;
+  font-size: var(--fs-15);
+}
+
+.nv-cap b {
+  font-weight: var(--fw-600);
+}
+
+.nv-cap span {
+  font-size: var(--fs-13);
+  color: var(--c-muted);
+}
+
+.nv-cap + .nv-t {
+  margin-top: 10px;
+}
+
+.nv-t.pay td {
+  padding: 6px 4px;
+}
+
+.nv-t.pay .r,
+.nv-t.pay .nv-in {
+  font-weight: var(--fw-600);
+}
+
+.nv-t.pay th.r {
+  font-weight: var(--fw-400);
+}
+
+.nv-t.pay .nv-in {
+  padding: 0 8px;
+}
+
+.nv-t.pay th.nv-p4,
+.nv-t.pay td.nv-in4 {
+  padding-right: 13px;
+}
+
+.nv-t td small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-400);
+  color: var(--c-muted);
+}
+
+.nv-t td small.late {
+  color: var(--c-orange);
+  font-weight: var(--fw-600);
+}
+
+.nv-t.pay tfoot td {
+  padding: 11px 4px;
+  border-top: 2px solid var(--c-ink);
+  font-size: var(--fs-15);
+  font-weight: var(--fw-700);
+}
+
+.nv-t.pay tfoot td:nth-child(2) {
+  font-size: var(--fs-13);
+  font-weight: var(--fw-400);
+  color: var(--c-muted);
+}
+
+.nv-p1 {
+  width: 35%;
+}
+
+.nv-p2 {
+  width: 18%;
+}
+
+.nv-p3 {
+  width: 15%;
+}
+
+.nv-p4 {
+  width: 17%;
+}
+
+.nv-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-10);
+  min-height: 44px;
+  font-size: var(--fs-15);
+  font-weight: var(--fw-600);
+  cursor: pointer;
+}
+
+.nv-pick span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nv-pick input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--c-violet);
+}
+
+.nv-file {
+  align-self: stretch;
+}
+
+/* the file field lies over the words, unseen: a file dropped on them is taken too */
+.nv-send {
+  position: relative;
+}
+
+.nv-send input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.nv-send:focus-within {
+  outline: 2px solid var(--c-violet);
+  outline-offset: 2px;
+  border-radius: var(--r-8);
+}
+
+.nv-over-say {
+  margin: 10px 0 0;
+  font-size: var(--fs-14);
+  color: var(--c-muted);
+}
+
+.nv-rest small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-400);
+  color: var(--c-muted);
+}
+
+/* F4.84: a credit note, on the lines of its invoice */
+.nv-n1 {
+  width: 31%;
+}
+
+.nv-n2 {
+  width: 13%;
+}
+
+.nv-n3 {
+  width: 14%;
+}
+
+.nv-n4 {
+  width: 18%;
+}
+
+.nv-n5 {
+  width: 8%;
+}
+
+.nv-n6 {
+  width: 16%;
+}
+
+.nv-t.cn th.nv-n3,
+.nv-t.cn th.nv-n4 {
+  padding-right: 14px;
+}
+
+.nv-t.cn th.nv-n5,
+.nv-t.cn .nv-code {
+  padding-left: 8px;
+}
+
+.nv-what {
+  font-size: var(--fs-15);
+  font-weight: var(--fw-600);
+  overflow-wrap: anywhere;
+}
+
+.nv-was,
+.nv-t .off .nv-what,
+.nv-t .off .nv-code {
+  font-weight: var(--fw-400);
+  color: var(--c-muted);
+}
+
+/* F4.86: on its way, in none of the sums */
+.nv-e.way {
+  color: var(--c-muted);
+}
+
+.nv-e.way button {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-violet);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-600);
+  cursor: pointer;
+}
+
+.nv-e.way button:hover {
+  text-decoration: underline;
+}
+
 /* the paper, then what it books under it */
 @media (max-width: 1360px) {
   .nv-grid { grid-template-columns: minmax(0, 1fr); gap: var(--gap-20); }
@@ -801,11 +1086,14 @@ tr:hover .nv-x,
   .nv { padding: 20px 16px; }
   .nv-paper { padding: 20px 14px; }
   .nv-who { flex-wrap: wrap; }
+  .nv-how { flex-wrap: wrap; }
   .nv-g { flex: 1 0 100%; }
   .nv-d { flex: 1; }
   .nv-t { display: block; overflow-x: auto; }
   .nv-t th { min-width: 84px; }
-  .nv-t .nv-c1 { min-width: 160px; }
+  .nv-t .nv-c1,
+  .nv-t .nv-p1,
+  .nv-t .nv-n1 { min-width: 160px; }
   .nv-end { flex-direction: column; }
   .nv-sum { flex: none; }
   .nv-ends { gap: var(--gap-10); }

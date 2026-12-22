@@ -104,7 +104,7 @@ const ilyas: Session = { ...aya, userId: 'u1', fullName: 'Ilyas Bouazza', role: 
 const row = (key: string, date: string, more: Partial<Row> = {}): Row => ({
   key, kind: 'draft', journal: 'ACH', date: date as IsoDate, number: null, piece_ref: key, label: key, party: null, status: 'draft', receipt: false, document: null, debit: A('100.00'), credit: A('100.00'),
   balanced: true, amount: A('100.00'), difference: A('0.00'), maker: 'Aya Baha', checker: null, validated_at: null, checkers: ['Ilyas Bouazza'], reversed_by: null, reverses: null, reverses_id: null, maker_id: 'u2',
-  draft_id: opened().id, version: 4, entry_id: null, reason: null, lines: [], ...more });
+  draft_id: opened().id, version: 4, entry_id: null, reason: null, invoice_id: null, lines: [], ...more });
 const june = (rows: Row[], others: Row[] = []): Month => ({ as_of: '2025-06-29' as IsoDate, from: '2025-06-01' as IsoDate, to: '2025-06-30' as IsoDate, journals: [{ code: 'ACH', label: 'Purchases', count: rows.length }],
   count: rows.length, drafts: rows.length, debit: A('0.00'), credit: A('0.00'), balanced: true, rows, others });
 

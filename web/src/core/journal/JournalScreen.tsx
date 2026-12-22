@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { act, said, useOutcome, type Said } from '../api/action';
 import { ApiError, currentEpoch, rpc, rpcId, uuidOf } from '../api/client';
 import { peek, useReading, useRpc } from '../api/useRpc';
@@ -13,7 +14,7 @@ import { DraftEditor } from './DraftEditor';
 import { hasOwn, isBlank, isDirty, newWork, openedWork, templateStep, type Form, type Opened, type TypedTemplate, type Work } from './draft';
 import { JournalList, noFilters, type Filters, type ListAt, type ListLine } from './JournalList';
 import { MonthBeside, MonthsBeside } from './OtherMonths';
-import { barHeight, dayOf, Item, LineRows, pendingStrikes, piece, weekday, WEEKDAYS, type Back, type Line, type Month, type Row } from './rows';
+import { barHeight, dayOf, Item, LineRows, pendingStrikes, piece, weekday, WEEKDAYS, type Back, type Line, type Month, type Row, type ToInvoice } from './rows';
 import { TemplateStep } from './TemplateStep';
 import './journal.css';
 
@@ -534,7 +535,9 @@ function Panel({ r, today, canValidate, canReverse, stamped, waiting, asking, re
         ) : null}
         {/* F3.7: its maker takes it back from the finance manager, or opens it */}
         {mine && r.status === 'submitted' ? <button type="button" className="j-out" disabled={busy} onClick={onWithdraw}>Withdraw</button> : null}
-        {mine && r.status !== 'submitted' ? <button type="button" className="j-outv" autoFocus={focusEdit} disabled={busy} onClick={onEdit}>Edit</button> : null}
+        {/* F3.26: an invoice's lines are changed on the invoice (F4.12) */}
+        {mine && r.status !== 'submitted' && r.invoice_id !== null ? <Link className="j-outv" to="/invoices" state={{ invoice: r.invoice_id } satisfies ToInvoice}>Edit</Link>
+          : mine && r.status !== 'submitted' ? <button type="button" className="j-outv" autoFocus={focusEdit} disabled={busy} onClick={onEdit}>Edit</button> : null}
         {asking === null && reversible && !waiting
           ? <button type="button" className="j-out" onClick={() => { onAsk('reverse'); }}><ReverseIcon />Reverse</button> : null}
         {reversible && waiting ? <span className="reversed-by mono">reversal waiting</span> : null}

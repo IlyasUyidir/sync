@@ -1,11 +1,11 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
-import { formatAmount, formatDate, isZero, plural } from '../../core/format';
+import { formatAmount, formatDate, isZero } from '../../core/format';
 import type { At } from '../../core/journal/JournalScreen';
 import { firstName } from '../../core/session/session';
 import { Paper } from '../../core/viewer/Paper';
-import type { Opened } from './desk';
-import { Books, day, Head, Law, Life, Mark, Stage, Sums, where } from './Sheet';
-import { lifeOf, share } from './timeline';
+import type { Coming, Opened } from './desk';
+import { Books, day, DiscardCard, Head, Law, Mark, OwnLife, Stage, Sums, where } from './Sheet';
 
 /** F4.79: what the paper of a sale says, as it was sent; a purchase without its paper in the books is written the same way. */
 function Written({ o }: { o: Opened }) {
@@ -35,27 +35,44 @@ function Written({ o }: { o: Opened }) {
 
 const WAITS: Record<string, string> = { draft: 'Not submitted', submitted: 'Waits for a stamp', rejected: 'Sent back', discarded: 'Discarded' };
 
-/** F4.79: one invoice opened, read only: its bar, its paper, what it booked or what is left of it. */
-export function InvoiceView({ o, busy, pinged, onRemind, onWithdraw }: { o: Opened; busy: boolean; pinged: boolean; onRemind: (() => void) | null; onWithdraw: (() => void) | null }) {
-  const sale = o.kind === 'sale';
-  const letters = o.settled_by.flatMap((s) => (s.letter === null ? [] : [{ letter: s.letter, date: s.date, amount: s.amount }]));
-  const l = lifeOf({ date: o.date, due: o.due, as_of: o.as_of, late: o.late, dots: letters.map((d) => d.date) });
-  const life = (
-    <Life made={day(o.date)} dueOn={day(o.due)} dueNote={o.entry ? ' due' : o.days === o.terms ? ` due, their ${o.terms} days` : ` due, in ${o.days} days`}
-      bar={o.entry ? { due: l.due, end: l.end, paid: o.total ? share(o.settled, o.total) : 0, late: o.late === null ? null : `${plural(o.late, 'day', 'days')} late`, dots: letters.map((d) => ({ ...d, x: l.at(d.date) })) } : null} />
+/** F4.86: a payment or a credit note on its way to it; its maker takes a credit note up again, the Journal shows any other. */
+function Way({ w, onCredit }: { w: Coming; onCredit: ((id: string) => void) | null }) {
+  const name = w.piece_ref ?? 'Draft';
+  const { credit_id } = w;
+  const state = WAITS[w.status] ?? '';
+  return (
+    <div className="nv-e way"><div>
+      {credit_id !== null && onCredit && w.mine && w.status !== 'submitted' ? <button type="button" onClick={() => { onCredit(credit_id); }}>{name}</button>
+        : <Link to="/journal" state={{ row: `d${w.draft_id}`, date: w.date } satisfies At}>{name}</Link>}
+      <span>{formatAmount(w.amount)}</span></div>
+      <small>{`${w.kind === 'credit' ? 'Credit note, ' : ''}${w.kind === 'credit' ? state.toLowerCase() : state}`}</small></div>
   );
+}
+
+/** F4.79: one invoice opened, read only: its bar, its paper, what it booked or what is left of it. `onPay`, `onCredit`: for the accountant (F4.81, F4.84);
+ * `onSubmit`, `onDiscard`: a purchase's draft, for its maker (F4.87). */
+export function InvoiceView({ o, busy, pinged, onRemind, onWithdraw, onPay, onCredit, onSubmit, onDiscard }: {
+  o: Opened; busy: boolean; pinged: boolean; onRemind: (() => void) | null; onWithdraw: (() => void) | null; onPay: (() => void) | null;
+  onCredit: ((id: string | null) => void) | null; onSubmit: (() => void) | null; onDiscard: ((reason: string) => void) | null;
+}) {
+  const [discarding, setDiscarding] = useState(false);
+  const sale = o.kind === 'sale';
   const left = o.document_id ? <Paper key={o.document_id} id={o.document_id} name={o.number ?? 'Invoice'} foot="" /> : <Written o={o} />;
   const paid = o.open !== null && isZero(o.open);
   const status = o.reversed ? 'Reversed' : WAITS[o.draft.status] ?? '';
   const middle = o.entry && !o.reversed ? (
     <>
       <Mark is={paid ? 'same' : o.late === null ? 'open' : 'differs'} label={paid ? (isZero(o.settled) ? 'Credited' : 'Paid') : `${formatAmount(o.open ?? o.ttc)} left`} />
-      {onRemind ? <button type="button" className="nv-act" disabled={busy} onClick={onRemind}>Remind</button> : null}
+      {onPay && !paid ? <button type="button" className="nv-act" disabled={busy} onClick={onPay}>Record payment</button> : null}
+      {onRemind ? <button type="button" className={onPay ? 'nv-gh' : 'nv-act'} disabled={busy} onClick={onRemind}>Remind</button> : null}
       {sale && o.late !== null && o.reminded ? <span className="nv-say waits">Reminded today{pinged ? <span className="iv-ping" aria-hidden="true"><i className="wave"></i><i className="wave"></i><i className="wave"></i></span> : null}</span> : null}
+      {onCredit && o.creditable ? <button type="button" className="nv-gh" disabled={busy} onClick={() => { onCredit(null); }}>Credit note</button> : null}
     </>
   ) : (
     <>
       <Mark is="waits" label={status} />
+      {onSubmit ? <button type="button" className="nv-act" disabled={busy} onClick={onSubmit}>{o.draft.status === 'rejected' ? 'Submit again' : 'Submit'}</button> : null}
+      {onDiscard ? <button type="button" className="nv-gh" disabled={busy} onClick={() => { setDiscarding(true); }}>Discard</button> : null}
       {onWithdraw ? <button type="button" className="nv-act" disabled={busy} onClick={onWithdraw}>Withdraw</button> : null}
       <Link className="nv-gh" to="/journal" state={(o.entry ? { row: `e${o.entry.id}`, date: o.entry.date } : { row: `d${o.draft.id}`, date: o.posting_date }) satisfies At}>Open in Journal</Link>
     </>
@@ -70,16 +87,16 @@ export function InvoiceView({ o, busy, pinged, onRemind, onWithdraw }: { o: Open
         <div><em>Paid</em>{o.settled_by.map((s) => (
           <div key={`${s.entry_id}`} className="nv-e"><div><Link to="/journal" state={{ row: `e${s.entry_id}`, date: s.entry_date } satisfies At}>{s.ref}</Link><span>{formatAmount(s.amount)}</span></div>
             <small>{`${formatDate(s.date)}, ${s.letter === null ? 'credit note' : `letter ${s.letter}`}`}</small></div>
-        ))}</div>
+        ))}{o.waiting.map((w) => <Way key={w.draft_id} w={w} onCredit={onCredit} />)}</div>
       </div>
       <div className={o.late === null ? 'nv-rest even' : 'nv-rest'}><span>Left to pay</span><b>{formatAmount(o.open ?? o.ttc)}</b></div>
     </article>
-  ) : (
+  ) : discarding && onDiscard ? <DiscardCard busy={busy} refused={null} onCancel={() => { setDiscarding(false); }} onDiscard={onDiscard} /> : (
     <article className="nv-card" aria-label="What it books">
       <h3>{o.reversed ? 'What it had booked' : 'What it books'}</h3>
       <p>{`${sale ? 'Sales' : 'Purchases'} journal, ${day(o.posting_date)}, by ${firstName(o.draft.maker)}`}</p>
       <Books lines={o.lines} />
     </article>
   );
-  return <Stage label={o.number ?? o.piece_ref ?? 'Invoice'} life={life} left={left} middle={middle} right={right} />;
+  return <Stage label={o.number ?? o.piece_ref ?? 'Invoice'} life={<OwnLife o={o} />} left={left} middle={middle} right={right} />;
 }

@@ -7,11 +7,15 @@ import { formatAmount, formatDate, isZero, monthYear, plural, type Amount, type 
 import { Header, Pair } from '../../core/header/Header';
 import { BackIcon, EqualsIcon, NotEqualsIcon, PlusIcon, UnequalIcon } from '../../core/icons';
 import type { At } from '../../core/journal/JournalScreen';
+import type { ToInvoice } from '../../core/journal/rows';
 import { Refusal } from '../../core/Pages';
 import { firstName, type Session } from '../../core/session/session';
+import { CREDIT, CREDIT_DISCARD, CREDIT_SAVE, CreditDesk, creditArgs } from './CreditDesk';
 import { changeInvoice, dropInvoice, isChanged, NEW, newInvoice, openedInvoice, useInvoices, type InvoiceForm as Form, type Opened, type Typed } from './desk';
 import { InvoiceForm } from './InvoiceForm';
 import { InvoiceView } from './InvoiceView';
+import { PAY, PAY_SAVE, PaymentDesk } from './PaymentDesk';
+import type { CreditForm } from './settle';
 import { at, pc } from './Sheet';
 import { barOf, monthsOf, place, share, weight, type Invoice } from './timeline';
 import '../../core/journal/journal.css';
@@ -48,7 +52,7 @@ const SUBMIT = 'inv-submit';
 const DISCARD = 'inv-discard';
 const PARTY = 'inv-party';
 const WITHDRAW = 'inv-withdraw';
-const ACTIONS = [REMIND, MATCH, MAKE, SAVE, SUBMIT, DISCARD, PARTY, WITHDRAW] as const;
+const ACTIONS = [REMIND, MATCH, MAKE, SAVE, SUBMIT, DISCARD, PARTY, WITHDRAW, PAY, PAY_SAVE, CREDIT, CREDIT_SAVE, CREDIT_DISCARD] as const;
 /** P9.6: how long the payment takes to fold before its letter drops. */
 const FOLD = 450;
 const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -178,7 +182,7 @@ function usePage(side: Side): { page: Page | undefined; pages: string[]; setPage
 }
 
 /** F4.72: who owes what since when, on one timeline, customers or suppliers. */
-export function InvoicesScreen({ session }: { session: Session }) {
+export function InvoicesScreen({ session, at: to = null }: { session: Session; at?: ToInvoice | null }) {
   const customers = usePage('customers');
   const suppliers = usePage('suppliers');
   const [side, setSide] = useState<Side>('customers');
@@ -190,11 +194,26 @@ export function InvoicesScreen({ session }: { session: Session }) {
   const [matched, setMatched] = useState<Waiting | null>(null);
   // F4.77, F4.79: the invoice opened in place of the timeline: `new`, or its id
   const [opened, setOpened] = useState<string | null>(null);
+  // F4.81, F4.84: what is typed over the invoice opened: a payment, or a credit note, one taken up again by its id
+  const [settling, setSettling] = useState<{ what: 'payment' } | { what: 'credit'; id: string | null } | null>(null);
   const writes = session.role === 'accountant';
+  // F3.26: the invoice the Journal opens the screen on, or a credit note, which opens over its own invoice
+  const [coming, setComing] = useState(to?.invoice ?? null);
+  const note = useRpc<CreditForm | null>('inv', 'credit_form', writes && coming !== null ? creditArgs('', coming) : null);
+  if (coming !== null && (note !== undefined || !writes)) {
+    setComing(null);
+    setOpened(note ? note.invoice.id : coming);
+    if (note) setSettling({ what: 'credit', id: coming });
+  }
   const kept = useInvoices();
   const form = useRpc<Form>('inv', 'invoice_form', writes && opened !== null ? undefined : null);
   const o = useRpc<Opened>('inv', 'invoice_open', opened !== null && opened !== NEW ? { id: opened } : null);
   const editable = writes && o !== undefined && o.kind === 'sale' && o.draft.mine && ['draft', 'rejected'].includes(o.draft.status);
+  // R.4: a credit note no longer hers to change shows on its invoice
+  const again = useRpc<CreditForm | null>('inv', 'credit_form', settling?.what === 'credit' && settling.id !== null ? creditArgs('', settling.id) : null);
+  if (again?.note && !(again.note.draft.mine && ['draft', 'rejected'].includes(again.note.draft.status))) setSettling(null);
+  // the side of the invoice opened, whatever opened it
+  if (o && (o.kind === 'sale') !== (side === 'customers')) setSide(o.kind === 'sale' ? 'customers' : 'suppliers');
   // the same fields until something is typed
   const base = useMemo(() => (!form ? null : opened === NEW ? newInvoice(form) : o && editable ? openedInvoice(o, form) : null), [form, o, opened, editable]);
   const outcome = useOutcome(ACTIONS);
@@ -215,6 +234,7 @@ export function InvoicesScreen({ session }: { session: Session }) {
     // submitted or gone in another session: nothing typed of it can be sent any more
     if (o && !editable) dropInvoice(o.id);
     setOpened(id);
+    setSettling(null);
     setMatched(null);
     window.scrollTo({ top: 0 });
   };
@@ -292,10 +312,28 @@ export function InvoicesScreen({ session }: { session: Session }) {
       if (here()) changeInvoice(key, (t) => ({ ...t, customer: { id, text: name } }));
     }], () => peek<Form>('inv', 'invoice_form')?.customers.some((c) => c.id === id) ?? false).then(() => { if (id && here()) changeInvoice(key, (t) => ({ ...t, adding: null })); });
   };
+  // F4.87: a purchase has no fields here: its draft goes as it is, or is discarded, and its paper waits in the Inbox again (F2.4)
+  const submitPurchase = () => {
+    if (busy || !o) return;
+    void act(SUBMIT, [() => rpc('core', 'draft_finish', { id: o.draft.id, version: o.draft.version, action: 'submit' })], () => peek<Opened>('inv', 'invoice_open', { id: key })?.draft.status === 'submitted');
+  };
+  const settle = (s: typeof settling) => { if (!outcome.busy) { setSettling(s); window.scrollTo({ top: 0 }); } };
   const one = () => {
     const title = opened === NEW ? 'New invoice' : o?.number ?? o?.piece_ref ?? '';
     const who = opened === NEW ? (typed?.customer.id ? `for ${typed.customer.text}` : '') : o ? (o.entry ? o.party.name : o.kind === 'sale' ? `draft for ${o.party.name}` : `draft from ${o.party.name}`) : '';
     const refused = outcome.refused;
+    if (settling && o) {
+      const back = () => { setSettling(null); };
+      const name = o.number ?? '';
+      return (
+        <>
+          <div className="j-bar"><button type="button" className="nv-back" onClick={() => { settle(null); }}><BackIcon />{name}</button>
+            <span className="nv-name">{settling.what === 'payment' ? 'Record payment' : 'Credit note'}<span>{settling.what === 'credit' ? `on ${name}, ${o.party.name}` : `${o.kind === 'sale' ? 'from' : 'to'} ${o.party.name}`}</span></span></div>
+          {settling.what === 'payment' ? <PaymentDesk o={o} outcome={outcome} busy={busy} onDone={back} /> : <CreditDesk invoiceId={o.id} id={settling.id} outcome={outcome} busy={busy} onDone={back} />}
+        </>
+      );
+    }
+    const purchase = writes && o !== undefined && o.kind === 'purchase' && o.draft.mine && ['draft', 'rejected'].includes(o.draft.status);
     return (
       <>
         <div className="j-bar"><button type="button" className="nv-back" onClick={() => { show(null); }}><BackIcon />All invoices</button><span className="nv-name">{title}<span>{who}</span></span></div>
@@ -308,8 +346,10 @@ export function InvoicesScreen({ session }: { session: Session }) {
         ) : o && !editable ? (
           <>
             {refused ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
-            <InvoiceView o={o} busy={busy} pinged={outcome.moment && outcome.action === REMIND} onRemind={o.kind === 'sale' && o.late !== null && !o.reminded && session.role !== 'auditor' ? () => { remind(o.party.id); } : null}
-              onWithdraw={writes && o.draft.mine && o.draft.status === 'submitted' ? withdraw : null} />
+            <InvoiceView key={o.id} o={o} busy={busy} pinged={outcome.moment && outcome.action === REMIND} onRemind={o.kind === 'sale' && o.late !== null && !o.reminded && session.role !== 'auditor' ? () => { remind(o.party.id); } : null}
+              onWithdraw={writes && o.draft.mine && o.draft.status === 'submitted' ? withdraw : null}
+              onPay={writes ? () => { settle({ what: 'payment' }); } : null} onCredit={writes ? (id) => { settle({ what: 'credit', id }); } : null}
+              onSubmit={purchase ? submitPurchase : null} onDiscard={purchase ? discard : null} />
           </>
         ) : <section className="nv nv-wait" aria-busy="true" aria-label="Opening"></section>}
       </>
@@ -323,7 +363,7 @@ export function InvoicesScreen({ session }: { session: Session }) {
           mark={page.even ? <span className="pair-mark" role="img" aria-label="In sync"><EqualsIcon size={20} stroke="2.4" /></span>
             : <span className="pair-mark differs" role="img" aria-label="Out of sync"><NotEqualsIcon size={20} /></span>} />
       } />
-      {opened !== null ? one() : <>
+      {opened !== null || coming !== null ? one() : <>
       <div className="j-bar">
         <div role="tablist" aria-label="Side" className="j-tabs iv-sides">
           {SIDES.map((s) => <button key={s.key} type="button" className="j-tab" role="tab" aria-selected={side === s.key} onClick={() => { pick(s.key); }}>{s.name}</button>)}

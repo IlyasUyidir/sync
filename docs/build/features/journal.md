@@ -1,8 +1,8 @@
 # Journal screen
 
-Touches: `core/ledger.md`, `core/drafts.md`, `platform/frontend.md`
+Touches: `core/ledger.md`, `core/drafts.md`, `features/invoices.md`, `platform/frontend.md`
 
-SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reason`, `core_journal_month_reverses`, `core_journal_lines`, `core_journal_lines_fixes`, `core_account_month`, `core_journal_lines_finite`, `core_draft_editor`
+SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reason`, `core_journal_month_reverses`, `core_journal_lines`, `core_journal_lines_fixes`, `core_account_month`, `core_journal_lines_finite`, `core_draft_editor`, `core_journal_invoice`
 
 ## F3 Journal
 
@@ -31,6 +31,7 @@ SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reaso
 - F3.23: Drafts of other months: `core.journal_month()` lists apart, as `others`, every live draft dated outside the month, by date, in none of its counts or sums. Those before and those after it stand at the two ends of the day strip, with a dashed bar each (three at most) and their month's name, "Earlier" or "Later" when they are of several; an end without any does not show. Picked, an end shows its drafts in place of the week, month by month, and the panel shows one as any other draft. "Validate all" is of the month alone.
 - F3.24: "From a template", from a new draft: the templates of C7.29, each drawn as the T it books; its fields (party, date, piece reference, label, then its accounts, amounts and TVA codes); the lines it gives (`core.template_check`) before anything is written. Another template keeps the date, the reference, the label, the amounts with their code, an account it takes, and the party when it is of the same kind; it asks before it drops anything else typed or picked. "Blank draft" goes back with the date, the reference and the label; it asks first when anything else was typed or picked, as "Make the draft" does when lines were typed by hand before. "Make the draft" is one `core.draft_from_template`, and the editor opens on it (one that cannot be opened shows in the panel, and is not made again): the draft keeps its template, and with it the checks that go by it (an advance stays one).
 - F3.25: Another screen may open the Journal on one row, a draft or an entry (`d` or `e`, then its id) with its date: a draft, or an entry of the month, is picked as if by hand; an entry of another month opens in the List's panel (F3.22).
+- F3.26: A draft of an invoice or of a credit note names it (`meta.inv.invoice_id`), in the month's rows and in those of other months: "Edit" opens it in Invoices, where its lines are changed (F4.12), not in the line editor. A payment's draft names none and stays in the Journal.
 
 ## Tests
 
@@ -61,3 +62,4 @@ SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reaso
 - [F3-25] opened on a draft, on an entry of the month and on an entry of March, the panel shows each.
 - [F3-26] an amount typed for one template is there for another; to one that takes less, back to the blank draft, or made after lines typed by hand → it asks first; a draft made and not opened is not made twice.
 - [F3-27] a draft changed in another session since it was opened, submitted or discarded untouched → `SYNC-ECR-09`, as it was; what is typed while a submit waits is not taken.
+- [F3-28] "Edit" on a sale sent back → its fields in Invoices, submitted from there; on a credit note → its lines, over its invoice; on a purchase → sent or discarded; on a payment → the line editor.

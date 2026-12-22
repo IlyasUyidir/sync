@@ -322,3 +322,253 @@ test('F4-77 a customer made while its invoice waits, one account per line, a dat
   await page.getByRole('link', { name: 'Open in Journal', exact: true }).click();
   await expect(page.getByRole('complementary', { name: 'Selected entry' })).toContainText('INV-000019');
 });
+
+// ---- a payment and a credit note, typed over the invoice (F4.81 to F4.86)
+const table = (page: Page) => page.locator('.nv-t tbody tr');
+const booked2 = (page: Page) => page.getByRole('group', { name: 'Lines of its entry' });
+const lines = (db: string, where: string) => psql(db, `SELECT string_agg(concat_ws(' ', l.account_no, l.debit, l.credit), ' | ' ORDER BY l.line_no) FROM core.draft_line l JOIN core.draft_entry d ON d.id = l.draft_id WHERE ${where}`);
+/** Ilyas validates the draft with this piece reference. */
+function validated(db: string, piece: string): void {
+  const [id = '', version = ''] = psql(db, `SELECT id || ' ' || version FROM core.draft_entry WHERE piece_ref = '${piece}' AND status = 'submitted'`).split(' ');
+  expect(callAs(db, ILYAS, 'core', 'draft_approve', { id, version: Number(version) }).status).toBe(200);
+}
+
+test('F4-83 one transfer over two invoices: told as it is typed, kept, submitted in one go, then on its way on each', async ({ page }) => {
+  test.setTimeout(90_000);
+  const db = freshCopy('sync_june_0', 'f4_83');
+  const api = await open(page, db, AYA);
+  await button(page, 'Open FAC-2025-0010').click();
+  await button(page, 'Record payment').click();
+  // opened: this invoice in full, its proof still to type
+  await expect(field(page, 'Received')).toHaveValue('4 200,00');
+  await expect(page.getByText('Still to type', { exact: true })).toBeVisible();
+  await expect(button(page, 'Submit')).toBeDisabled();
+  await field(page, 'Received').fill('10000');
+  await field(page, 'Transfer reference').fill('VIR 204518');
+  await expect(field(page, 'Paid now, FAC-2025-0010')).toHaveValue('4 200,00');
+  await expect(field(page, 'Paid now, FAC-2025-0014')).toHaveValue('5 800,00');
+  await expect(table(page).nth(1)).toContainText('1 400,00');
+  await expect(booked2(page)).toHaveText('Debit514110 000,00Banques (soldes débiteurs)Credit342110 000,00Clients');
+  await expect(page.getByRole('article', { name: 'What it books' })).toContainText('Hôtel Medina still owes1 400,00');
+  await expect(page.locator('.nv-dot.next')).toHaveText('C');
+  await expect(page.getByText('Same total', { exact: true })).toBeVisible();
+  // left out, its money is over
+  await page.getByRole('checkbox', { name: /FAC-2025-0014/ }).uncheck();
+  await expect(page.getByText('5 800,00 more', { exact: true })).toBeVisible();
+  await expect(page.getByRole('article', { name: 'What it books' })).toContainText('5 800,00 stays on their account');
+  await page.getByRole('checkbox', { name: /FAC-2025-0014/ }).check();
+  await expect(field(page, 'Paid now, FAC-2025-0014')).toHaveValue('5 800,00');
+  await field(page, 'Paid now, FAC-2025-0014').fill('9000');
+  await expect(page.getByRole('listitem').filter({ hasText: 'SYNC-INV-09' })).toContainText('FAC-2025-0014: amount is more than what remains to match (7 200,00)');
+  await expect(button(page, 'Submit')).toBeDisabled();
+  await field(page, 'Paid now, FAC-2025-0014').fill('');
+  await field(page, 'Date').click();
+  await expect(field(page, 'Paid now, FAC-2025-0014')).toHaveValue('5 800,00');
+  // in the cash: no proof, the cash account
+  await button(page, 'Cash').click();
+  await expect(booked2(page)).toContainText('5161');
+  await expect(field(page, 'Transfer reference')).toHaveCount(0);
+  await button(page, 'Transfer').click();
+  await expect(booked2(page)).toContainText('5141');
+  expect(psql(db, "SELECT count(*) FROM core.draft_entry WHERE label = 'Payment Hôtel Medina' AND status = 'draft'")).toBe('0');
+
+  // kept while another page shows, and nothing sent
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(page.locator('.nv')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Invoices', exact: true }).click();
+  await button(page, 'Open FAC-2025-0010').click();
+  await button(page, 'Record payment').click();
+  await expect(field(page, 'Transfer reference')).toHaveValue('VIR 204518');
+  await page.locator('input[type=file]').setInputFiles({ name: 'avis.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 avis de credit') });
+  await expect(page.getByText('avis.pdf', { exact: true })).toBeVisible();
+  await button(page, 'Submit').click();
+  const card = page.getByRole('article', { name: 'What is left' });
+  await expect(card).toContainText('VIR 2045184 200,00Waits for a stamp');
+  await expect(card).toContainText('Left to pay4 200,00');
+  expect(api.calls.filter((c) => ['payment_draft', 'draft_submit'].includes(c))).toEqual(['payment_draft', 'draft_submit']);
+  expect(lines(db, "d.piece_ref = 'VIR 204518'")).toBe('5141 10000.00 0.00 | 3421 0.00 10000.00');
+  expect(psql(db, "SELECT c.filename FROM core.document c JOIN core.draft_entry d ON d.document_id = c.id WHERE d.piece_ref = 'VIR 204518'")).toBe('avis.pdf');
+
+  // recorded again by mistake: nothing is left to give
+  await button(page, 'Record payment').click();
+  await expect(table(page).first()).toContainText('4 200,00 waits');
+  await expect(field(page, 'Transfer reference')).toHaveValue('');
+  await expect(page.getByText('Still to type', { exact: true })).toBeVisible();
+  await button(page, 'Cancel').click();
+  validated(db, 'VIR 204518');
+  await open(page, db, OMAR);
+  await expect(bar(page, 'FAC-2025-0010')).toContainText('paid');
+  await expect(bar(page, 'FAC-2025-0014')).toContainText('1 400,00 left');
+  await button(page, 'Open FAC-2025-0014').click();
+  await expect(page.locator('.nv-dot')).toHaveText(['C']);
+  await expect(button(page, /^(Record payment|Credit note)$/)).toHaveCount(0);
+});
+
+test('F4-84 a credit note on some lines: told, submitted, sent back, taken up again from its invoice', async ({ page }) => {
+  test.setTimeout(90_000);
+  const db = freshCopy('sync_june_0', 'f4_84');
+  const made = callAs(db, AYA, 'inv', 'invoice_create', { invoice: { kind: 'sale', party_id: party(db, 'Acme SARL'), invoice_date: '2025-06-28', items: [
+    { description: 'Meeting chairs', quantity: 12, unit_price: 450, tva_code: 'T20', account_no: '7111' }, { description: 'Side tables', quantity: 4, unit_price: 300, discount_pct: 10, tva_code: 'T20', account_no: '7111' }] } });
+  expect(made.status, made.body).toBe(200);
+  expect(callAs(db, AYA, 'core', 'draft_submit', { id: psql(db, "SELECT id FROM core.draft_entry WHERE piece_ref = 'INV-000020'") }).status).toBe(200);
+  validated(db, 'INV-000020');
+  const api = await open(page, db, AYA);
+  await button(page, 'Open FAC-2025-0019').click();
+  await button(page, 'Credit note').click();
+  await expect(page.getByText('Which lines?', { exact: true })).toBeVisible();
+  await field(page, 'Credited, Meeting chairs, line 1').fill('3');
+  await field(page, 'Why, printed on it').fill('3 chairs came broken');
+  await expect(sums(page)).toHaveText('Before TVA1 350,00TVA 20 %270,00Total1 620,00');
+  const card = page.getByRole('article', { name: 'What it books' });
+  await expect(card).toContainText('Left to pay7 776,00 before6 156,00');
+  await expect(page.getByText('Same total', { exact: true })).toBeVisible();
+  await field(page, 'Credited, Meeting chairs, line 1').fill('13');
+  await expect(page.getByRole('alert')).toContainText('SYNC-INV-17');
+  await expect(page.getByText('To fix', { exact: true })).toBeVisible();
+  await button(page, 'Credit the whole invoice').click();
+  await expect(sums(page)).toContainText('7 776,00');
+  await field(page, 'Credited, Side tables, line 2').fill('');
+  await field(page, 'Credited, Meeting chairs, line 1').fill('3');
+  await expect(sums(page)).toContainText('1 620,00');
+  await button(page, 'Submit').click();
+  const left = page.getByRole('article', { name: 'What is left' });
+  await expect(left).toContainText('INV-0000211 620,00Credit note, waits for a stamp');
+  expect(lines(db, "d.piece_ref = 'INV-000021'")).toBe('7111 1350.00 0.00 | 4455 270.00 0.00 | 3421 0.00 1620.00');
+  expect(api.calls.filter((c) => c === 'credit_note_create')).toHaveLength(1);
+
+  await test.step('sent back: its maker takes it up from the invoice, lowers the price, submits in one go', async () => {
+    const [id = '', version = ''] = psql(db, "SELECT id || ' ' || version FROM core.draft_entry WHERE piece_ref = 'INV-000021'").split(' ');
+    expect(callAs(db, ILYAS, 'core', 'draft_reject', { id, version: Number(version), reason: 'We agreed on 100,00 off each' }).status).toBe(200);
+    await open(page, db, AYA);
+    await button(page, 'Open FAC-2025-0019').click();
+    await expect(left).toContainText('Credit note, sent back');
+    await button(page, 'INV-000021').click();
+    await expect(page.getByRole('note')).toHaveText('Sent back by IlyasWe agreed on 100,00 off each');
+    await expect(field(page, 'Credited, Meeting chairs, line 1')).toHaveValue('3');
+    await expect(button(page, 'Save only')).toBeDisabled();
+    await field(page, 'Price, Meeting chairs, line 1').fill('100');
+    await expect(sums(page)).toContainText('360,00');
+    await expect(button(page, 'Submit again')).toBeEnabled();
+    await button(page, 'Submit again').click();
+    await expect(left).toContainText('360,00Credit note, waits for a stamp');
+    validated(db, 'INV-000021');
+    await open(page, db, AYA);
+    await button(page, 'Open FAC-2025-0019').click();
+    await expect(left).toContainText('Left to pay7 416,00');
+    await expect(left).toContainText('credit note');
+  });
+
+  await test.step('another, saved only, then discarded; on a phone the page does not scroll sideways', async () => {
+    await button(page, 'Credit note').click();
+    await expect(table(page).first()).toContainText('5 100,00 left to credit');
+    await button(page, 'Credit all that is left').click();
+    await expect(sums(page)).toContainText('7 416,00');
+    await page.setViewportSize({ width: 390, height: 900 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await button(page, 'Save only').click();
+    await expect(left).toContainText('Credit note, not submitted');
+    await button(page, 'INV-000022').click();
+    await button(page, 'Discard').click();
+    await page.getByRole('article', { name: 'Discard' }).getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(left).not.toContainText('INV-000022');
+    expect(status(db, 'INV-000022')).toBe('discarded');
+  });
+});
+
+test('F4-85 a supplier paid by cheque, then credited under its number; a submit refused leaves the draft on its way', async ({ page }) => {
+  test.setTimeout(90_000);
+  const db = freshCopy('sync_june_0', 'f4_85');
+  await open(page, db, AYA);
+  await page.getByRole('tab', { name: 'Suppliers', exact: true }).click();
+  await button(page, 'Open AL-851').click();
+  await button(page, 'Record payment').click();
+  await field(page, 'Paid').fill('1000');
+  await button(page, 'Cheque').click();
+  await field(page, 'Cheque number').fill('000418');
+  await expect(booked2(page)).toHaveText('Debit44111 000,00FournisseursCredit51411 000,00Banques (soldes débiteurs)');
+  await expect(page.getByRole('article', { name: 'What it books' })).toContainText('You still owe Atlas Logistique4 400,00');
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(button(page, 'Submit')).toBeEnabled();
+  // June is closed while she types: the draft is made, its submit is refused
+  psql(db, "SET session_replication_role = replica; UPDATE core.period SET status = 'closed' WHERE starts_on = '2025-06-01'");
+  await button(page, 'Submit').click();
+  await expect(page.getByRole('alert')).toContainText('SYNC-ECR-06');
+  const left = page.getByRole('article', { name: 'What is left' });
+  await expect(left).toContainText('0004181 000,00Not submitted');
+  expect(psql(db, "SELECT count(*) FROM core.draft_entry WHERE piece_ref = '000418'")).toBe('1');
+  // opened again, the form does not say the old refusal: the database says why, of what is typed now
+  await button(page, 'Record payment').click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'SYNC-ECR-06' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await button(page, 'Cancel').click();
+  await page.getByRole('link', { name: '000418', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: 'Selected entry' })).toContainText('000418');
+  psql(db, "SET session_replication_role = replica; UPDATE core.period SET status = 'open' WHERE starts_on = '2025-06-01'");
+
+  await open(page, db, AYA);
+  await page.getByRole('tab', { name: 'Suppliers', exact: true }).click();
+  await button(page, 'Open AL-851').click();
+  await button(page, 'Credit note').click();
+  await button(page, 'Credit the whole invoice').click();
+  await expect(sums(page)).toContainText('2 520,00');
+  await expect(button(page, 'Submit')).toBeDisabled();
+  await field(page, 'Its number').fill('AV-77');
+  await button(page, 'Submit').click();
+  await expect(left).toContainText('AV-772 520,00Credit note, waits for a stamp');
+  expect(psql(db, "SELECT supplier_number FROM inv.invoice WHERE kind = 'purchase_credit'")).toBe('AV-77');
+});
+
+test('F3-28 "Edit" in the Journal opens an invoice\'s draft in Invoices, a credit note on its lines, a purchase to send or discard; a payment\'s stays there', async ({ page }) => {
+  test.setTimeout(90_000);
+  const db = freshCopy('sync_june_0', 'f3_28');
+  const sale = psql(db, "SELECT n.invoice_id FROM inv.invoice_number n WHERE n.ref = 'FAC-2025-0017'");
+  sentBack(db);
+  for (const [fn, args] of [
+    ['credit_note_create', { invoice_id: sale, note: { invoice_date: '2025-06-27', items: [{ line_no: 1, unit_price: 600 }] } }],
+    ['invoice_create', { invoice: { kind: 'purchase', party_id: party(db, 'Atlas Logistique'), supplier_number: 'AL-950', invoice_date: '2025-06-27', items: [{ description: 'Transport', quantity: 1, unit_price: 100, tva_code: 'T20', account_no: '6142' }] } }],
+    ['payment_draft', { party_id: party(db, 'Sahara Foods'), allocate: [{ invoice_id: sale, amount: 500 }], method: 'transfer', reference: 'VIR-Z', date: '2025-06-27' }],
+  ] as const) {
+    const r = callAs(db, AYA, 'inv', fn, args);
+    expect(r.status, r.body).toBe(200);
+  }
+  const edit = async (piece: string, day: RegExp) => {
+    await page.getByRole('link', { name: 'Journal', exact: true }).click();
+    await page.getByTitle(day).click();
+    await page.getByRole('button', { name: new RegExp(`^${piece}`) }).click();
+    await page.getByRole('complementary', { name: 'Selected entry' }).getByText('Edit', { exact: true }).click();
+  };
+  const api = await open(page, db, AYA);
+  await edit('INV-000019', /^24 June/);
+  await expect(page.getByRole('note')).toContainText('The price we agreed is 5 500,00');
+  await field(page, 'Price, line 1').fill('5500');
+  await expect(sums(page)).toContainText('6 600,00');
+  await button(page, 'Submit again').click();
+  await expect(page.getByText('Waits for a stamp', { exact: true })).toBeVisible();
+  expect(status(db, 'INV-000019')).toBe('submitted');
+
+  await edit('INV-000020', /^27 June/);
+  await expect(field(page, 'Price, Goods, line 1')).toHaveValue('600,00');
+  await expect(sums(page)).toContainText('720,00');
+  await button(page, 'FAC-2025-0017').click();
+  await expect(page.getByRole('article', { name: 'What is left' })).toContainText('Credit note, not submitted');
+
+  await edit('AL-950', /^27 June/);
+  await expect(page.locator('.header-headline')).toHaveText('You owe');
+  await expect(page.getByText('Not submitted', { exact: true })).toBeVisible();
+  await button(page, 'Submit').click();
+  await expect(page.getByText('Waits for a stamp', { exact: true })).toBeVisible();
+  await button(page, 'Withdraw').click();
+  await button(page, 'Discard').click();
+  await field(page, 'Why discard it (optional)').fill('Not ours');
+  await page.getByRole('article', { name: 'Discard' }).getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Aged balance' })).toBeVisible();
+  expect(status(db, 'AL-950')).toBe('discarded');
+
+  await edit('VIR-Z', /^27 June/);
+  await expect(page.getByRole('region', { name: 'Draft' })).toBeVisible();
+  await expect(field(page, 'Piece reference')).toHaveValue('VIR-Z');
+  expect(api.calls.filter((c) => c === 'draft_open')).toHaveLength(1);
+});

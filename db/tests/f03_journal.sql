@@ -107,6 +107,7 @@ BEGIN
                                     WHERE u.role = 'finance_manager' AND u.active), 'who may validate it: the finance managers');
   r := m #> '{rows,2}';
   RETURN NEXT is(r ->> 'receipt', 'true', 'a draft from a plugin has its receipt there');
+  RETURN NEXT is(ARRAY[r ->> 'invoice_id', m #>> '{rows,1,invoice_id}'], ARRAY['00000000-0000-0000-0000-000000000001', NULL], 'and names its invoice, if it is of one');
   UPDATE core.draft_entry SET document_id = t.must('aya', t.upload($q$'%PDF-1.4 journal'::bytea$q$, 'nour.pdf'))::uuid WHERE id = d;
   r := t.month() #> '{rows,1}';
   RETURN NEXT is(ARRAY[r ->> 'receipt', r ->> 'document'], ARRAY['true', 'nour.pdf'], 'a draft with a document: its receipt, and its file''s name');

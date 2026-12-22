@@ -4,6 +4,7 @@ import { createBrowserRouter, Navigate, RouterProvider, useLocation, type RouteO
 import './core/tokens.css';
 import './core/base.css';
 import { JournalScreen, type At } from './core/journal/JournalScreen';
+import type { ToInvoice } from './core/journal/rows';
 import { Failed, Settings, Unbuilt } from './core/Pages';
 import { PAGES, type Screen } from './core/routes';
 import { Shell, useSession } from './core/Shell';
@@ -26,7 +27,7 @@ function Inbox() {
 }
 
 function Invoices() {
-  return <InvoicesScreen session={useSession()} />;
+  return <InvoicesScreen session={useSession()} at={useLocation().state as ToInvoice | null} />;
 }
 
 // P8.6: every route; the shell lets each role open only its own (F1.10). A screen whose slice is not built shows its title.

@@ -1,11 +1,9 @@
-// F4.77, F4.80: what is typed of each invoice, as its accountant types it and as the database takes it. It is kept outside
-// the screen, invoice by invoice, while another invoice or page shows, and goes with the session (F1.5).
-import { useSyncExternalStore } from 'react';
-import { currentEpoch } from '../../core/api/client';
+// F4.77, F4.80: what is typed of each invoice, as its accountant types it and as the database takes it.
 import { formatAmount, formatDate, isZero, type Amount, type IsoDate } from '../../core/format';
 import { accountText, NONE, type Chosen } from '../../core/journal/draft';
 import { amountArg, dateArg } from '../../core/journal/JournalList';
 import type { NewParty } from '../../core/journal/NewParty';
+import { keep } from './kept';
 
 export type Company = {
   name: string; address: string | null; city: string | null; ice: string | null; if_number: string | null; rc_number: string | null; tp_number: string | null; capital: Amount | null;
@@ -23,6 +21,10 @@ export type Told = {
   problems: { severity: 'block' | 'warn'; code: string | null; message: string }[];
 };
 export type Settled = { entry_id: number | string; ref: string; entry_date: IsoDate; date: IsoDate; amount: Amount; letter: string | null };
+/** F4.86: a payment's draft or a credit note on its way to an invoice. */
+export type Coming = {
+  kind: 'payment' | 'credit'; draft_id: string; credit_id: string | null; piece_ref: string | null; date: IsoDate; amount: Amount; status: string; mine: boolean;
+};
 /** F4.79: inv.invoice_open(). */
 export type Opened = {
   as_of: IsoDate; id: string; kind: 'sale' | 'purchase'; number: string | null; piece_ref: string | null; date: IsoDate; due: IsoDate; posting_date: IsoDate; days: number; terms: number;
@@ -31,6 +33,7 @@ export type Opened = {
   ht: Amount; taxes: Tax[]; ttc: Amount; lines: BookLine[]; document_id: string | null;
   draft: { id: string; version: number; status: string; mine: boolean; maker: string; reason: string | null; by: string | null };
   entry: { id: number | string; ref: string; date: IsoDate } | null; reversed: boolean; settled_by: Settled[]; total: Amount | null; settled: Amount; open: Amount | null; late: number | null; reminded: boolean;
+  waiting: Coming[]; creditable: boolean;
 };
 
 /** One line of the invoice; `account`: its own, once each line has one. */
@@ -43,32 +46,10 @@ export type Typed = {
 
 /** The key of the invoice that is not in the books yet. */
 export const NEW = 'new';
-const NOTHING: ReadonlyMap<string, Typed> = new Map();
-let desk: { epoch: number; kept: ReadonlyMap<string, Typed> } = { epoch: -1, kept: NOTHING };
-const subs = new Set<() => void>();
-const current = () => (desk.epoch === currentEpoch() ? desk.kept : NOTHING);
-
-/** Changes what is typed of an invoice: what it holds now, else `blank`; null: nothing is kept of it any more. */
-export function changeInvoice(id: string, f: (t: Typed) => Typed | null, blank?: Typed): void {
-  const t = current().get(id) ?? blank;
-  if (!t) return;
-  const next = f(t);
-  const kept = new Map(current());
-  if (next) kept.set(id, next); else kept.delete(id);
-  desk = { epoch: currentEpoch(), kept };
-  subs.forEach((s) => { s(); });
-}
-
-export const dropInvoice = (id: string) => { changeInvoice(id, () => null); };
-
-export function useInvoices(): ReadonlyMap<string, Typed> {
-  return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, current);
-}
-
-// a page closed or reloaded would lose what was typed: the browser asks first
-window.addEventListener('beforeunload', (e) => {
-  if (current().size) e.preventDefault();
-});
+const desk = keep<Typed>();
+export const changeInvoice = desk.change;
+export const dropInvoice = desk.drop;
+export const useInvoices = desk.use;
 
 let keys = 0;
 const nextKey = () => { keys += 1; return keys; };

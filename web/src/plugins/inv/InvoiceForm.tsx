@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import type { Said } from '../../core/api/action';
 import { formatAmount, formatDate, type IsoDate } from '../../core/format';
 import { CrossIcon, PlusIcon } from '../../core/icons';
@@ -8,9 +8,8 @@ import { accountText, type Option } from '../../core/journal/draft';
 import { amountArg, dateArg } from '../../core/journal/JournalList';
 import { NewPartyCard } from '../../core/journal/NewParty';
 import { useCheck } from '../../core/journal/useCheck';
-import { Refusal } from '../../core/Pages';
 import { blankRow, invoiceOf, isBlankRow, numberArg, owes, withBlank, type InvoiceForm as Form, type Opened, type Told, type Typed, type TypedRow } from './desk';
-import { Books, day, Head, Law, Life, Mark, Stage, Sums, where } from './Sheet';
+import { Books, day, DiscardCard, Head, Law, Life, Mark, Problems, Stage, Sums, where } from './Sheet';
 
 /** F4.77, F4.80: a sale written on the invoice itself, what it books beside it. `o`: the draft it changes, null for a new one. */
 export function InvoiceForm({ typed, o, form, changed, stale, busy, held, refused, partyRefused, onTyped, onReload, onAddParty, onMake, onSave, onSubmit, onDiscard, onCancel }: {
@@ -19,7 +18,7 @@ export function InvoiceForm({ typed, o, form, changed, stale, busy, held, refuse
   onMake: (invoice: Record<string, unknown>) => void; onSave: (invoice: Record<string, unknown>) => void; onSubmit: (invoice: Record<string, unknown>) => void;
   onDiscard: (reason: string) => void; onCancel: () => void;
 }) {
-  const [discarding, setDiscarding] = useState<string | null>(null);
+  const [discarding, setDiscarding] = useState(false);
   const read = invoiceOf(typed);
   const check = useCheck<Told>('invoice_check', read ? JSON.stringify({ invoice: read.invoice, id: o?.id ?? null }) : null, busy, 'inv');
   const told = read ? check.answer : null;
@@ -100,9 +99,6 @@ export function InvoiceForm({ typed, o, form, changed, stale, busy, held, refuse
     </form>
   );
 
-  const said: ReactNode = refused ? <Refusal sentence={refused.sentence} code={refused.code} />
-    : check.refused ? <Refusal sentence={check.refused.sentence} code={check.refused.code} />
-      : told?.problems.length ? <ul className="nv-todo">{told.problems.map((p) => <li key={p.message} className={p.severity}>{p.message}{p.code ? <small>{p.code}</small> : null}</li>)}</ul> : null;
   const booking = (
     <article className="nv-card" aria-label="What it books">
       <h3>What it books</h3>
@@ -115,25 +111,13 @@ export function InvoiceForm({ typed, o, form, changed, stale, busy, held, refuse
       {typed.split ? <button type="button" className="nv-add" onClick={() => { onTyped((t) => ({ ...t, split: false, account: t.rows[0]?.account.id ? t.rows[0].account : t.account })); }}>One account for all</button>
         : <button type="button" className="nv-add" onClick={() => { onTyped((t) => ({ ...t, split: true, rows: t.rows.map((r) => ({ ...r, account: t.account })) })); }}>One account per line</button>}
       <Books lines={told?.lines ?? []} old={told !== null && old} />
-      {said}
+      <Problems refused={refused ?? check.refused} problems={told?.problems ?? []} />
     </article>
   );
   const right = typed.adding ? (
     <NewPartyCard typed={typed.adding} what="customer" busy={busy} refused={partyRefused} onTyped={(more) => { onTyped((t) => (t.adding ? { ...t, adding: { ...t.adding, ...more } } : t)); }}
       onCancel={() => { change({ adding: null }); }} onAdd={onAddParty} />
-  ) : discarding !== null ? (
-    <article className="nv-card" aria-label="Discard">
-      <div className="reason nv-reason">
-        <label className="reason-label" htmlFor="nv-discard">Why discard it (optional)</label>
-        <textarea id="nv-discard" value={discarding} autoFocus onChange={(e) => { setDiscarding(e.target.value); }}></textarea>
-        {refused ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
-        <div className="sel-actions">
-          <button type="button" className="j-out" onClick={() => { setDiscarding(null); }}>Cancel</button>
-          <button type="button" className="j-outv" disabled={busy} onClick={() => { onDiscard(discarding); }}>Discard</button>
-        </div>
-      </div>
-    </article>
-  ) : booking;
+  ) : discarding ? <DiscardCard busy={busy} refused={refused} onCancel={() => { setDiscarding(false); }} onDiscard={onDiscard} /> : booking;
 
   const send = (f: (invoice: Record<string, unknown>) => void) => () => { if (read && ready) f(read.invoice); };
   const middle = (
@@ -145,7 +129,7 @@ export function InvoiceForm({ typed, o, form, changed, stale, busy, held, refuse
       {o === null ? <button type="button" className="nv-gh" disabled={busy} onClick={onCancel}>Cancel</button> : (
         <>
           <button type="button" className="nv-gh" disabled={!ready || !changed} onClick={send(onSave)}>Save only</button>
-          <button type="button" className="nv-gh" disabled={busy} onClick={() => { setDiscarding(''); }}>Discard</button>
+          <button type="button" className="nv-gh" disabled={busy} onClick={() => { setDiscarding(true); }}>Discard</button>
         </>
       )}
     </>
