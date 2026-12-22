@@ -1715,3 +1715,87 @@ BEGIN
                                                  GROUP BY item_date) x$q$, t.prep('2025-06-01', '2025-06-30'))),
                  '2025-06-10 500.00, 2025-06-12 500.00', 'Atlas loses its 500,00 on each day, Medina keeps its own');
 END $$;
+
+CREATE FUNCTION test."F6-90 the payment of a return pays its whole TVA due, from the bank or the cash"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  r uuid;
+  d uuid;
+  x record;
+  s t.result;
+  b text := 'A TVA payment moves the whole TVA due, 1 000,00, out of a bank or cash account (SYNC-TVA-18)';
+BEGIN
+  PERFORM t.pay(t.sale(jsonb_build_array(t.sitem(5000))), '2025-06-20');
+  r := t.vmonth('2025-06-01');
+  PERFORM t.must('aya', format('SELECT tva.record_filing(%L, ''2025-07-09'', ''S-9'')', r));
+  d := t.must('aya', format('SELECT tva.payment_draft(%L, ''BQ'')', r))::uuid;
+  RETURN NEXT is(t.lines(d), '4456 D 1000.00 | 5141 C 1000.00', 'as made');
+  FOR x IN SELECT * FROM (VALUES
+      ('charged to an expense', NULL, '[{"account_no": "6125", "debit": 1000}, {"account_no": "5141", "credit": 1000}]'),
+      ('of another amount', NULL, '[{"account_no": "4456", "debit": 1}, {"account_no": "5141", "credit": 1}]'),
+      ('of more than is due', NULL, '[{"account_no": "4456", "debit": 1001}, {"account_no": "5141", "credit": 1001}]'),
+      ('taken back on another line', NULL, '[{"account_no": "4456", "debit": 1000}, {"account_no": "5141", "credit": 1000}, {"account_no": "5141", "debit": 999}, {"account_no": "4456", "credit": 999}]'),
+      ('put back on the TVA due from an expense', NULL, '[{"account_no": "4456", "debit": 1000}, {"account_no": "5141", "credit": 1000}, {"account_no": "6125", "debit": 999}, {"account_no": "4456", "credit": 999}]'),
+      ('with nothing leaving the bank', NULL, '[{"account_no": "4456", "debit": 1000}, {"account_no": "7111", "credit": 1000}]'),
+      ('in the cash journal, from the bank', 'CAI', '[{"account_no": "4456", "debit": 1000}, {"account_no": "5141", "credit": 1000}]'),
+      ('in a journal with no money', 'OD', '[{"account_no": "4456", "debit": 1000}, {"account_no": "5141", "credit": 1000}]')) v(what, journal, lines) LOOP
+    RETURN NEXT is((t.reopen(d, jsonb_build_object('lines', x.lines::jsonb, 'journal', coalesce(x.journal, 'BQ')))).message, 'Blocked by: ' || b, x.what || ': not saved');
+    -- the same by direct writes (C7.4), in a call that is undone
+    BEGIN
+      PERFORM t.must('aya', format('UPDATE core.draft_entry SET journal_code = %L WHERE id = %L', coalesce(x.journal, 'BQ'), d));
+      PERFORM t.must('aya', format('DELETE FROM core.draft_line WHERE draft_id = %L', d));
+      PERFORM t.must('aya', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit)
+        SELECT %L, n, l ->> 'account_no', coalesce((l ->> 'debit')::numeric, 0), coalesce((l ->> 'credit')::numeric, 0) FROM jsonb_array_elements(%L) WITH ORDINALITY g(l, n)$q$, d, x.lines));
+      s := t.run('aya', format('SELECT core.draft_submit(%L)', d));
+      RAISE EXCEPTION USING ERRCODE = 'TT000';
+    EXCEPTION WHEN SQLSTATE 'TT000' THEN NULL;
+    END;
+    -- (the detail lists every blocker, C7.19)
+    RETURN NEXT is(s.code IS NOT NULL AND strpos(s.detail, b) > 0, true, x.what || ', by hand: not submitted');
+  END LOOP;
+  -- the bank's fee joins it
+  RETURN NEXT is((t.reopen(d, '{"label": "TVA of June", "lines": [{"account_no": "4456", "debit": 1000}, {"account_no": "6147", "debit": 10}, {"account_no": "5141", "credit": 1010}]}')).code, NULL,
+                 'with the bank''s fee: saved');
+  -- one submitted before the check was there is stopped at the validation
+  DELETE FROM core.draft_check WHERE code = 'tva_drafts';
+  PERFORM t.must('aya', format($q$UPDATE core.draft_line SET account_no = '6125' WHERE draft_id = %L AND account_no = '4456'$q$, d));
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+  INSERT INTO core.draft_check (code, plugin, fn) VALUES ('tva_drafts', 'tva', 'tva.check_drafts(uuid, text)');
+  RETURN NEXT is((t.run('ilyas', t.approve(d))).code, 'SYNC-TVA-18', 'submitted all the same: not validated');
+  PERFORM t.must('aya', format('SELECT core.draft_withdraw(%L)', d));
+  PERFORM t.must('aya', format($q$UPDATE core.draft_line SET account_no = '4456' WHERE draft_id = %L AND account_no = '6125'$q$, d));
+  RETURN NEXT ok(t.post_draft(d) IS NOT NULL, 'mended, it validates');
+  -- its reversal carries its lines the other way round
+  d := t.must('aya', format('SELECT core.entry_reverse(%s)', (SELECT id FROM core.entry WHERE draft_id = d)))::uuid;
+  RETURN NEXT ok(t.post_draft(d) IS NOT NULL, 'and is reversed');
+END $$;
+
+CREATE FUNCTION test."F6-91 the non-deductible draft moves the whole refused tax to expenses"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.buy('Atlas', 'C-1', jsonb_build_array(t.pitem(5833.33)), '2025-06-02');
+  r uuid;
+  d uuid;
+  x record;
+  b text := 'The non-deductible TVA, 1 166,67, goes whole from the deductible TVA to expense accounts (SYNC-TVA-19)';
+BEGIN
+  PERFORM t.pay(i, '2025-06-10', NULL, 'cash');
+  r := t.vmonth('2025-06-01');
+  d := t.must('aya', format('SELECT tva.nonded_draft(%L, ''6111'')', r))::uuid;
+  RETURN NEXT is(t.lines(d), '6111 D 1166.67 | 34552 C 1166.67', 'as made');
+  FOR x IN SELECT * FROM (VALUES
+      ('of another amount', '[{"account_no": "6111", "debit": 1}, {"account_no": "34552", "credit": 1}]'),
+      ('off the tax of the assets', '[{"account_no": "6111", "debit": 1166.67}, {"account_no": "34551", "credit": 1166.67}]'),
+      ('and some of the assets'' tax', '[{"account_no": "6111", "debit": 1176.67}, {"account_no": "34552", "credit": 1166.67}, {"account_no": "34551", "credit": 10}]'),
+      ('off no tax account', '[{"account_no": "6111", "debit": 1166.67}, {"account_no": "7111", "credit": 1166.67}]'),
+      ('on an account that is no expense', '[{"account_no": "4456", "debit": 1166.67}, {"account_no": "34552", "credit": 1166.67}]'),
+      ('gone', '[]')) v(what, lines) LOOP
+    RETURN NEXT is((t.reopen(d, jsonb_build_object('lines', x.lines::jsonb))).message, 'Blocked by: ' || b, x.what || ': not saved');
+  END LOOP;
+  PERFORM t.must('aya', format($q$UPDATE core.draft_line SET account_no = '4456' WHERE draft_id = %L AND account_no = '6111'$q$, d));
+  RETURN NEXT ok((t.run('aya', format('SELECT core.draft_submit(%L)', d))).message
+                   LIKE '%' || b || '%', 'by hand: not submitted');
+  RETURN NEXT is((t.reopen(d, '{"lines": [{"account_no": "6111", "debit": 1000}, {"account_no": "6125", "debit": 166.67}, {"account_no": "34552", "credit": 1166.67}]}')).code, NULL,
+                 'shared between two expenses: saved');
+  RETURN NEXT ok(t.post_draft(d) IS NOT NULL, 'and validates');
+END $$;

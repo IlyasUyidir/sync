@@ -83,6 +83,12 @@ Areas: invoices
 SQL: `inv_reminder`, `inv_remind_party`
 Verify: A late customer is reminded at most once a day, only by an accountant or a finance manager, only while a sale of theirs is overdue, and a reminder never changes or goes.
 
+### invoices-advance
+Status: next
+Areas: invoices
+SQL: `inv_advance_whole`
+Verify: An advance's draft cannot be validated as anything but an advance, whole on 4421 with its TVA code, by a save or by a direct write, and one that is right, bank fee or reversal included, is never refused.
+
 ### tva
 Status: done
 Areas: tva
@@ -94,6 +100,12 @@ Status: next
 Areas: tva
 SQL: `tva_close`, `tva_refusals`, `tva_review`, `tva_cash_supplier`
 Verify: The fixes after the tva review keep F6 intact: the AN passes the lock wall and no other line does, no return is prepared for a closed year, and every refused preparation leaves one refusal row.
+
+### tva-drafts
+Status: next
+Areas: tva
+SQL: `tva_drafts`
+Verify: The payment and the non-deductible draft of a return cannot be validated with other accounts or amounts than the return gives, by a save or by a direct write, and one that is right, bank fee or reversal included, is never refused.
 
 ### bank
 Status: done
@@ -209,6 +221,7 @@ Bugs hide where one side says "I call X" and the other side does not match. Each
 ### posting
 Status: next
 Areas: drafts, ledger
+SQL: `core_drafts`, `core_draft_status_at`, `core_ledger`, `core_close_locks`
 Verify: The hand-over from a submitted draft to a posted entry: who may post, what is checked twice or never, and what two users acting together can do.
 
 ### invoice-posting

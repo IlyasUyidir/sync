@@ -24,9 +24,9 @@ STATUSES = ("next", "optional", "done")
 MAX_PART_TOKENS = 46500  # 46 000 until the Core API grew past it for the invoices part (46 007, Dec 2026)
 
 # Change these numbers only when a rule, test or error code is added on purpose.
-RULE_COUNT = 929
-TEST_COUNT = 582
-CODE_COUNT = 137
+RULE_COUNT = 930
+TEST_COUNT = 588
+CODE_COUNT = 140
 
 GUARDED = {"G5.3", "C1.12", "C1.19", "C2.17", "C8.4", "C8.23", "C10.2",
            "C12.2", "C12.10", "C13.8", "C16.6", "P5.3", "F5.14", "F5.24", "F5.39", "F6.10", "F6.39",

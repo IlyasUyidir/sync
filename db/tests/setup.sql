@@ -272,7 +272,7 @@ BEGIN
   SELECT min(x.n) INTO first FROM jsonb_array_elements(o -> 'lines') WITH ORDINALITY x(l, n) WHERE l ->> 'party_id' IS NULL AND l ->> 'account_no' !~ '^(3455|4455)';
   RETURN t.run('aya', format('SELECT core.draft_%s(%L, %L, %s)', fn,
     jsonb_build_object('journal', o ->> 'journal', 'date', o ->> 'date', 'label', o ->> 'label', 'piece_ref', o ->> 'piece_ref', 'document_id', o ->> 'document_id', 'lines',
-      (SELECT jsonb_agg((x.l - 'account' - 'party') || CASE WHEN x.n = first THEN line ELSE '{}' END ORDER BY x.n)
+      (SELECT coalesce(jsonb_agg((x.l - 'account' - 'party') || CASE WHEN x.n = first THEN line ELSE '{}' END ORDER BY x.n), '[]')
          FROM jsonb_array_elements(o -> 'lines') WITH ORDINALITY x(l, n))) || header, d, o ->> 'version'));
 END
 $$;
