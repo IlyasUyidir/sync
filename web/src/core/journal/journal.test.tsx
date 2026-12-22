@@ -10,13 +10,14 @@ import { JournalScreen, reasonLength, type Month } from './JournalScreen';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const books: { month: Month | undefined; reading: boolean; lines: unknown; entry: unknown; asked: Record<string, unknown> } =
-  { month: undefined, reading: false, lines: undefined, entry: undefined, asked: {} };
+const books: { month: Month | undefined; reading: boolean; lines: unknown; entry: unknown; account: unknown; asked: Record<string, unknown> } =
+  { month: undefined, reading: false, lines: undefined, entry: undefined, account: undefined, asked: {} };
 vi.mock('../api/useRpc', () => ({
   useRpc: (_schema: string, name: string, args?: unknown) => {
     if (args !== undefined) books.asked[name] = args;
     if (args === null) return undefined;
-    return name === 'journal_month' ? books.month : name === 'journal_lines' ? books.lines : books.entry;
+    return name === 'journal_month' ? books.month : name === 'journal_lines' ? books.lines
+      : name === 'account_month' ? books.account : books.entry;
   },
   useReading: () => books.reading,
 }));
@@ -51,7 +52,7 @@ function month(rows: R[]): Month {
 }
 
 let cleanup: () => void = () => undefined;
-afterEach(() => { cleanup(); Object.assign(books, { month: undefined, reading: false, lines: undefined, entry: undefined, asked: {} }); });
+afterEach(() => { cleanup(); Object.assign(books, { month: undefined, reading: false, lines: undefined, entry: undefined, account: undefined, asked: {} }); });
 
 async function open(m: Month, session: Session = ilyas) {
   books.month = m;
@@ -175,6 +176,78 @@ describe('Journal', () => {
     await j.click('OD-0001');
     const actions = [...j.el.querySelectorAll('aside .sel-actions > *')].map((b) => b.textContent);
     expect([j.el.querySelector('.mirror'), actions]).toEqual([null, ['reversal waiting']]);
+  });
+
+  const t6131 = (more: object = {}) => ({ account_no: '6131', account: 'Locations', from: '2025-06-01', to: '2025-06-30', opening: '300.00',
+    opening_side: 'credit', debit: '180.00', credit: '80.00', closing: '200.00', closing_side: 'credit', count: 2, lines: [
+      { key: 'l1', entry_id: 1, entry_key: 'A', ref: 'OD-0001', date: '2025-06-05', label: 'Rent', side: 'debit', amount: '180.00' },
+      { key: 'l9', entry_id: 2, entry_key: 'B', ref: 'OD-0002', date: '2025-06-27', label: 'Back', side: 'credit', amount: '80.00' }], ...more });
+  const sides = (el: Element) => [...el.querySelectorAll('.t-side')].map((s) => [...s.children].map((c) => c.textContent));
+
+  const goBack = (el: Element) => act(async () => { el.querySelector<HTMLButtonElement>('.t-back')?.click(); });
+
+  test('F3.6 the account of a line opens its T: the opening on its side, a movement opens its entry, Back shows the row again', async () => {
+    const j = await open(month([{ key: 'A', number: 'OD-0001', day: 5 }, { key: 'B', number: 'OD-0002', day: 27 }]), aya);
+    expect(j.panel()).toBe('OD-0002');
+    books.account = t6131();
+    await j.click('6131 Locations');
+    expect(books.asked.account_month).toEqual({ account_no: '6131', on_date: '2025-06-27' });
+    expect(sides(j.el)).toEqual([['05 OD-0001 180,00'], ['opening300,00', '27 OD-0002 80,00']]);
+    expect(j.el.querySelector('.t-sum')?.textContent).toBe('June180,00June80,00');
+    expect(j.el.querySelector('.t-close')?.textContent).toBe('Closing 200,00 credit');
+    expect(j.el.querySelector('.t-more')).toBeNull();
+    await goBack(j.el);
+    expect([j.panel(), document.activeElement?.textContent]).toEqual(['OD-0002', '6131 Locations']);
+    await j.click('6131 Locations');
+    await j.click('05 OD-0001');
+    expect([j.panel(), j.pressedDay(), j.el.querySelector('.t-body')]).toEqual(['OD-0001', '5', null]);
+    // another row, then the first again: its panel, not the T left open on it
+    await j.click('6131 Locations');
+    expect(j.el.querySelector('.t-body')).not.toBeNull();
+    await j.click('T27');
+    await j.click('T5');
+    expect([j.panel(), j.el.querySelector('.t-body')]).toEqual(['OD-0001', null]);
+  });
+
+  test('F3.6, P8.7 the T of a row the new books lost does not come back with it; nothing opens during a read', async () => {
+    const both = [{ key: 'A', number: 'OD-0001', day: 5 }, { key: 'B', number: 'OD-0002', day: 27 }];
+    const j = await open(month(both), aya);
+    books.account = t6131();
+    books.reading = true;
+    await j.render();
+    await j.click('6131 Locations');
+    expect(j.el.querySelector('.t-body')).toBeNull();
+    books.reading = false;
+    await j.render();
+    await j.click('6131 Locations');
+    expect(j.el.querySelector('.t-body')).not.toBeNull();
+    books.month = month(both.slice(0, 1));
+    await j.render();
+    expect(j.panel()).toBe('OD-0001');
+    books.month = month(both);
+    await j.render();
+    expect([j.panel(), j.el.querySelector('.t-body')]).toEqual(['OD-0002', null]);
+  });
+
+  test('F3.6 a month of more movements than the T holds says so, and opens the List on that account and month', async () => {
+    books.lines = { next: null, lines: [] };
+    const j = await open(month([{ key: 'A', number: 'OD-0001', day: 5 }]), aya);
+    books.account = t6131({ count: 230 });
+    await j.click('6131 Locations');
+    expect(j.button('First 2')?.textContent).toBe('First 2 of 230: all in the List');
+    await j.click('First 2');
+    expect(books.asked.journal_lines).toMatchObject({ journal: null, date_from: '2025-06-01', date_to: '2025-06-30', account: '6131' });
+    expect(j.button('List')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('F3.6, F3.12 opening a T closes the reason or the mirror the panel asked for; the mirror\'s own lines open nothing', async () => {
+    const j = await open(month([{ key: 'A', number: 'OD-0001', day: 5 }]), aya);
+    await j.click('Reverse');
+    expect(j.el.querySelectorAll('.mirror button')).toHaveLength(0);
+    books.account = t6131();
+    await j.click('6131 Locations');
+    await goBack(j.el);
+    expect(j.el.querySelector('.mirror')).toBeNull();
   });
 
   test('F3.21 an amount as typed reaches the database as text, or not at all', () => {

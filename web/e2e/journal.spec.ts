@@ -274,6 +274,49 @@ test('F3-16 on untouched filters Next 50 shows the next page and stays there; Fi
   await expect(lines(page)).toHaveCount(50);
 });
 
+test('F3-18 the account of a line opens its T, by mouse and by keyboard; a movement opens its entry; from the List too', async ({ page }) => {
+  const db = freshCopy('sync_june_0', 'f3_18');
+  await openAs(page, db, OMAR);
+  await page.getByRole('button', { name: 'T 10', exact: true }).click();
+  await page.getByRole('button', { name: /^ACH-0014 .* 3 840,00$/ }).click();
+  await panel(page).getByRole('button', { name: '4411 Fournisseurs', exact: true }).click();
+  const t = panel(page).getByRole('article', { name: 'Account 4411' });
+  await expect(t.getByRole('heading')).toHaveText('4411 Fournisseurs');
+  await expect(t.getByRole('group', { name: 'Debit' }).getByRole('button')).toHaveText(['16 BQ-0026 2 220,00', '26 BQ-0029 3 840,00']);
+  await expect(t.getByRole('group', { name: 'Credit' }).getByRole('button')).toHaveText(['03 ACH-0013 2 220,00', '10 ACH-0014 3 840,00', '19 ACH-0015 2 880,00']);
+  await expect(t.locator('.t-open')).toHaveText('opening3 840,00');
+  await expect(t.locator('.t-close')).toHaveText('Closing 6 720,00 credit');
+  // the same figures as the books' own trial balance (C13.7)
+  expect(psql(db, "SELECT closing FROM core.trial_balance('2025-06-01', '2025-06-30') WHERE account_no = '4411'")).toBe('-6720.00');
+
+  await test.step('by keyboard: Back holds the focus, then the account\'s line; a movement opens its entry and its day', async () => {
+    await expect(t.getByRole('button', { name: 'ACH-0014', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(panel(page).getByRole('button', { name: '4411 Fournisseurs', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await t.getByRole('button', { name: /BQ-0029/ }).press('Enter');
+    await expect(panel(page).locator('.sel-meta')).toContainText('BQ-0029');
+    await expect(page.locator('.strip-day[aria-pressed="true"] .strip-d')).toHaveText('26');
+  });
+
+  await test.step('from the List, over the month of the entry, not of today', async () => {
+    await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'List', exact: true }).click();
+    await page.getByLabel('From', { exact: true }).fill('01/05/2025');
+    await page.getByLabel('To', { exact: true }).fill('31/05/2025');
+    await expect(lines(page).first()).toContainText('/05/2025');
+    await page.getByLabel('Account', { exact: true }).fill('5141');
+    await expect(lines(page).first()).toContainText('5141');
+    await lines(page).first().click();
+    await panel(page).getByRole('button', { name: /^5141 / }).click();
+    const b = panel(page).getByRole('article', { name: 'Account 5141' });
+    await expect(b.locator('.sel-meta')).toHaveText('01/05/202531/05/2025');
+    const closing = psql(db, "SELECT closing FROM core.trial_balance('2025-05-01', '2025-05-31') WHERE account_no = '5141'");
+    expect((await b.locator('.t-close b').textContent())?.replace(/[^\d,]/g, '')).toBe(closing.replace('-', '').replace('.', ','));
+    await b.locator('button.t-item').first().click();
+    await expect(panel(page).locator('.sel-meta')).toContainText('/05/2025');
+  });
+});
+
 test('F3-5 an Auditor\'s session has no write action available, and the API refuses each one', async ({ page }) => {
   const db = freshCopy('sync_june_0', 'f3_5');
   await openAs(page, db, OMAR);

@@ -9,6 +9,7 @@ import {
 import { Header, Pair } from '../header/Header';
 import { ClipIcon, EqualsIcon, ReverseIcon, StampIcon } from '../icons';
 import { firstName, initials, type Session } from '../session/session';
+import { AccountT, type AccountMonth, type Movement } from './AccountT';
 import { JournalList, noFilters, type Filters, type ListLine } from './JournalList';
 import './journal.css';
 
@@ -111,9 +112,14 @@ export function JournalScreen({ session }: { session: Session }) {
   // F3.22: the month, or the list of lines with its filters and the entry a line picked
   const [view, setView] = useState<'month' | 'list'>('month');
   const [filters, setFilters] = useState<Filters | null>(null);
-  const [linePick, setLinePick] = useState<ListLine | null>(null);
+  const [linePick, setLinePick] = useState<Pick<ListLine, 'entry_id' | 'entry_key'> | null>(null);
   const lineEntry = useRpc<Row>('core', 'journal_entry', view === 'list' && linePick ? { entry_id: linePick.entry_id } : null);
   const [reason, setReason] = useState('');
+  // F3.6: the account whose T the panel shows, over the month of the row it was opened from; `back`: the account of the T
+  // last left, whose line takes the focus again (P9.9)
+  const [tAccount, setTAccount] = useState<{ no: string; key: string; date: IsoDate } | null>(null);
+  const [back, setBack] = useState<string | null>(null);
+  const t = useRpc<AccountMonth>('core', 'account_month', tAccount ? { account_no: tAccount.no, on_date: tAccount.date } : null);
   // P8.7: while the books are read again, what shows may be old: nothing is picked on it
   const reading = useReading();
   const outcome = useOutcome(ACTIONS);
@@ -133,14 +139,16 @@ export function JournalScreen({ session }: { session: Session }) {
   const selDay = (lost ? null : day) ?? (selected ? dayOf(selected.date) : dayOf(m.as_of));
   const today = dayOf(m.as_of);
   const days = dayOf(m.to);
+  const leaveT = (no: string | null) => { setTAccount(null); setBack(no); };
   const pick = (d: number) => {
     if (reading) return;
     const first = rows.find((r) => dayOf(r.date) === d && shown(r));
     setDay(d);
+    leaveT(null);
     if (first) setPicked(first.key);
   };
   const tab = (code: string) => { if (!reading) setJournal(code); };
-  const choose = (r: Row, d: number) => { if (!reading) { setPicked(r.key); setDay(d); } };
+  const choose = (r: Row, d: number) => { if (!reading) { setPicked(r.key); setDay(d); leaveT(null); } };
   const monday = selDay - weekday(m.from, selDay);
   const lastOfPrevious = dayOf(new Date(Date.UTC(Number(m.from.slice(0, 4)), Number(m.from.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10) as IsoDate);
   const week = Array.from({ length: 7 }, (_, i) => monday + i);
@@ -160,6 +168,25 @@ export function JournalScreen({ session }: { session: Session }) {
   // the new books no longer allow what the panel asks for (reversed meanwhile, its reversal waiting, posted): it closes
   const askedRow = asking ? rows.find((r) => r.key === asking.key) ?? (lineEntry?.key === asking.key ? lineEntry : undefined) : undefined;
   if (asking && !reading && !(askedRow && askable(asking.what, askedRow))) close();
+  // F3.6: the T of the account of a line of the row the panel shows; a movement opens its entry there; the rest of a long
+  // month is in the List (F3.21)
+  const panelRow = view === 'list' ? (lineEntry && linePick && lineEntry.key === linePick.entry_key ? lineEntry : undefined) : selected;
+  // the panel follows another row (an action moved it, the new books lost it): the T it left does not come back with the old one
+  if (tAccount && !reading && panelRow && panelRow.key !== tAccount.key) leaveT(null);
+  const openT = (no: string) => { if (panelRow && !reading) { close(); setTAccount({ no, key: panelRow.key, date: panelRow.date }); } };
+  const pickMovement = (l: Movement) => {
+    if (reading) return;
+    if (view === 'list') setLinePick(l); else { setPicked(l.entry_key); setDay(dayOf(l.date)); }
+    leaveT(t?.account_no ?? null);
+  };
+  const listOf = (a: AccountMonth) => {
+    if (reading) return;
+    setFilters({ ...noFilters(a.from, a.to), account: a.account_no });
+    setJournal(ALL);
+    setView('list');
+    setLinePick(null);
+    leaveT(null);
+  };
   // F3.14: once the database accepts the validation of a reversal, the entry it reverses strikes the first time it shows
   const willStrike = (r: Row) => { if (r.reverses_id !== null) pendingStrikes().add(`e${String(r.reverses_id)}`); };
   // F3.9, C8.3, P8.4: one approval at the version the panel shows; the panel follows the draft into its entry, and the
@@ -237,7 +264,7 @@ export function JournalScreen({ session }: { session: Session }) {
         {/* F3.22: the month or the list (journal-view, P7.5) */}
         <div role="group" aria-label="View" className="j-tabs">
           {(['month', 'list'] as const).map((v) => (
-            <button key={v} type="button" className="j-tab" aria-pressed={view === v} onClick={() => { setView(v); close(); }}>
+            <button key={v} type="button" className="j-tab" aria-pressed={view === v} onClick={() => { setView(v); close(); leaveT(null); }}>
               {v === 'month' ? 'Month' : 'List'}
             </button>
           ))}
@@ -259,7 +286,7 @@ export function JournalScreen({ session }: { session: Session }) {
         {view === 'list' ? (
           <div className="jlist">
             <JournalList journal={journal} filters={shownFilters} onFilters={setFilters} onClear={() => { setFilters(null); }}
-              picked={linePick?.entry_key ?? null} onPick={(l) => { if (!reading) { setLinePick(l); close(); } }} />
+              picked={linePick?.entry_key ?? null} onPick={(l) => { if (!reading) { setLinePick(l); close(); leaveT(null); } }} />
           </div>
         ) : (
         <section className="cal" aria-label={monthYear(m.as_of)}>
@@ -330,13 +357,15 @@ export function JournalScreen({ session }: { session: Session }) {
         </section>
         )}
         <aside aria-label="Selected entry" className="sel">
-          {view === 'list' ? (lineEntry && linePick && lineEntry.key === linePick.entry_key ? (
-            <Panel r={lineEntry} today={m.as_of} canValidate={false} canReverse={canReverse} stamped={false}
+          {t && panelRow && tAccount?.key === panelRow.key ? (
+            <AccountT a={t} from={piece(panelRow) || panelRow.label} onBack={() => { leaveT(t.account_no); }} onPick={pickMovement} onList={() => { listOf(t); }} />
+          ) : view === 'list' ? (panelRow && lineEntry ? (
+            <Panel r={lineEntry} back={back} onAccount={openT} today={m.as_of} canValidate={false} canReverse={canReverse} stamped={false}
               waiting={waitsReversal(rows, lineEntry)} asking={asking?.key === lineEntry.key && askable(asking.what, lineEntry) ? asking.what : null}
               reason={reason} busy={busy} onReason={setReason} onAsk={(what) => ask(what, lineEntry)} onCancel={close}
               onValidate={() => undefined} onSendBack={() => undefined} onReverse={() => reverse(lineEntry)} />
           ) : null) : selected ? (
-            <Panel r={selected} today={m.as_of} canValidate={canValidate} canReverse={canReverse}
+            <Panel r={selected} back={back} onAccount={openT} today={m.as_of} canValidate={canValidate} canReverse={canReverse}
               stamped={stamping && just.includes(selected.key)} waiting={waitsReversal(rows, selected)}
               asking={asking?.key === selected.key && askable(asking.what, selected) ? asking.what : null} reason={reason} busy={busy} onReason={setReason}
               onAsk={(what) => ask(what, selected)} onCancel={close} onValidate={() => validate(selected)}
@@ -348,21 +377,27 @@ export function JournalScreen({ session }: { session: Session }) {
   );
 }
 
-/** The lines of a row, debits first, as the panel lists them. */
-function LineRows({ lines }: { lines: Line[] }) {
+/** The lines of a row, debits first, as the panel lists them; with `onAccount`, a line's account opens its T (F3.6). */
+function LineRows({ lines, back = null, onAccount }: { lines: Line[]; back?: string | null; onAccount?: (no: string) => void }) {
+  const name = (l: Line) => {
+    const text = <>{`${l.account_no} `}<span className="line-account">{l.account}</span></>;
+    return onAccount
+      ? <button type="button" className="line-name" autoFocus={back === l.account_no} onClick={() => { onAccount(l.account_no); }}>{text}</button>
+      : <span className="line-name">{text}</span>;
+  };
   const debits = lines.filter((l) => !isZero(l.debit));
   const credits = lines.filter((l) => !isZero(l.credit));
   return (
     <>
       {debits.map((l, i) => (
         <div key={`d${i}`} className="line">
-          <span className="line-name">{`${l.account_no} `}<span className="line-account">{l.account}</span></span>
+          {name(l)}
           <span className="line-amt">{formatAmount(l.debit)}</span><span></span>
         </div>
       ))}
       {credits.map((l, i) => (
         <div key={`c${i}`} className="line">
-          <span className="line-name">{`${l.account_no} `}<span className="line-account">{l.account}</span></span>
+          {name(l)}
           <span></span><span className="line-amt">{formatAmount(l.credit)}</span>
         </div>
       ))}
@@ -374,10 +409,10 @@ function LineRows({ lines }: { lines: Line[] }) {
 const mirror = (lines: Line[]): Line[] => lines.map((l) => ({ ...l, debit: l.credit, credit: l.debit }));
 
 /** F3.5, F3.18: the selected entry or draft; Validate and Send back (F3.9), Reverse (F3.12). */
-function Panel({ r, today, canValidate, canReverse, stamped, waiting, asking, reason, busy, onReason, onAsk, onCancel, onValidate,
-  onSendBack, onReverse }: {
+function Panel({ r, today, canValidate, canReverse, stamped, waiting, asking, reason, busy, back, onAccount, onReason, onAsk, onCancel,
+  onValidate, onSendBack, onReverse }: {
   r: Row; today: IsoDate; canValidate: boolean; canReverse: boolean; stamped: boolean; waiting: boolean;
-  asking: Asking['what'] | null; reason: string; busy: boolean; onReason: (v: string) => void; onAsk: (what: Asking['what']) => void;
+  asking: Asking['what'] | null; reason: string; busy: boolean; back: string | null; onAccount: (no: string) => void; onReason: (v: string) => void; onAsk: (what: Asking['what']) => void;
   onCancel: () => void; onValidate: () => void; onSendBack: () => void; onReverse: () => void;
 }) {
   const draft = r.kind === 'draft';
@@ -408,7 +443,7 @@ function Panel({ r, today, canValidate, canReverse, stamped, waiting, asking, re
       {sentBack && r.reason !== null ? <p className="sent-back"><b>Sent back</b>{r.reason}</p> : null}
       <div className="lines mono">
         <div className="line line-head"><span className="line-name">{r.label}</span><span className="line-amt">debit</span><span className="line-amt">credit</span></div>
-        <LineRows lines={r.lines} />
+        <LineRows lines={r.lines} back={back} onAccount={onAccount} />
         <div className="line line-total">
           {/* C7.9: an unbalanced draft shows its difference (P7.12: to approve) */}
           <span>{r.balanced ? <span className="line-mark" role="img" aria-label="Debit equals credit"><EqualsIcon size={10} stroke="2.8" /></span>
