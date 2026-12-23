@@ -88,6 +88,14 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.party_create(party jsonb)` → `uuid` · accountant, finance_manager
 - `core.draft_finish(id uuid, version int, action text, reason text DEFAULT NULL)` → `json` · accountant · C7.19, C7.21
 - `core.company_card()` → `json` · accountant, finance_manager, auditor
+- `core.users_screen()` → `json` · sysadmin · F1.24
+- `core.log_from(filters jsonb)` → `timestamptz` · auditor, sysadmin
+- `core.log_to(filters jsonb)` → `timestamptz` · auditor, sysadmin
+- `core.log_has(held text, typed text)` → `boolean` · auditor, sysadmin
+- `core.security_page(filters jsonb DEFAULT '{}', after text DEFAULT NULL, size int DEFAULT 100)` → `json` · sysadmin
+- `core.audit_page(filters jsonb DEFAULT '{}', after bigint DEFAULT NULL, size int DEFAULT 100)` → `json` · auditor, sysadmin
+- `core.entry_place(entry_id bigint DEFAULT NULL, seal_id bigint DEFAULT NULL, draft_id uuid DEFAULT NULL)` → `json` · accountant, finance_manager, auditor
+- `core.tech_page(filters jsonb DEFAULT '{}', after text DEFAULT NULL, size int DEFAULT 100)` → `json` · sysadmin
 
 ## Types
 

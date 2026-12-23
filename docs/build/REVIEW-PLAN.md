@@ -398,6 +398,12 @@ Areas: audit, operations, services
 SQL: no
 Verify: Log ingest, backups and the services do not leave anything that breaks or hides the audit chains.
 
+### admin-screens
+Status: next
+Areas: shell, audit, auth, operations
+SQL: `core_admin_screens`
+Verify: The Users, Security, Audit, Integrity and Technical logs screens give each role what its policies allow and nothing more, miss no row between two pages, and change a user only through C2's functions.
+
 ### screens-core
 Status: optional
 Areas: shell, auth, referentials, rules-engine

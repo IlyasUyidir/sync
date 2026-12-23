@@ -1,6 +1,8 @@
 # Shell, settings, admin and audit screens
 
-Touches: `core/auth.md`, `core/referentials.md`, `core/rules-engine.md`, `features/bank.md`, `features/tva.md`, `features/close.md`, `features/command-bar.md`, `features/exports.md`
+Touches: `core/auth.md`, `core/referentials.md`, `core/rules-engine.md`, `features/bank.md`, `features/tva.md`, `features/close.md`, `features/command-bar.md`, `features/exports.md`, `core/audit.md`, `platform/operations.md`
+
+SQL: `core_admin_screens`
 
 ## F1 Shell, settings, admin and audit screens
 
@@ -27,6 +29,12 @@ Touches: `core/auth.md`, `core/referentials.md`, `core/rules-engine.md`, `featur
 - F1.21: Technical logs screen (`sysadmin`): filters source, level, time range, text; read-only.
 - F1.22: Jobs panel (`sysadmin`): last backup, restore test, integrity check, each with time and status.
 - F1.23: Sysadmin pages never call a books endpoint.
+- F1.24: `core.users_screen()`: caller `sysadmin`; every user but `system`, with the last sign-in and the active sessions (C1.20: address, browser, last seen), and which one is the caller, whose role and state they cannot change (C2.4). A temporary password is proposed by the browser, shown until the form closes, and never sent back.
+- F1.25: The logs (F1.26, F1.27, F1.29) are read a page at a time, newest first, 100 rows, then the rows before the last one shown. A filter on text finds it anywhere, letters in any case, `%` and `_` as themselves; `from` and `to` are whole days in Casablanca (G3.2). An export (F11.21, F11.22) takes every row the filters let through, up to its stamp's time.
+- F1.26: `core.security_page(filters, after, size)`: caller `sysadmin`; the rows of `core.v_security_log` (C2.8) by `email`, `ip`, `event`, `suspicious`, `from`, `to`.
+- F1.27: `core.audit_page(filters, after, size)`: callers `auditor`, and `sysadmin` for `security` and `admin` rows; `core.audit_log` by `user` (name or email), `category`, `action`, `object_type`, `object_id`, `id`, `from`, `to`, with before and after; the screen lists the fields that differ.
+- F1.28: `core.entry_place(entry_id, seal_id, draft_id)`: caller books readers; the row and the day the Journal opens for one of them (a stamped draft: its entry), null when there is none: the link from an audit row and from a broken seal.
+- F1.29: `core.tech_page(filters, after, size)`: caller `sysadmin`; `ops.v_tech_log` by `source`, `level`, `text` (message, path or SQLSTATE), `from`, `to`, and the last run of each job (`ops.v_job_last`, F1.22).
 
 ## Tests
 
@@ -38,3 +46,10 @@ Touches: `core/auth.md`, `core/referentials.md`, `core/rules-engine.md`, `featur
 - [F1-6] the API offers no write path into technical logs or job runs.
 - [F1-7] with cookies blocked, sign-in works until a reload; after the reload the sign-in page says why.
 - [F1-8] signing in as another user in tab B → tab A shows "Signed in as someone else in this browser".
+- [F1-9] the users screen: every user but the system, active sessions only, no secret; the administrator only; the audit log refused to the accountant, an entry's place to the administrator.
+- [F1-10] the security log page after page gives every row once, two of one moment included; days are Casablanca's; `%` is a letter; nothing at or after an export's time.
+- [F1-11] the audit log by object, action, id and row number; the auditor reads all, the administrator `security` and `admin`; an entry, a seal and a stamped draft lead to the entry.
+- [F1-12] the technical logs by source and text, page after page; the last run of a job and the last that worked.
+- [F1-13] in the browser: a user made (a taken email refused), given another role, deactivated, a session ended, each audited with its reason; the administrator's own row offers none.
+- [F1-14] the security log filtered and exported to Excel, the technical logs and a failed job, with no call to the books.
+- [F1-15] a row of the audit log opens its entry in the Journal; its extract as PDF; an entry and an audit row changed behind the database's back → both chains broken, each named and linked.

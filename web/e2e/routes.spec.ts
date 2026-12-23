@@ -81,7 +81,7 @@ test('F1-4 sysadmin pages never call a books endpoint; the auditor\'s Home reads
   }
   await page.goto('/audit');
   await page.waitForLoadState('networkidle');
-  expect([...new Set(api.calls)].sort()).toEqual(['admin_summary', 'login', 'refresh', 'whoami']);
+  expect([...new Set(api.calls)].sort()).toEqual(['admin_summary', 'audit_page', 'login', 'refresh', 'security_page', 'tech_page', 'users_screen', 'whoami']);
 
   await page.context().clearCookies();
   api.calls.length = 0;
