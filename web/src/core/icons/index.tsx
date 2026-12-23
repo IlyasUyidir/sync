@@ -131,3 +131,7 @@ export const TrayIcon = () => <Stroke size={56} stroke="1.5"><path d="M4 13l2.5-
 export const BankHead = () => <Stroke size={20} stroke="1.8"><path d="M3 10l9-6 9 6" /><path d="M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18" /></Stroke>;
 export const BooksHead = () => <Stroke size={20} stroke="1.8"><path d="M12 4v16M4 8h16" /></Stroke>;
 export const HourglassIcon = () => <Stroke size={20} stroke="2"><path d="M7 3h10M7 21h10M8 3v3l4 6-4 6v3M16 3v3l-4 6 4 6v3" /></Stroke>;
+export const LockIcon = ({ size, stroke }: { size: number; stroke: string }) => <Stroke size={size} stroke={stroke}><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" /></Stroke>;
+export const OpenLockIcon = () => <Stroke size={40} stroke="2"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 017.5-2" /></Stroke>;
+export const SmallEquals = () => <Stroke size={10} stroke="2.8" join={false}><path d="M6 9.5h12M6 14.5h12" /></Stroke>;
+export const SmallUnequal = () => <Stroke size={10} stroke="2.8" join={false}><path d="M6 9.5h12M6 14.5h12" /><path d="M15.5 5l-7 14" /></Stroke>;

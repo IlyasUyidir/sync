@@ -136,6 +136,12 @@ Status: done
 Areas: bank
 Verify: Statement import, matching and reconciliation in F5 cannot match one line twice, lose a line, or end in a reconciliation that does not add up.
 
+### close-screen
+Status: next
+Areas: close, frontend
+SQL: `close_screen`
+Verify: The Close screen shows each check of F8 as the database decides it, with figures that agree with the books, and offers no role an action it cannot take.
+
 ### bank-screen
 Status: next
 Areas: bank, drafts, rules-engine, frontend

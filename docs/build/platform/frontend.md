@@ -1,6 +1,6 @@
 # Frontend: the mockup, made real
 
-Touches: `core/auth.md`, `features/shell.md`, `platform/demo-data.md`, `platform/services.md`, `PLUGINS.md`, `features/reports.md`, `features/home.md`, `features/invoices.md`, `features/journal.md`, `features/inbox.md`, `features/bank.md`
+Touches: `core/auth.md`, `features/shell.md`, `platform/demo-data.md`, `platform/services.md`, `PLUGINS.md`, `features/reports.md`, `features/home.md`, `features/invoices.md`, `features/journal.md`, `features/inbox.md`, `features/bank.md`, `features/close.md`
 
 ## P7 Identity with the mockup
 

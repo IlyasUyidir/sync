@@ -130,5 +130,59 @@
     "new": "<sc-if value=\"{{r.who}}\" hint-placeholder-val=\"{{false}}\"><span style=\"font-size:14px;font-weight:500;color:#55534E;background:#FAFAF8;padding:0 8px;text-align:center\">{{r.who}}</span></sc-if><sc-if value=\"{{r.hasAct}}\" hint-placeholder-val=\"{{true}}\">",
     "rule": "F5.43",
     "why": "A draft of someone else says whose it is, in place of the action."
+  },
+  {
+    "old": "  renderVals() {\n    const st = this.state || {};\n    const d = st.d || {};\n    const closed = !!st.closed;",
+    "new": "  renderVals() {\n    const st = this.state || {};\n    const d = st.d || { drafts: true, bank: true };\n    const closed = !!st.closed;",
+    "rule": "F8.28",
+    "why": "On 29/06/2025 the oldest open month is May: its drafts are stamped and its bank is reconciled."
+  },
+  {
+    "old": "    const defs = [\n      { k: 'drafts', ft: 'Salma → Ilyas', title: 'Validate the drafts', sub0: '3 drafts block June', sub1: 'All entries stamped', lv: '8,494.20', ll: '3 made by Salma', rv0: '0.00', rl0: 'Validated', rv1: '8,494.20', rl1: 'Validated by Ilyas', act: 'Validate 3', done: 'Stamped by Ilyas' },\n      { k: 'bank', ft: 'statement → books', title: 'Reconcile the bank', sub0: '3 lines to fix, 1 cheque on its way', sub1: 'Only the cheque is left, and it is explained', lv: '60,504.80', ll: 'Statement, 30 June', rv0: '41,609.80', rl0: 'Your books', rv1: '60,504.80', rl1: 'Books plus 3,840.00 cheque', act: 'Match and book 3', done: 'Reconciled' },\n      { k: 'tva', ft: 'collected − back → declared', title: 'Lock the TVA return', sub0: 'Due 20 July', sub1: 'Locked for the 20 July return', lv: '6,206.00', ll: '7,980.00 − 1,774.00', rv0: '0.00', rl0: 'Declared', rv1: '6,206.00', rl1: 'Declared', act: 'Lock at 6,206.00', done: 'Locked by Ilyas', needs: ['drafts', 'bank'] },\n      { k: 'reports', ft: 'CPC → Bilan', title: 'Check the statements', sub0: 'Result 0.8% under May', sub1: 'Checked', lv: '30,419.80', ll: 'Result, CPC', rv0: '0.00', rl0: 'Checked', rv1: '30,419.80', rl1: 'Result, Bilan', act: 'Mark as checked', done: 'Checked by Ilyas', needs: ['tva'] }\n    ];\n",
+    "new": "    const defs = [\n      { k: 'drafts', ft: 'written → stamped', title: 'Validate the drafts', lv: '108 114,80', rv1: '108 114,80', done: 'All stamped' },\n      { k: 'bank', ft: 'statement → books', title: 'Reconcile the bank', lv: '101 352,60', rv1: '101 352,60', done: 'Reconciled' },\n      { k: 'tva', ft: 'due → declared', title: 'Validate the TVA return', lv: 'Not prepared yet', rv0: '', due: 'due 30/06/2025', left: '1 day left', act: 'Open TVA' },\n      { k: 'cash', ft: '', title: 'Cash counted', lv: 'Not ticked yet', rv0: '', act: 'Mark as done' },\n      { k: 'pay', ft: '', title: 'Payroll booked', lv: 'Not ticked yet', rv0: '', act: 'Mark as done' }\n    ];\n",
+    "rule": "F8.20",
+    "why": "The checks of May as the database lists them: the return, then the two items someone ticks."
+  },
+  {
+    "old": "    const ready = n === 4;",
+    "new": "    const ready = n === 5;",
+    "rule": "F8.28",
+    "why": "Five checks for May."
+  },
+  {
+    "old": "hasDue: c.k === 'tva' && !ok,",
+    "new": "hasDue: c.k === 'tva' && !ok, due: c.due, left: c.left,",
+    "rule": "F8.29",
+    "why": "The deadline of the return and what is left of it."
+  },
+  {
+    "old": "const past = i < 5 || (i === 5 && closed);\n      const cur = i === 5 && !closed;",
+    "new": "const past = i < 4 || (i === 4 && closed);\n      const cur = i === 4 && !closed;",
+    "rule": "F8.28",
+    "why": "May is the month opened."
+  },
+  {
+    "old": "w: cur || (i === 5) ? 700 : 500",
+    "new": "w: cur || (i === 4) ? 700 : 500",
+    "rule": "F8.28",
+    "why": "May is the month opened."
+  },
+  {
+    "old": "doneW: closed ? 37 : 30,",
+    "new": "doneW: closed ? 30 : 22,",
+    "rule": "F8.28",
+    "why": "The line ends at the last closed month: April."
+  },
+  {
+    "old": "(4 - n) + (4 - n === 1 ? ' check before closing' : ' checks before closing')",
+    "new": "(5 - n) + (5 - n === 1 ? ' check before closing' : ' checks before closing')",
+    "rule": "F8.28",
+    "why": "Five checks for May."
+  },
+  {
+    "old": "<span>{{c.ft}}</span>\n<sc-if value=\"{{c.hasDue}}\" hint-placeholder-val=\"{{false}}\"><span style=\"color:#18181B\">21 days left</span></sc-if>",
+    "new": "<sc-if value=\"{{c.ft}}\" hint-placeholder-val=\"{{true}}\"><span>{{c.ft}}</span></sc-if>\n<sc-if value=\"{{c.hasDue}}\" hint-placeholder-val=\"{{false}}\"><span>{{c.due}}</span><span style=\"color:#B33A0B\">{{c.left}}</span></sc-if>",
+    "rule": "F8.29",
+    "why": "The deadline, then the days left, orange from 7 days before (F6.49)."
   }
 ]
