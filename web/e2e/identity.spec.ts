@@ -241,7 +241,7 @@ test('P7-3 every state of design/states.json: the app and the golden at 1440×90
       await serveBooks(page, db, email, password);
       await page.goto(`/${state.screen}`);
       await page.locator('[role="tablist"], main h1').first().waitFor();
-      await page.getByRole('tab').first().waitFor();
+      await page.locator('main section').first().waitFor();
       await settle(page);
       // P9.6: a click starts the moments the mockup starts, and no other
       expect(await click(page, state.clicks), 'animations started by the clicks').toEqual(goldenMoves);

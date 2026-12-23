@@ -63,7 +63,7 @@ DECLARE
       'inv today sync_inv', 'inv company_ready_for_sales sync_inv', 'inv draft_from_template sync_inv', 'inv draft_regenerate sync_inv',
       'bank is_postable sync_bank', 'bank account_balance sync_bank', 'bank draft_from_template sync_bank',
       'tva today sync_tva', 'tva is_postable sync_tva', 'tva draft_from_template sync_tva', 'tva draft_discard sync_tva',
-      'close today sync_close', 'inbox draft_from_template sync_inbox'];
+      'close today sync_close', 'bank today sync_bank', 'inbox draft_from_template sync_inbox'];
   want text[];
 BEGIN
   SELECT array_agg(y.f || ' ' || y.rs) INTO want FROM (

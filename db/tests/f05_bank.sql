@@ -732,3 +732,211 @@ BEGIN
   RETURN NEXT is(t.rec('2027-01-03', seal_t) ->> 'holds', 'true', 'and the equation holds at that seal');
   RETURN NEXT is(t.rec('2026-01-03', seal_t) ->> 'ledger_balance', '1000.00', 'as it does for a day of 2026');
 END $$;
+
+-- ---------------------------------------------------------------- the screen
+
+CREATE FUNCTION t.bank(who text DEFAULT 'aya', acc text DEFAULT '5141') RETURNS jsonb
+  LANGUAGE sql
+  RETURN t.must(who, format('SELECT bank.screen(%L)', acc))::jsonb;
+
+-- What the lines of the screen are offered, by date: `kind reference`.
+CREATE FUNCTION t.offers(s jsonb) RETURNS text
+  LANGUAGE sql IMMUTABLE
+  RETURN (SELECT string_agg(CASE x ->> 'side' WHEN 'books' THEN 'books ' || (x ->> 'amount') ELSE coalesce((x #>> '{match,kind}') || ' ' || coalesce(x #>> '{match,ref}', x #>> '{match,account_no}'), 'nothing') END, ' | ' ORDER BY n)
+            FROM jsonb_array_elements(s -> 'rows') WITH ORDINALITY y(x, n));
+
+-- A draft made by hand on the bank account.
+CREATE FUNCTION t.bank_draft(on_date date, amount numeric, piece text, who text DEFAULT 'aya') RETURNS uuid
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  d uuid := t.must(who, format('INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES (''BQ'', %L, ''By hand'', %L) RETURNING id', on_date, piece));
+BEGIN
+  PERFORM t.must(who, format('INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit) VALUES (%L, 1, ''5141'', %s, %s), (%L, 2, ''6131'', %s, %s)',
+    d, greatest(amount, 0), greatest(-amount, 0), d, greatest(-amount, 0), greatest(amount, 0)));
+  RETURN d;
+END
+$$;
+
+-- The way of the steps: true when each starts where the one before ended, and the last ends at the statement's balance.
+CREATE FUNCTION t.leads(s jsonb) RETURNS boolean
+  LANGUAGE sql IMMUTABLE
+  RETURN (SELECT bool_and(CASE WHEN n = 1 THEN x ->> 'to' = s ->> 'ledger_balance' WHEN x ->> 'kind' = 'bank' THEN x ->> 'to' = before AND x ->> 'to' = s ->> 'statement_balance' ELSE x ->> 'from' = before END)
+            FROM (SELECT x, n, lag(x ->> 'to') OVER (ORDER BY n) AS before FROM jsonb_array_elements(s -> 'steps') WITH ORDINALITY y(x, n)) z);
+
+CREATE FUNCTION test."F5-41 the screen of a bank account"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s jsonb;
+  a bigint;
+  k bigint;
+BEGIN
+  RETURN NEXT is((t.bank() -> 'statement') || jsonb_build_object('n', jsonb_array_length(t.bank() -> 'rows')), 'null'::jsonb || '{"n": 0}'::jsonb, 'no statement yet');
+  k := t.stmt('2025-05-01', '2025-05-31', 1000, 1300, jsonb_build_array(t.ln('2025-05-10', 300, 'VIR ONE')));
+  a := t.bq('2025-05-10', 300);
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s])', t.sl(k), t.bl(a)));
+  k := t.stmt('2025-06-01', '2025-06-30', 1300, 1445, jsonb_build_array(t.ln('2025-06-05', 200, 'VIR TWO'), t.ln('2025-06-20', -55, 'FRAIS')));
+  a := t.bq('2025-06-05', 200);
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s])', t.sl(k), t.bl(a)));
+  PERFORM t.bq('2025-06-28', -70);
+  s := t.bank('omar');
+  RETURN NEXT is(concat_ws(' ', s ->> 'open', s ->> 'waits', s ->> 'reconciled', s #>> '{matched,lines}', s #>> '{matched,amount}', s ->> 'even'), '1 1 2025-05-31 1 200.00 false', 'the band, what waits, and up to when it is reconciled');
+  RETURN NEXT is(t.offers(s), 'nothing | books -70.00', 'one line on each side');
+  RETURN NEXT is(s ->> 'statement_balance' || ' ' || t.leads(s), '1445.00 true', 'the steps lead from the books to the statement');
+  RETURN NEXT is((SELECT string_agg((x ->> 'kind') || ' ' || (x ->> 'amount'), ', ' ORDER BY n) FROM jsonb_array_elements(s -> 'steps') WITH ORDINALITY y(x, n)),
+    'books 430.00, start 1000.00, statement -55.00, waits 70.00, bank 1445.00', 'the start difference, the line, the entry');
+  a := t.bq('2025-06-20', -55);
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s])', t.sl(k, 2), t.bl(a)));
+  s := t.bank();
+  RETURN NEXT is(concat_ws(' ', s ->> 'open', s ->> 'even', s #>> '{matched,lines}'), '0 false 2', 'no line waits, but the two were apart from the start');
+  PERFORM t.must('aya', format('SELECT bank.unmatch(%s, ''Wrong'')', bank.group_of_statement_line(t.sl(k, 2))));
+  RETURN NEXT is(t.bank() #>> '{matched,amount}', '200.00', 'a group undone is no longer in the band');
+  RETURN NEXT is((t.run('aya', 'SELECT bank.screen(''5999'')')).code || ' ' || (t.run('admin', 'SELECT bank.screen()')).code, 'P0002 42501', 'no such account; the administrator has none');
+END $$;
+
+CREATE FUNCTION test."F5-42 many lines waiting make one step a side"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s jsonb;
+BEGIN
+  PERFORM t.stmt('2025-06-01', '2025-06-30', 0, 15, (SELECT jsonb_agg(t.ln('2025-06-05', n, 'L' || n)) FROM generate_series(1, 5) n));
+  PERFORM t.bq('2025-06-21', -10 * n) FROM generate_series(1, 4) n;
+  s := t.bank();
+  RETURN NEXT is((SELECT string_agg(concat_ws(' ', x ->> 'kind', x ->> 'count', x ->> 'amount'), ', ' ORDER BY n) FROM jsonb_array_elements(s -> 'steps') WITH ORDINALITY y(x, n)),
+    'books -100.00, statement 5 15.00, waits 4 100.00, bank 15.00', 'five lines, four entries');
+  RETURN NEXT is(t.leads(s), true, 'and they lead there');
+END $$;
+
+CREATE FUNCTION test."F5-43 what a line is offered: an entry, a draft, an invoice, each to one line"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  k bigint;
+  e bigint;
+  d uuid;
+  i uuid;
+  j uuid;
+  s jsonb;
+  sale text := 'SELECT inv.invoice_create(%L)';
+BEGIN
+  UPDATE core.company SET ice = '000000000000291', if_number = '1234567', rc_number = '89012', address = '1 Rue Atlas', city = 'Casablanca';
+  INSERT INTO core.party (kind, name, is_professional, ice, address, city) VALUES ('customer', 'Souk Alimentation', true, '000000000000388', 'x', 'Rabat'), ('customer', 'Amine', false, NULL, 'x', 'Fes');
+  k := t.stmt('2025-06-01', '2025-06-30', 0, 720, jsonb_build_array(t.ln('2025-06-10', 240, 'VIR SOUK'), t.ln('2025-06-12', 240, 'VIR INCONNU'), t.ln('2025-06-20', 240, 'VIR AUTRE')));
+  i := t.must('aya', format(sale, jsonb_build_object('kind', 'sale', 'party_id', t.party('Souk Alimentation'), 'invoice_date', '2025-06-02', 'items', '[{"description": "x", "quantity": 1, "unit_price": 200, "tva_code": "T20", "account_no": "7111"}]'::jsonb)))::uuid;
+  j := (SELECT draft_id FROM inv.invoice WHERE id = i);
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', j));
+  PERFORM t.must('ilyas', t.approve(j));
+  RETURN NEXT is(t.offers(t.bank()), 'invoice FAC-2025-0001 | nothing | nothing', 'the invoice, once: to the line that names its customer');
+  d := t.bank_draft('2025-06-11', 240, 'D-1');
+  RETURN NEXT is(t.offers(t.bank()), 'draft D-1 | invoice FAC-2025-0001 | nothing', 'the draft before the invoice; the invoice, the only one of its amount, to the next');
+  e := t.bq('2025-06-13', 240);
+  s := t.bank();
+  RETURN NEXT is((s #>> '{rows,0,match,kind}') || ' ' || (s #>> '{rows,0,match,days}') || ' ' || jsonb_array_length(s -> 'rows'), 'entry 3 3', 'the entry before the draft, 3 days apart, and it is not listed again, though it comes after the line');
+  RETURN NEXT is((s #>> '{rows,1,match,kind}') || ' ' || (s #>> '{rows,1,match,tied}') || ' ' || (s #>> '{rows,1,match,mine}') || ' ' || (t.bank('ilyas') #>> '{rows,1,match,mine}'), 'draft false true false', 'the draft to the next line, hers and not his');
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L)', d));
+  PERFORM t.must('aya', format('SELECT inv.payment_draft(%L, %L, ''transfer'', ''V'', date => ''2025-07-20'')', t.party('Souk Alimentation'), jsonb_build_array(jsonb_build_object('invoice_id', i))));
+  RETURN NEXT is(t.bank() #>> '{rows,1,match}', NULL, 'an invoice with a payment on its way is not offered');
+  RETURN NEXT is(t.bank() #>> '{rows,2,match}', NULL, 'an entry 7 days away is not either');
+  PERFORM t.must('aya', format('SELECT core.entry_reverse(%s)', e));
+  RETURN NEXT is(t.bank() #>> '{rows,0,match}', NULL, 'nor an entry being reversed');
+  FOREACH j IN ARRAY ARRAY[t.party('Souk Alimentation'), t.party('Amine')] LOOP
+    i := t.must('aya', format(sale, jsonb_build_object('kind', 'sale', 'party_id', j, 'invoice_date', '2025-06-03', 'items', '[{"description": "x", "quantity": 1, "unit_price": 200, "tva_code": "T20", "account_no": "7111"}]'::jsonb)))::uuid;
+    d := (SELECT draft_id FROM inv.invoice WHERE id = i);
+    PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', d));
+    PERFORM t.must('ilyas', t.approve(d));
+  END LOOP;
+  s := t.bank();
+  RETURN NEXT is((s #>> '{rows,0,match,party}') || ' ' || coalesce(s #>> '{rows,1,match,party}', 'none'), 'Souk Alimentation none', 'two invoices of one amount: the one named, or none');
+END $$;
+
+CREATE FUNCTION test."F5-44 a line nothing explains is proposed what one like it went to"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  k bigint;
+  e bigint;
+BEGIN
+  k := t.stmt('2025-06-01', '2025-06-30', 0, -165, jsonb_build_array(t.ln('2025-06-05', -65, 'FRAIS TENUE 05/2025'), t.ln('2025-06-20', -70, 'Frais tenue 06/2025'), t.ln('2025-06-21', -30, 'COMMISSION X')));
+  e := t.bq('2025-06-05', -65);
+  PERFORM t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s])', t.sl(k), t.bl(e)));
+  RETURN NEXT is(t.offers(t.bank()), 'like 6131 | nothing', 'the account of the last line that reads alike');
+  PERFORM t.must('ilyas', 'SELECT bank.rule_set(NULL, ''commission'', ''BANK_FEE'', ''6147'', 10, true)');
+  RETURN NEXT is(t.offers(t.bank()), 'like 6131 | like 6147', 'the account of a bank rule');
+  RETURN NEXT is(bank.label_key('  C.B. 12-06 n°77 Café ') || '|' || bank.label_key('2025/06'), 'c b n café|', 'letters alone');
+END $$;
+
+CREATE FUNCTION test."F5-45 an entry from a line, its TVA taken out of it"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  k   bigint;
+  e   jsonb;
+  bad text;
+  n   bigint;
+  r   t.result;
+BEGIN
+  k := t.stmt('2025-06-01', '2025-06-30', 0, -65, jsonb_build_array(t.ln('2025-06-05', -65, 'FRAIS', 'R-7')));
+  n := (SELECT count(*) FROM core.draft_entry);
+  e := t.must('aya', format('SELECT bank.line_entry(%s, ''6147'', NULL, ''T10'')', t.sl(k)))::jsonb;
+  RETURN NEXT is((SELECT string_agg(concat_ws(' ', x ->> 'account_no', x ->> 'debit', x ->> 'credit'), ' | ' ORDER BY o) FROM jsonb_array_elements(e -> 'lines') WITH ORDINALITY y(x, o)), '6147 59.09 0.00 | 34552 5.91 0.00 | 5141 0.00 65.00', 'the expense, its TVA, the bank');
+  RETURN NEXT is((e #>> '{draft,piece_ref}') || ' ' || (e #>> '{draft,label}') || ' ' || (SELECT count(*) - n FROM core.draft_entry), 'R-7 FRAIS 0', 'its reference and label; nothing written');
+  RETURN NEXT is((t.run('aya', format('SELECT bank.line_entry(%s, ''5161'', NULL, ''T10'')', t.sl(k)))).code || ' ' || (t.run('ilyas', format('SELECT bank.line_entry(%s, ''6147'')', t.sl(k)))).code, '22023 42501', 'no TVA on a cash account; the accountant''s');
+  RETURN NEXT is((t.must('aya', format('SELECT bank.line_entry(%s, ''4411'')', t.sl(k)))::jsonb ->> 'needs_party'), 'true', 'a supplier account asks whose');
+  PERFORM t.must('ilyas', 'SELECT core.tva_rate_add(''T10'', 0.2, ''2025-06-20'', ''later'')');
+  RETURN NEXT is(t.must('aya', format('SELECT bank.line_entry(%s, ''6147'', NULL, ''T10'')', t.sl(k)))::jsonb #>> '{lines,1,debit}', '5.91', 'the rate of its day');
+  -- 200 amounts at each rate, saved then checked as the submit would
+  k := t.stmt('2025-07-01', '2025-07-31', -65, -65 - 40200 * 0.37, (SELECT jsonb_agg(t.ln('2025-07-05', -round(g * 2 * 0.37, 2), 'L')) FROM generate_series(1, 200) g));
+  SELECT string_agg(DISTINCT x.why, ', ') INTO bad FROM (
+    SELECT c.code || ' ' || l.amount || ' ' || (p ->> 'code') || ' ' || (p ->> 'message') AS why
+      FROM bank.statement_line l CROSS JOIN (VALUES ('T7'), ('T10'), ('T14'), ('T20')) c(code)
+      CROSS JOIN LATERAL (SELECT t.must('aya', format('SELECT bank.line_entry(%s, ''6147'', NULL, %L)', l.id, c.code))::jsonb -> 'draft' AS d) v
+      CROSS JOIN LATERAL jsonb_array_elements(t.must('aya', format('SELECT core.draft_check(%L)', v.d))::jsonb -> 'problems') p
+     WHERE l.statement_id = k AND p ->> 'severity' = 'block') x;
+  RETURN NEXT is(bad, NULL, 'no amount and no rate gives a draft that submit would stop');
+END $$;
+
+CREATE FUNCTION test."F5-46 a draft tied to the line it books"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  k bigint := t.stmt('2025-06-01', '2025-06-30', 0, -200, jsonb_build_array(t.ln('2025-06-05', -100, 'A'), t.ln('2025-06-06', -100, 'B')));
+  a uuid := t.bank_draft('2025-06-05', -100, 'A-1');
+  b uuid := t.bank_draft('2025-06-05', -100, 'B-1');
+  c uuid := t.bank_draft('2025-06-05', -99, 'C-1');
+  y uuid := t.bank_draft('2025-06-05', -100, 'Y-1', 'youssef');
+  tie text := 'SELECT bank.draft_link(%L, %s)';
+  e bigint;
+BEGIN
+  RETURN NEXT is((t.run('aya', format(tie, c, t.sl(k)))).code, 'SYNC-BNK-05', 'another amount');
+  RETURN NEXT is((t.run('aya', format(tie, y, t.sl(k)))).code, 'SYNC-PERM-01', 'another accountant''s');
+  PERFORM t.must('aya', format(tie, a, t.sl(k)));
+  RETURN NEXT is(t.bank() #>> '{rows,0,match,tied}', 'true', 'tied');
+  RETURN NEXT is((t.run('aya', format(tie, b, t.sl(k)))).code || ' ' || (t.run('aya', format(tie, a, t.sl(k, 2)))).code, 'SYNC-BNK-06 SYNC-BNK-06', 'one draft a line, one line a draft');
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', b));
+  RETURN NEXT is((t.run('aya', format(tie, b, t.sl(k, 2)))).code, 'SYNC-ECR-10', 'a submitted draft');
+  PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', a));
+  e := t.must('ilyas', t.approve(a))::bigint;
+  RETURN NEXT is(bank.group_of_statement_line(t.sl(k)), bank.group_of_entry_line(t.bl(e)), 'validated: matched');
+  RETURN NEXT is((t.run('ilyas', format(tie, b, t.sl(k, 2)))).code, '42501', 'the accountant''s');
+  RETURN NEXT is((SELECT count(*)::int FROM core.audit_log WHERE action = 'bank_draft_link'), 1, 'one audit row for the one that went through');
+END $$;
+
+CREATE FUNCTION test."F5-47 a match by hand is added up before it is made"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  k bigint := t.stmt('2025-06-01', '2025-06-30', 0, 900, jsonb_build_array(t.ln('2025-06-05', 500, 'A'), t.ln('2025-06-06', 400, 'B')));
+  a bigint := t.bq('2025-06-05', 300);
+  b bigint := t.bq('2025-06-05', 200);
+  say text := 'SELECT bank.match_check(%L, %L)';
+  c jsonb;
+BEGIN
+  a := t.bl(a);
+  b := t.bl(b);
+  c := t.must('aya', format(say, ARRAY[t.sl(k)], ARRAY[a, b]))::jsonb;
+  RETURN NEXT is(concat_ws(' ', c ->> 'statement', c ->> 'books', c ->> 'apart', c ->> 'ready'), '500.00 500.00 0.00 true', 'one line, two entries');
+  c := t.must('aya', format(say, ARRAY[t.sl(k, 2)], ARRAY[a, b]))::jsonb;
+  RETURN NEXT is((c ->> 'apart') || ' ' || (c ->> 'ready'), '100.00 false', 'another line');
+  c := t.must('aya', format(say, ARRAY[t.sl(k), t.sl(k, 2)], ARRAY[a, b]))::jsonb;
+  RETURN NEXT is(c ->> 'ready', 'false', 'two against two');
+  PERFORM t.bq('2025-06-05', 400);
+  c := t.must('aya', format(say, ARRAY[t.sl(k), t.sl(k, 2)], ARRAY[a, b, (SELECT max(id) FROM core.entry_line WHERE account_no = '5141')]))::jsonb;
+  RETURN NEXT is((c ->> 'apart') || ' ' || (c ->> 'ready'), '0.00 false', 'the same sums, many on both sides');
+  c := t.must('aya', format(say, ARRAY[t.sl(k)], '{}'::bigint[]))::jsonb;
+  RETURN NEXT is(c ->> 'ready', 'false', 'one side alone');
+END $$;

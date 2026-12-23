@@ -43,7 +43,7 @@ function claimsOf(token: string): Claims {
 
 type Reply = { status: number; body: string; cookie: string | null; file?: { type: string; bytes: Buffer } };
 
-type Shape = { set: boolean; raw: boolean };
+type Shape = { set: boolean; raw: boolean; arrays: Set<string> };
 const shapes = new Map<string, Shape>();
 
 /** How PostgREST answers a function: a set as a JSON array, a file as its bytes under the headers it sets (C17.5), any other
@@ -52,8 +52,10 @@ function shapeOf(db: string, schema: string, fn: string): Shape {
   const name = `${schema}.${fn}`;
   let shape = shapes.get(name);
   if (!shape) {
-    const found = psql(db, `SELECT proretset, format_type(prorettype, NULL) LIKE '%"*/*"' FROM pg_proc WHERE oid = ${q(name)}::regproc;`);
-    shape = { set: found.startsWith('t'), raw: found.endsWith('t') };
+    const found = psql(db, `SELECT proretset, format_type(prorettype, NULL) LIKE '%"*/*"',
+        (SELECT coalesce(string_agg(a.n, ',' ORDER BY a.o), '') FROM unnest(proargnames, proargtypes::oid[]) WITH ORDINALITY a(n, t, o) JOIN pg_type t ON t.oid = a.t WHERE t.typcategory = 'A')
+      FROM pg_proc WHERE oid = ${q(name)}::regproc;`).split('|');
+    shape = { set: found[0] === 't', raw: found[1] === 't', arrays: new Set((found[2] ?? '').split(',')) };
     shapes.set(name, shape);
   }
   return shape;
@@ -62,10 +64,12 @@ function shapeOf(db: string, schema: string, fn: string): Shape {
 /** One request, as PostgREST runs it: a transaction with the request's settings, the pre-request check, the call. */
 function run(db: string, schema: string, fn: string, args: Record<string, unknown> | Buffer, claims: Claims | null,
   cookies: Record<string, string>, client: string | undefined, filename?: string): Reply {
-  const { set, raw } = shapeOf(db, schema, fn);
+  const { set, raw, arrays } = shapeOf(db, schema, fn);
   // C17.4: a file is the function's one unnamed bytea; an object is given to a json argument as its text
+  // an array goes to an array argument as one, to a json one as its text
+  const text = (k: string, v: unknown) => (Array.isArray(v) && arrays.has(k) ? `{${v.join(',')}}` : typeof v === 'object' ? JSON.stringify(v) : String(v));
   const named = Buffer.isBuffer(args) ? `'\\x${args.toString('hex')}'::bytea`
-    : Object.entries(args).map(([k, v]) => `${k} => ${v === null ? 'NULL' : q(typeof v === 'object' ? JSON.stringify(v) : String(v))}`).join(', ');
+    : Object.entries(args).map(([k, v]) => `${k} => ${v === null ? 'NULL' : q(text(k, v))}`).join(', ');
   const value = raw ? `encode(${schema}.${fn}(${named})::bytea, 'base64')` : set ? `(SELECT coalesce(json_agg(x), '[]') FROM ${schema}.${fn}(${named}) x)` : `to_json(${schema}.${fn}(${named}))`;
   // C1.22: the request's own Sync-Client, absent when the app left it out
   const headers = { 'x-forwarded-for': '10.77.0.20', 'user-agent': 'sync-e2e', ...(client === undefined ? {} : { 'sync-client': client }),

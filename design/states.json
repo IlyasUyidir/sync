@@ -3,11 +3,11 @@
   { "id": "signin-760", "screen": "signin", "viewport": [760, 900], "clicks": [] },
   { "id": "signin-390", "screen": "signin", "viewport": [390, 844], "clicks": [] },
   { "id": "home-first", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": [] },
-  { "id": "home-validate", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Validate 2"], "moment": { "tab": "Drafts", "frames": [0, 225, 450] } },
+  { "id": "home-validate", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Validate 2"], "moment": {"tab": "Drafts", "frames": [0, 225, 450]} },
   { "id": "home-bank", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Bank"] },
   { "id": "home-inbox", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Inbox"] },
   { "id": "home-late", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Late customers"] },
-  { "id": "home-remind", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Late customers", "Remind 3"], "moment": { "tab": "Late customers", "frames": [0, 225, 450] } },
+  { "id": "home-remind", "screen": "home", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Late customers", "Remind 3"], "moment": {"tab": "Late customers", "frames": [0, 225, 450]} },
   { "id": "journal-first", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": [] },
   { "id": "journal-purchases", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Purchases"] },
   { "id": "journal-general", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["General"] },
@@ -15,8 +15,9 @@
   { "id": "journal-item", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["ES-25-0624 Electricity June 430,20"] },
   { "id": "journal-june-2", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["M 2"] },
   { "id": "journal-june-1", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["S 1"] },
-  { "id": "journal-validate", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["INV-000019 Acme SARL Sale Acme SARL 6 360,00", "Validate"], "moment": { "region": "Selected entry", "frames": [0, 280, 560] } },
+  { "id": "journal-validate", "screen": "journal", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["INV-000019 Acme SARL Sale Acme SARL 6 360,00", "Validate"], "moment": {"region": "Selected entry", "frames": [0, 280, 560]} },
   { "id": "invoices-first", "screen": "invoices", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": [] },
   { "id": "invoices-suppliers", "screen": "invoices", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Suppliers"] },
-  { "id": "invoices-remind", "screen": "invoices", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Remind Acme SARL"], "moment": { "region": "Invoice timeline", "frames": [0, 600, 1200] } }
+  { "id": "invoices-remind", "screen": "invoices", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Remind Acme SARL"], "moment": {"region": "Invoice timeline", "frames": [0, 600, 1200]} },
+  { "id": "bank-first", "screen": "bank", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": [] }
 ]

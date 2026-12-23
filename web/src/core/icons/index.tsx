@@ -128,3 +128,6 @@ export const WholeIcon = () => <Stroke size={18} stroke="1.8"><circle cx="11" cy
 export const DownloadIcon = () => <Stroke size={18} stroke="1.8"><path d="M12 4v11M7 11l5 5 5-5M5 20h14" /></Stroke>;
 export const NoPaperIcon = () => <Stroke size={40} stroke="1.6"><path d="M7 7l10 10M17 7L7 17" /></Stroke>;
 export const TrayIcon = () => <Stroke size={56} stroke="1.5"><path d="M4 13l2.5-8h11L20 13v6H4z" /><path d="M4 13h5l1 2h4l1-2h5" /></Stroke>;
+export const BankHead = () => <Stroke size={20} stroke="1.8"><path d="M3 10l9-6 9 6" /><path d="M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18" /></Stroke>;
+export const BooksHead = () => <Stroke size={20} stroke="1.8"><path d="M12 4v16M4 8h16" /></Stroke>;
+export const HourglassIcon = () => <Stroke size={20} stroke="2"><path d="M7 3h10M7 21h10M8 3v3l4 6-4 6v3M16 3v3l-4 6 4 6v3" /></Stroke>;

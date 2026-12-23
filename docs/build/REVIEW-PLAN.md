@@ -136,6 +136,12 @@ Status: done
 Areas: bank
 Verify: Statement import, matching and reconciliation in F5 cannot match one line twice, lose a line, or end in a reconciliation that does not add up.
 
+### bank-screen
+Status: next
+Areas: bank, drafts, rules-engine, frontend
+SQL: `bank_screen`
+Verify: The Bank screen offers for each statement line only what F5 lets be matched, a draft it ties is matched to that line alone when validated, and its steps lead exactly from the books' balance to the statement's.
+
 ### inbox
 Status: next
 Areas: inbox

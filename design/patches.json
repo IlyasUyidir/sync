@@ -520,5 +520,85 @@
     "new": "<sc-if value=\"{{b.draft}}\" hint-placeholder-val=\"{{false}}\"><div style=\"position:absolute;left:{{b.x}}%;width:{{b.dw}}%;top:22px;height:16px;box-sizing:border-box;border-radius:8px;border:2px dashed #85837D\"></div></sc-if><sc-if value=\"{{b.late}}\" hint-placeholder-val=\"{{false}}\"><div style=\"position:absolute;left:{{b.lx}}%",
     "rule": "F4.76",
     "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "    const num = (n) => Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });\n",
+    "new": "    const num = (n) => Math.abs(n).toFixed(2).replace('.', ',').replace(/\\B(?=(\\d{3})+(?!\\d))/g, ' ');\n",
+    "rule": "G2.1",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "    const base = [\n      { date: '5 Jun', name: 'Acme SARL', amt: 6000, piece: 'BQ-0001', note: 'FAC-0003' },\n      { date: '16 Jun', name: 'Marjane SA', amt: -2220, piece: 'BQ-0002', note: 'FF-0101' },\n      { date: '20 Jun', name: 'Atlas Trading', amt: 2400, piece: 'BQ-0003', note: 'FAC-0002, part' },\n      { date: '21 Jun', name: 'Account fees', amt: -180, piece: 'BQ-0004', note: '6147' },\n      { date: '27 Jun', name: 'Atlas Trading', amt: 8880, piece: 'BQ-0007', note: 'FAC-0004' }\n    ];\n",
+    "new": "    const base = [\n      { date: '05/06/2025', name: 'PAYMENT ACME SARL', amt: 6000, piece: 'BQ-0025', note: 'VIR-S15' },\n      { date: '16/06/2025', name: 'PAYMENT AL BARAKA MARKET', amt: -2220, piece: 'BQ-0026', note: 'VIR-P13' },\n      { date: '20/06/2025', name: 'PAYMENT ATLAS TRADING', amt: 2400, piece: 'BQ-0027', note: 'VIR-S13' },\n      { date: '21/06/2025', name: 'ACCOUNT FEES', amt: -180, piece: 'BQ-0028', note: 'FR-0621' },\n      { date: '27/06/2025', name: 'PAYMENT ATLAS TRADING', amt: 8880, piece: 'BQ-0030', note: 'VIR-S16' }\n    ];\n",
+    "rule": "P7.6",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "    const defs = [\n      { id: 'fee', date: '18 Jun', lName: 'Card terminal fee', lAmt: '−65.00', rEmptyTxt: 'Nothing in your books', kind: 'ne', sub: 'Not booked yet', act: 'Add entry' },\n      { id: 'onee', date: '24 Jun', lName: 'ONEE electricity', lAmt: '−430.20', rDate: '24 Jun', rName: 'BQ-0005, draft', rAmt: '−430.20', kind: 'q', sub: '', chips: [{ l: 'amount', tip: 'Same amount' }, { l: 'date', tip: 'Same day' }], act: 'Match' },\n      { id: 'cheque', rDate: '26 Jun', rName: 'Cheque 000417, Imprimerie Nour', rAmt: '−3,840.00', lEmptyTxt: 'Not on the statement yet', kind: 'wait', sub: 'Clears in 2–4 days' },\n      { id: 'sahara', date: '29 Jun', lName: 'Sahara Foods transfer', lAmt: '+15,120.00', rEmptyTxt: 'Pays invoice FAC-0005', kind: 'ne', sub: 'Not booked yet', act: 'Match to FAC-0005' }\n    ];\n",
+    "new": "    const defs = [\n      { id: 'fee', date: '23/06/2025', lName: 'FRAIS CARTE', lAmt: '−65,00', rEmptyTxt: 'Nothing in your books', kind: 'ne', sub: 'Not booked yet' },\n      { id: 'onee', date: '24/06/2025', lName: 'PRLV ENERGIE DU SOUSS', lAmt: '−430,20', rDate: '24/06/2025', rName: 'ES-25-0624, draft', rAmt: '−430,20', kind: 'q', sub: '', chips: [{ l: 'amount', tip: 'Same amount' }, { l: 'date', tip: 'Same day' }], act: '', who: 'Draft of Aya' },\n      { id: 'sahara', date: '25/06/2025', lName: 'VIR SAHARA FOODS', lAmt: '+15 120,00', rEmptyTxt: 'Pays invoice FAC-2025-0017', kind: 'ne', sub: 'Not booked yet' },\n      { id: 'cheque', rDate: '26/06/2025', rName: 'BQ-0029, Payment Imprimerie Nour', rAmt: '−3 840,00', lEmptyTxt: 'Not on the statement yet', kind: 'wait', sub: 'On its way for 3 days' }\n    ];\n",
+    "rule": "F5.43",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "    const booksN = 41609.8 + (done.indexOf('sahara') >= 0 ? 15120 : 0) - (done.indexOf('fee') >= 0 ? 65 : 0);\n    const stmt = 60504.8;\n",
+    "new": "    const booksN = 112392.6;\n    const stmt = 130857.4;\n",
+    "rule": "P7.6",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "    const steps = [{ name: 'Your books', v: booksN, kind: 'total', id: 'books' }];\n    if (done.indexOf('sahara') < 0) steps.push({ name: 'Sahara, not booked', v: 15120, kind: 'gap', id: 'sahara' });\n    if (done.indexOf('fee') < 0) steps.push({ name: 'Card fee, not booked', v: -65, kind: 'gap', id: 'fee' });\n    steps.push({ name: 'Cheque on its way', v: 3840, kind: 'wait' });\n    steps.push({ name: 'Statement', v: stmt, kind: 'total' });\n    const MAXV = 64000;\n",
+    "new": "    const steps = [{ name: 'Your books', v: booksN, kind: 'total', id: 'books' }];\n    steps.push({ name: 'FRAIS CARTE, not booked', v: -65, kind: 'gap', id: 'fee' });\n    steps.push({ name: 'PRLV ENERGIE DU SOUSS, not booked', v: -430.2, kind: 'gap', id: 'onee' });\n    steps.push({ name: 'VIR SAHARA FOODS, not booked', v: 15120, kind: 'gap', id: 'sahara' });\n    steps.push({ name: 'Payment Imprimerie Nour, on its way', v: 3840, kind: 'wait' });\n    steps.push({ name: 'Statement', v: stmt, kind: 'total' });\n    const MAXV = stmt / 0.94;\n",
+    "rule": "F5.42",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "<sc-if value=\"{{r.hasAct}}\" hint-placeholder-val=\"{{true}}\">",
+    "new": "<sc-if value=\"{{r.who}}\" hint-placeholder-val=\"{{false}}\"><span style=\"font-size:14px;font-weight:500;color:#55534E;background:#FAFAF8;padding:0 8px;text-align:center\">{{r.who}}</span></sc-if><sc-if value=\"{{r.hasAct}}\" hint-placeholder-val=\"{{true}}\">",
+    "rule": "F5.43",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "Attijariwafa, account ending 4412",
+    "new": "Banque Al Amal, account ending 0053",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "imported 29 Jun",
+    "new": "up to 27/06/2025",
+    "rule": "F5.41"
+  },
+  {
+    "file": "app.html",
+    "old": "last reconciled 31 May",
+    "new": "last reconciled 31/05/2025",
+    "rule": "G3.1"
+  },
+  {
+    "file": "app.html",
+    "in": "60,504.80</div><div style=\"font-size:15px;color:#55534E;margin-top:8px\">Statement, 30 June",
+    "old": "60,504.80",
+    "new": "130 857,40",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "in": "130 857,40</div><div style=\"font-size:15px;color:#55534E;margin-top:8px\">Statement, 30 June",
+    "old": "Statement, 30 June",
+    "new": "Statement, 27/06/2025",
+    "rule": "P7.6"
+  },
+  {
+    "file": "app.html",
+    "old": "Your books, account 5121",
+    "new": "Your books, account 5141",
+    "rule": "P7.6"
   }
 ]
