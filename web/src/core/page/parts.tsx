@@ -19,6 +19,16 @@ export function useRun(actions: readonly string[]) {
   return { busy, run, refused: (action: string): Said | null => (outcome.action === action ? outcome.refused : null) };
 }
 
+/** C4.13: what was typed, over what a colleague saved since: a field left as it was read takes theirs. */
+export function rebased<T extends object>(typed: T, was: T, now: T): T {
+  return Object.fromEntries((Object.keys(typed) as (keyof T)[]).map((k) => [k, typed[k] === was[k] ? now[k] : typed[k]])) as T;
+}
+
+/** The fields typed otherwise than they were read: what a save sends. */
+export function changedIn<T extends object>(typed: T, was: T): (keyof T)[] {
+  return (Object.keys(typed) as (keyof T)[]).filter((k) => typed[k] !== was[k]);
+}
+
 export function Card({ label, title, side, children, tight = false }: { label: string; title?: ReactNode; side?: ReactNode; children?: ReactNode; tight?: boolean }) {
   return (
     <section className={tight ? 'pg-card tight' : 'pg-card'} aria-label={label}>

@@ -105,6 +105,7 @@ Code · HTTP · message.
 - [C4-7] two parties with the same ICE added at the same moment → the second gets `SYNC-REF-02` naming the first; 150 days with a blank sector decree → refused.
 - [C4-8] a party made in one call: its fields, its default days, one audit row; with an ICE typed in groups; without one, not professional; an ICE of 14 or 16 digits, a wrong key, one already used, 181 days, `ten` days, no name, an unknown kind or key → refused, nothing written; the auditor may not.
 - [C4-9] `core.party_update` keeps what it is not given, and refuses as C4; an ICE taken off → not professional; the list by name, city and ICE, inactive ones when asked.
+- [C4-10] a form open while a colleague saves another field → both kept: only what was typed is sent.
 - [C5-1] opening a 12-month year creates 12 open periods.
 - [C5-2] a second open year (2026 while 2025 is open) → refused.
 - [C5-3] an overlapping year → refused.

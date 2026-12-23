@@ -535,3 +535,20 @@ BEGIN
   RETURN NEXT is((s #>> '{opening,status}') || ' ' || (s #>> '{opening,reason}'), 'rejected Look again', 'sent back, with the reason');
   RETURN NEXT is(t.screen() ->> 'period_id', t.month('2026-01-10')::text, 'and January is the oldest open month');
 END $$;
+
+CREATE FUNCTION test."F8-27 the opening entries once posted are the entry they became"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid;
+  s jsonb;
+BEGIN
+  PERFORM t.hand('2025-05-10', '[["3421", 120, 0, "Souk"], ["7111", 0, 120]]');
+  PERFORM t.ready();
+  PERFORM t.must('ilyas', format('SELECT close.year_close(%s)', t.y('2025')));
+  d := t.an();
+  s := t.must('aya', format('SELECT close.screen(%s)', t.month('2025-12-01')))::jsonb -> 'opening';
+  RETURN NEXT is(concat_ws(' ', s ->> 'draft_id' = d::text, s ->> 'status', coalesce(s ->> 'entry_id', 'none')), 't submitted none', 'they wait: the draft');
+  PERFORM t.must('ilyas', format('SELECT core.draft_approve(%L, %s)', d, (SELECT version FROM core.draft_entry WHERE id = d)));
+  s := t.must('aya', format('SELECT close.screen(%s)', t.month('2025-12-01')))::jsonb -> 'opening';
+  RETURN NEXT is(concat_ws(' ', s ->> 'status', s ->> 'entry_id'), 'posted ' || (SELECT id FROM core.entry WHERE draft_id = d), 'posted: the entry');
+END $$;

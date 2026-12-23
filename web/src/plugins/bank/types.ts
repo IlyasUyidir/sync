@@ -4,7 +4,7 @@ import type { Amount, IsoDate } from '../../core/format';
 export type Likely =
   | { kind: 'entry'; entry_line_id: number; entry_id: number; ref: string; label: string; date: IsoDate; days: number }
   | { kind: 'draft'; draft_id: string; version: number; status: string; ref: string | null; label: string; date: IsoDate; mine: boolean; maker: string; tied: boolean; days?: number }
-  | { kind: 'invoice'; invoice_id: string; ref: string; party_id: string; party: string; date: IsoDate }
+  | { kind: 'invoice'; invoice_id: string; ref: string; party_id: string; party: string; date: IsoDate; named: boolean }
   | { kind: 'like'; account_no: string; tax_code: string | null; party_id: string | null };
 export type StatementRow = { side: 'statement'; id: number; date: IsoDate; label: string; ref: string | null; amount: Amount; match: Likely | null };
 export type BooksRow = { side: 'books'; id: number; date: IsoDate; label: string; ref: string; amount: Amount; entry_id: number; days: number };

@@ -65,6 +65,8 @@ async function read<T>(res: Response): Promise<T> {
     const e = (body ?? {}) as { code?: string; message?: string; hint?: string | null };
     throw new ApiError(res.status, e.code ?? '', e.message ?? res.statusText, e.hint ?? null);
   }
+  // P2.7: what may be longer comes as one value, or page by page; a list that reached the limit is not shown as whole
+  if (Array.isArray(body) && body.length >= MOST_ROWS) throw new ApiError(res.status, '', 'Too many lines to read at once: choose a shorter period', null);
   return body as T;
 }
 
@@ -122,6 +124,9 @@ export function uuidOf(id: unknown, name: string): string {
   if (typeof id === 'string' && UUID.test(id)) return id;
   throw new Error(`No id in the answer of ${name}`);
 }
+
+/** P2.6: PostgREST stops an answer in rows at this many, without a word. */
+export const MOST_ROWS = 5000;
 
 type Reviver = (key: string, value: unknown, context?: { source?: string }) => unknown;
 

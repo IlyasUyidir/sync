@@ -37,7 +37,8 @@ async function trial(year: number, from: IsoDate, to: IsoDate, seal: Stamp['upto
 }
 
 async function ledger(from: IsoDate, to: IsoDate, seal: Stamp['upto_seal']): Promise<Table> {
-  const rows = await rpc<Move[]>('rep', 'general_ledger', { account_from: '1', account_to: '9', date_from: from, date_to: to, upto_seal: seal });
+  // F7.33
+  const { rows } = await rpc<{ rows: Move[] }>('rep', 'ledger_lines', { account_from: '1', account_to: '9', date_from: from, date_to: to, upto_seal: seal });
   return {
     name: 'General ledger',
     columns: [text('Account', 0.9), date('Date'), text('Entry', 1.5), text('Journal', 0.7), text('Label', 3.4), text('Party', 2.2), amount('Debit'), amount('Credit'), amount('Balance')],
@@ -98,7 +99,7 @@ export function filesOf(page: Page & { day: IsoDate }): FileOf[] {
     { label: `Journals, ${range}`, kind: 'journal', params: span, exts: ['pdf', 'xlsx'],
       read: async (s) => {
         const tables = await Promise.all(page.journals.map(async (j): Promise<Table> => {
-          const rows = await rpc<Posted[]>('rep', 'journal_report', { journal: j.code, ...span, upto_seal: s.upto_seal });
+          const rows = await rpc<Posted[]>('rep', 'journal_lines', { journal: j.code, ...span, upto_seal: s.upto_seal });
           return { name: `${j.code} ${j.label}`, columns: [date('Date'), text('Entry', 1.5), text('Label', 4), amount('Debit'), amount('Credit')],
             rows: rows.map((r) => ({ cells: [r.entry_date, r.ref, r.label, m(r.debit), m(r.credit)], ...(r.ref === null ? { tone: 'total' as const } : {}) })) };
         }));

@@ -59,6 +59,8 @@ Touches: `core/auth.md`, `features/shell.md`, `platform/demo-data.md`, `platform
 - [P8-4] the built app has no `style` attribute, style object or style property in its HTML or JavaScript output (`el.style.width =`, `setProperty('color', …)`); a CSS custom property set at run time passes.
 - [P8-5] a path built from constants (`'../' + 'inv/a'`), a Vite glob reaching another plugin, or a glob whose `base` is another plugin (`'../inv'`, `'/src/plugins/inv'`) → lint fails; a glob or base the rule cannot know (a variable, a spread) → lint fails; a glob of its own folder or of core → passes.
 - [P8-6] a `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` or `.cts` file in a plugin's folder → lint fails, whatever it imports; a `.ts` file → passes.
+- [P8-7] a list of 4 999 rows → read; of 5 000 → refused, never shown as whole.
+- [P8-8] −142,60 typed with either minus → below zero; a minus alone or in the middle → not an amount.
 - [P9-1] `scripts/ui.py check` fails on a literal colour in a component (`red`, `hsl()` too), on the `font` shorthand, on a corner radius, on a colour in TypeScript after a `//` comment, on a `var()` naming no token (written `var( --x)` too), on `RGB()` in capitals, on `bold`, on a local custom property holding `red`, on a named colour in a JSX `fill`, on a token the golden does not use, and on a value of `app.html` or `login.html` missing from `tokens.css`.
 - [P9-2] the font file's SHA-256 equals that of the font embedded in the mockup.
 - [P9-3] a refused validation plays no stamp and shows the database's sentence.

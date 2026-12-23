@@ -4,7 +4,7 @@ import { useRpc } from '../api/useRpc';
 import type { Doc } from '../export/doc';
 import { ExportButtons } from '../export/ExportButtons';
 import { useHand } from '../hand';
-import { Card, Check, Field, Form, Mark, useRun } from '../page/parts';
+import { Card, changedIn, Check, Field, Form, Mark, rebased, useRun } from '../page/parts';
 import type { Session } from '../session/session';
 import { History } from './SettingsScreen';
 
@@ -71,10 +71,10 @@ export function Parties({ session }: { session: Session }) {
 
 function One({ p, asked, session, onDone }: { p: Party | null; asked: { kind: string; name: string } | null; session: Session; onDone: ((id?: string, name?: string) => void) | null }) {
   const { busy, run, refused } = useRun([SAVE, ACTIVE]);
-  // what was read when typing began; a save shows the new one
+  // what is typed stays over what is read again
   const [t, setT] = useState(() => ({ ...typedOf(p), ...(asked ? { kind: asked.kind, name: asked.name } : {}) }));
   const [read, setRead] = useState(p);
-  if (p !== read) { setRead(p); if (JSON.stringify(t) === JSON.stringify(typedOf(read))) setT(typedOf(p)); }
+  if (p !== read) { setRead(p); setT(rebased(t, typedOf(read), typedOf(p))); }
   const set = (more: Partial<Typed>) => { setT((x) => ({ ...x, ...more })); };
   const ice = digits(t.ice);
   const short = ice !== '' && !/^\d{15}$/.test(ice);
@@ -82,8 +82,11 @@ function One({ p, asked, session, onDone }: { p: Party | null; asked: { kind: st
   const long = days > 120;
   const badDays = !/^\d{1,3}$/.test(t.days.trim()) || days > 180;
   const text = (k: Text, label: string, size: 's' | 'm' | 'w' = 'm') => <Field label={label} size={size} value={t[k]} onChange={(v) => { set({ [k]: v }); }} />;
-  const party = { ...Object.fromEntries(TEXTS.map((k) => [k, t[k].trim() || null])), kind: t.kind, ice: ice || null, payment_terms_days: t.days.trim() };
-  const same = p !== null && JSON.stringify(typedOf(p)) === JSON.stringify({ ...t });
+  // C4.13: a field left as it was read is not sent: a colleague may have changed it since
+  const clean = { ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.trim()])) as Typed, ice };
+  const changed = changedIn(clean, typedOf(p));
+  const party = Object.fromEntries((p ? changed : Object.keys(clean) as (keyof Typed)[]).map((k) => (k === 'days' ? ['payment_terms_days', clean.days] : [k, clean[k] || null])));
+  const same = p !== null && changed.length === 0;
   const title = p?.name ?? 'New customer or supplier';
   return (
     <Card label={title} title={title} side={p ? (

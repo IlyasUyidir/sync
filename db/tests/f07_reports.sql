@@ -470,3 +470,26 @@ BEGIN
   s := t.must('aya', 'SELECT rep.screen_view()')::jsonb;
   RETURN NEXT is((s #>> '{gaps,0,account_no}') || ' ' || (s #>> '{gaps,1,account_no}') || ' ' || (s ->> 'even'), '6911 6912 false', 'accounts with no rubric are named, though the totals agree');
 END $$;
+
+CREATE FUNCTION test."F7-24 a ledger and a journal come whole, as one answer"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  l constant text := $q$SELECT rep.ledger_lines(%L, %L, '2025-01-01', '2025-12-31'%s)$q$;
+  w jsonb;
+BEGIN
+  INSERT INTO core.account (number, label, parent) VALUES ('51611', 'Caisse B', '5161') ON CONFLICT DO NOTHING;
+  FOR i IN 1..6 LOOP
+    PERFORM t.hand(('2025-03-0' || i)::date, format('[["%s", %s, 0], ["7111", 0, %s]]', CASE WHEN i % 2 = 0 THEN '51611' ELSE '1111' END, i, i)::jsonb);
+  END LOOP;
+  w := t.must('aya', format(l, '1', '9', ''))::jsonb;
+  RETURN NEXT is((w ->> 'count')::bigint, t.must('aya', $q$SELECT count(*) FROM rep.general_ledger('1', '9', '2025-01-01', '2025-12-31')$q$)::bigint, 'every line counted');
+  RETURN NEXT is((SELECT string_agg(concat_ws(' ', x ->> 'account_no', x ->> 'entry_id', x ->> 'balance'), '|' ORDER BY o) FROM jsonb_array_elements(w -> 'rows') WITH ORDINALITY y(x, o)),
+                 t.must('aya', $q$SELECT string_agg(concat_ws(' ', account_no, entry_id, balance), '|' ORDER BY o) FROM rep.general_ledger('1', '9', '2025-01-01', '2025-12-31') WITH ORDINALITY g(account_no, entry_id, a, b, c, d, e, f, h, i, balance, o)$q$), 'the same lines in the same order');
+  w := t.must('aya', format(l, '7111', '7111', ', most => 2'))::jsonb;
+  RETURN NEXT is(concat_ws(' ', w ->> 'count', jsonb_array_length(w -> 'rows'), w #>> '{rows,1,balance}'), '7 2 -1.00', 'the first ones, and how many there are');
+  RETURN NEXT is(concat_ws(' ', t.must('aya', format(l, '5161', '5161', ''))::jsonb ->> 'count', t.must('aya', format(l, '5161', '5161', ', exact => true'))::jsonb ->> 'count'), '4 0', 'its sub-accounts too, or not');
+  RETURN NEXT is(t.must('omar', $q$SELECT string_agg(concat_ws(' ', x ->> 'number', x ->> 'debit'), '|' ORDER BY o) FROM json_array_elements(rep.journal_lines('OD', '2025-01-01', '2025-12-31')) WITH ORDINALITY y(x, o)$q$),
+                 t.must('omar', $q$SELECT string_agg(concat_ws(' ', number, debit), '|' ORDER BY o) FROM rep.journal_report('OD', '2025-01-01', '2025-12-31') WITH ORDINALITY g(a, number, b, c, d, debit, e, o)$q$), 'a journal and its total');
+  RETURN NEXT is(concat_ws(' ', t.must('aya', format(l, '1', '9', ', upto_seal => 0'))::jsonb ->> 'count', t.must('aya', $q$SELECT json_array_length(rep.journal_lines('OD', '2025-01-01', '2025-12-31', 0))$q$)), '0 1', 'at seal 0: no line, and a total of nothing');
+  RETURN NEXT is((t.run('admin', format(l, '1', '9', ''))).code || ' ' || (t.run('admin', $q$SELECT rep.journal_lines('OD', '2025-01-01', '2025-12-31')$q$)).code, '42501 42501', 'not the administrator');
+END $$;

@@ -5,7 +5,7 @@ import type { Company as Card_ } from '../export/exportFile';
 import { formatAmount, formatDate, type Amount, type IsoDate } from '../format';
 import { asRead } from '../journal/DraftEditor';
 import { amountArg, dateArg } from '../journal/JournalList';
-import { Card, Field, Form, Mark, useRun } from '../page/parts';
+import { Card, changedIn, Field, Form, Mark, rebased, useRun } from '../page/parts';
 import { History } from './SettingsScreen';
 
 export type Rate = { rate: string; valid_from: IsoDate; label: string };
@@ -40,11 +40,15 @@ export function Company() {
 function Profile({ core }: { core: Core }) {
   const { busy, run, refused } = useRun([SAVE]);
   const [t, setT] = useState(() => typedOf(core.company));
+  const [read, setRead] = useState(core.company);
+  if (core.company !== read) { setRead(core.company); setT(rebased(t, typedOf(read), typedOf(core.company))); }
+  const clean = { ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.trim()])) as typeof t, ice: t.ice.replace(/\s/g, '') };
+  const changed = changedIn(clean, typedOf(core.company));
   const capital = amountArg(t.capital);
   return (
     <Card label="Company" title="Company" side={core.missing.length ? <Mark tone="warn">{`Missing to invoice: ${core.missing.join(', ')}`}</Mark> : <Mark tone="good">Ready to invoice</Mark>}>
-      <Form label="Company" submit="Save the changes" busy={busy} ready={t.name.trim() !== '' && capital !== undefined && JSON.stringify(t) !== JSON.stringify(typedOf(core.company))} refused={refused(SAVE)}
-        onSubmit={() => { run(SAVE, [() => rpc('core', 'company_update', { fields: { ...Object.fromEntries(FIELDS.map(([k]) => [k, t[k].trim() || null])), ice: t.ice.replace(/\s/g, '') || null, capital } })]); }}>
+      <Form label="Company" submit="Save the changes" busy={busy} ready={t.name.trim() !== '' && capital !== undefined && changed.length > 0} refused={refused(SAVE)}
+        onSubmit={() => { run(SAVE, [() => rpc('core', 'company_update', { fields: Object.fromEntries(changed.map((k) => [k, k === 'capital' ? capital : clean[k] || null])) })]); }}>
         {FIELDS.map(([k, label, size]) => <Field key={k} label={label} size={size} value={t[k]} onChange={(v) => { setT((x) => ({ ...x, [k]: v })); }} />)}
         <Field label="Capital" size="s" numeric value={t.capital} invalid={capital === undefined} onChange={(v) => { setT((x) => ({ ...x, capital: v })); }} onBlur={() => { setT((x) => ({ ...x, capital: asRead(x.capital) })); }} />
       </Form>

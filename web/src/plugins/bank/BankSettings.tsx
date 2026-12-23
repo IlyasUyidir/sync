@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { rpc } from '../../core/api/client';
 import { useRpc } from '../../core/api/useRpc';
-import { Card, Check, Field, Form, Mark, useRun } from '../../core/page/parts';
+import { Card, Check, Field, Form, Mark, rebased, useRun } from '../../core/page/parts';
 import { History } from '../../core/settings/SettingsScreen';
 
 type Account = { account_no: string; journal_code: string; bank_name: string; rib: string; active: boolean };
@@ -24,6 +24,14 @@ const PROFILE = 'bank-profile';
 const RULE = 'bank-rule';
 /** 011 780 5141000000000000 53 */
 const spaced = (rib: string) => rib.replace(/^(\d{3})(\d{3})(\d{16})(\d{2})$/, '$1 $2 $3 $4');
+/** F5.37: what a colleague saved since this form opened stays, but for the fields typed here: the settings are read again before they are sent. */
+async function overNow<R, T extends object>(t: T, r: R | null, typedOf: (r: R) => T, find: (s: Settings) => R | undefined): Promise<T> {
+  if (r === null) return t;
+  const now = find(await rpc<Settings>('bank', 'settings'));
+  return now === undefined ? t : rebased(t, typedOf(r), typedOf(now));
+}
+const accountOf = (a: Account) => ({ journal: a.journal_code, bank: a.bank_name, rib: spaced(a.rib), active: a.active });
+const ruleOf = (r: Rule) => ({ pattern: r.pattern, template: r.template_code, account: r.account_no ?? '', priority: String(r.priority), active: r.active });
 const digits = (s: string) => s.replace(/\s/g, '');
 
 /** F1.15, F5.1 to F5.4: the accounts at the bank, and how the file of each is read. */
@@ -60,14 +68,18 @@ function AccountCard({ a, s, onDone }: { a: Account | null; s: Settings; onDone:
   const { busy, run, refused } = useRun([ACCOUNT]);
   // F5.1: one bank account a journal
   const free = s.journals.filter((j) => j.code === a?.journal_code || !s.accounts.some((x) => x.journal_code === j.code));
-  const [t, setT] = useState({ journal: a?.journal_code ?? free[0]?.code ?? '', bank: a?.bank_name ?? '', rib: a ? spaced(a.rib) : '', active: a?.active ?? true });
+  const [t, setT] = useState(() => (a ? accountOf(a) : { journal: free[0]?.code ?? '', bank: '', rib: '', active: true }));
+  const [was] = useState(a);
   const journal = s.journals.find((j) => j.code === t.journal);
   const rib = digits(t.rib);
   return (
     <Card label="Bank account" title={a ? a.bank_name : 'New bank account'}>
       {!a && free.length === 0 ? <p>Each bank account has its own journal: add one of the kind Bank in Journals first.</p> : (
         <Form label="Bank account" submit="Save" busy={busy} refused={refused(ACCOUNT)} onCancel={onDone} ready={journal !== undefined && t.bank.trim() !== '' && /^\d{24}$/.test(rib)}
-          onSubmit={() => { run(ACCOUNT, [() => rpc('bank', 'account_set', { account_no: a?.account_no ?? journal?.account_no, journal_code: t.journal, bank_name: t.bank.trim(), rib, active: t.active })], onDone); }}>
+          onSubmit={() => { run(ACCOUNT, [async () => {
+            const x = await overNow(t, was, accountOf, (y) => y.accounts.find((z) => z.account_no === was?.account_no));
+            await rpc('bank', 'account_set', { account_no: a?.account_no ?? journal?.account_no, journal_code: x.journal, bank_name: x.bank.trim(), rib: digits(x.rib), active: x.active });
+          }], onDone); }}>
           <Field label="Journal" value={t.journal} options={free.map((j) => ({ value: j.code, label: `${j.code} ${j.label}, ${j.account_no}` }))} onChange={(v) => { setT({ ...t, journal: v }); }} />
           <Field label="Bank" value={t.bank} onChange={(bank) => { setT({ ...t, bank }); }} />
           <Field label="RIB" size="w" numeric value={t.rib} invalid={rib !== '' && !/^\d{24}$/.test(rib)} hint={rib === '' ? undefined : `${rib.length} of 24 digits`} onChange={(v) => { setT({ ...t, rib: v }); }} />
@@ -86,6 +98,7 @@ function ProfileCard({ p, s, onDone }: { p: Profile | null; s: Settings; onDone:
     account_no: p?.account_no ?? s.accounts[0]?.account_no ?? '', name: p?.name ?? '', delimiter: p?.delimiter ?? ';', encoding: p?.encoding ?? 'utf-8', date_format: p?.date_format ?? 'dd/mm/yyyy', decimal_sep: p?.decimal_sep ?? ',',
     header_rows: String(p?.header_rows ?? 1), two: p?.col_debit != null, ...Object.fromEntries(COLUMNS.map(([k], n) => [k, p ? String(p[k] ?? '') : n < 2 ? String(n + 1) : k === 'col_amount' ? '3' : ''])) as Record<(typeof COLUMNS)[number][0], string>,
   }));
+  const [was] = useState(p);
   const set = (more: Partial<typeof t>) => { setT((x) => ({ ...x, ...more })); };
   const used = COLUMNS.filter(([k]) => (t.two ? k !== 'col_amount' : k !== 'col_debit' && k !== 'col_credit'));
   const ok = used.every(([k]) => (k === 'col_ref' && t[k] === '') || /^[1-9]\d?$/.test(t[k])) && /^\d$/.test(t.header_rows);
@@ -93,8 +106,11 @@ function ProfileCard({ p, s, onDone }: { p: Profile | null; s: Settings; onDone:
     <Card label="File format" title={p ? p.name : 'New file format'}>
       <Form label="File format" submit="Save" busy={busy} refused={refused(PROFILE)} onCancel={onDone} ready={ok && t.name.trim() !== ''}
         onSubmit={() => {
-          run(PROFILE, [() => rpc('bank', 'profile_set', { id: p?.id ?? null, profile: { account_no: t.account_no, name: t.name.trim(), delimiter: t.delimiter, encoding: t.encoding, date_format: t.date_format, decimal_sep: t.decimal_sep,
-            header_rows: Number(t.header_rows), ...Object.fromEntries(COLUMNS.map(([k]) => [k, used.some(([u]) => u === k) && t[k] !== '' ? Number(t[k]) : null])) } })], onDone);
+          const typed: Record<string, unknown> = { account_no: t.account_no, name: t.name.trim(), delimiter: t.delimiter, encoding: t.encoding, date_format: t.date_format, decimal_sep: t.decimal_sep,
+            header_rows: Number(t.header_rows), ...Object.fromEntries(COLUMNS.map(([k]) => [k, used.some(([u]) => u === k) && t[k] !== '' ? Number(t[k]) : null])) };
+          // F5.37: only what was changed is sent, so what a colleague saved since stays
+          const profile = was === null ? typed : Object.fromEntries(Object.entries(typed).filter(([k, v]) => v !== was[k as keyof Profile]));
+          run(PROFILE, [() => rpc('bank', 'profile_set', { id: p?.id ?? null, profile })], onDone);
         }}>
         <Field label="Name" size="w" value={t.name} placeholder="Al Amal, CSV" onChange={(name) => { set({ name }); }} />
         <Field label="Bank account" value={t.account_no} options={s.accounts.map((a) => ({ value: a.account_no, label: `${a.account_no} ${a.bank_name}` }))} onChange={(account_no) => { set({ account_no }); }} />
@@ -130,12 +146,16 @@ export function BankRules() {
 
 function RuleCard({ r, s, onDone }: { r: Rule | null; s: Settings; onDone: () => void }) {
   const { busy, run, refused } = useRun([RULE]);
-  const [t, setT] = useState({ pattern: r?.pattern ?? '', template: r?.template_code ?? s.templates[0]?.code ?? '', account: r?.account_no ?? '', priority: String(r?.priority ?? 100), active: r?.active ?? true });
+  const [t, setT] = useState(() => (r ? ruleOf(r) : { pattern: '', template: s.templates[0]?.code ?? '', account: '', priority: '100', active: true }));
+  const [was] = useState(r);
   const known = s.templates.some((x) => x.code === t.template) ? s.templates : [...s.templates, { code: t.template, label: r?.template ?? t.template }];
   return (
     <Card label="Bank rule" title={r ? r.pattern : 'New rule'}>
       <Form label="Bank rule" submit="Save" busy={busy} refused={refused(RULE)} onCancel={onDone} ready={t.pattern.trim() !== '' && /^\d{1,4}$/.test(t.priority) && (t.account === '' || /^\d{4,8}$/.test(t.account))}
-        onSubmit={() => { run(RULE, [() => rpc('bank', 'rule_set', { id: r?.id ?? null, pattern: t.pattern.trim(), template_code: t.template, account_no: t.account || null, priority: Number(t.priority), active: t.active })], onDone); }}>
+        onSubmit={() => { run(RULE, [async () => {
+          const x = await overNow(t, was, ruleOf, (y) => y.rules.find((z) => z.id === was?.id));
+          await rpc('bank', 'rule_set', { id: r?.id ?? null, pattern: x.pattern.trim(), template_code: x.template, account_no: x.account || null, priority: Number(x.priority), active: x.active });
+        }], onDone); }}>
         <Field label="A line that says" size="w" value={t.pattern} placeholder="FRAIS" onChange={(pattern) => { setT({ ...t, pattern }); }} />
         <Field label="Is" value={t.template} options={known.map((x) => ({ value: x.code, label: x.label }))} onChange={(template) => { setT({ ...t, template }); }} />
         <Field label="Account" size="s" numeric value={t.account} hint="If it is always the same" onChange={(v) => { setT({ ...t, account: v.trim() }); }} />

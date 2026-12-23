@@ -40,21 +40,21 @@ export function Trial({ open, onLeave, year, from, day, drafts, title }: { open:
 const MOST = 500;
 
 function Ledger({ no, label, from, day, drafts, onBack }: { no: string; label: string; from: IsoDate; day: IsoDate; drafts: boolean; onBack: () => void }) {
-  const all = useRpc<Line[]>('rep', 'general_ledger', { account_from: no, account_to: no, date_from: from, date_to: day });
-  // F7.4 gives the sub-accounts too: each has its own row here
-  const lines = all?.filter((l) => l.account_no === no && (l.entry_id !== null || !isZero(l.balance)));
+  // F7.4 gives the sub-accounts too: each has its own row here (F7.33)
+  const all = useRpc<{ count: number; rows: Line[] }>('rep', 'ledger_lines', { account_from: no, account_to: no, date_from: from, date_to: day, exact: true, most: MOST });
+  const lines = all?.rows.filter((l) => l.entry_id !== null || !isZero(l.balance));
   return (
     <section className="rp-trial" aria-label={`Ledger of ${no}`} aria-busy={lines === undefined}>
       <div className="rp-back"><button type="button" className="j-out" onClick={onBack}><BackIcon />Trial balance</button><h2>{`${no} ${label}`}</h2>{drafts ? <span className="rp-preview" role="note">Validated entries only</span> : null}</div>
       <div className="rp-scroll">
         <table>
           <thead><tr><th scope="col">Date</th><th scope="col">Entry</th><th scope="col">Label</th><th scope="col" className="r">Debit</th><th scope="col" className="r">Credit</th><th scope="col" className="r">Balance</th></tr></thead>
-          <tbody>{(lines ?? []).slice(0, MOST).map((l) => (
+          <tbody>{(lines ?? []).map((l) => (
             <tr key={`${l.entry_id ?? 'opening'}-${l.line_no}`}><td className="soft">{formatDate(l.entry_date)}</td><td>{l.ref ?? ''}</td><td>{l.party_name === null ? l.label : `${l.label}, ${l.party_name}`}</td><td className="r">{shown(l.debit)}</td><td className="r">{shown(l.credit)}</td><td className="r">{sided(l.balance)}</td></tr>
           ))}</tbody>
         </table>
       </div>
-      {lines && lines.length > MOST ? <p className="rp-more">{`The first ${MOST} of ${lines.length} lines: the file holds them all.`}</p> : null}
+      {all && all.count > MOST ? <p className="rp-more">{`The first ${MOST} of ${all.count} lines: the file holds them all.`}</p> : null}
     </section>
   );
 }

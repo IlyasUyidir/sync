@@ -140,3 +140,38 @@ test('F10-25 each role finds what it may open; the administrator only pages, and
   await expect(bar(page).getByRole('option')).toHaveCount(0);
   expect(out.calls).toEqual([]);
 });
+
+test('F10-26 an answer to a line given up does nothing; a payment being typed is kept', async ({ page }) => {
+  test.setTimeout(120_000);
+  const db = freshCopy('sync_june_0', 'f10_26');
+  await open(page, db, AYA);
+  let late = 1_500;
+  await page.route('**/api/rpc/payment_candidates', async (route) => { await new Promise((r) => { setTimeout(r, late); }); await route.fallback(); });
+  await say(page, 'received Sahara Foods 300');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(bar(page)).toBeHidden();
+  await page.waitForTimeout(2_500);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('June');
+  // retyped before the answer: the new line is what it shows
+  await say(page, 'received Sahara Foods 15 120');
+  await page.keyboard.press('Enter');
+  await say(page, 'received Hôtel Medina 1');
+  await page.waitForTimeout(2_500);
+  await expect(bar(page)).not.toContainText('FAC-2025-0017');
+  await expect(option(page, /^Hôtel Medina/)).toBeVisible();
+
+  late = 0;
+  await say(page, 'received Sahara Foods 15 120');
+  await page.keyboard.press('Enter');
+  await option(page, /^FAC-2025-0017/).click();
+  await page.getByRole('button', { name: 'Cheque', exact: true }).or(page.getByRole('radio', { name: 'Cheque' })).first().click();
+  await page.getByLabel('Received', { exact: true }).fill('5 000');
+  await page.getByLabel('Cheque number').fill('CHQ-0091');
+  await say(page, 'received Sahara Foods 15 120');
+  await page.keyboard.press('Enter');
+  await option(page, /^FAC-2025-0017/).click();
+  await expect(page.getByRole('note')).toContainText('A payment you had started is here');
+  await expect(page.getByLabel('Received', { exact: true })).toHaveValue('5 000,00');
+  await expect(page.getByLabel('Cheque number')).toHaveValue('CHQ-0091');
+});

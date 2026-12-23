@@ -4,8 +4,7 @@ import { rpc } from '../../core/api/client';
 import { useRpc } from '../../core/api/useRpc';
 import { formatAmount, formatDate, plural, type Amount, type IsoDate } from '../../core/format';
 import { BackIcon, ClipIcon } from '../../core/icons';
-import { asRead } from '../../core/journal/DraftEditor';
-import { amountArg, dateArg } from '../../core/journal/JournalList';
+import { dateArg, signedArg } from '../../core/journal/JournalList';
 import { Refusal } from '../../core/Pages';
 import { readFile, sha256, type Bad, type Profile, type Read } from './csv';
 
@@ -52,12 +51,12 @@ function Desk({ form, account, bank, busy, onRun, onBack }: Props & { form: Impo
     });
   };
   const dates = [dateArg(from), dateArg(to)];
-  const sums = [amountArg(opening), amountArg(closing)];
+  const sums = [signedArg(opening), signedArg(closing)];
   const many = read.lines.length > MOST;
   const ready = file !== null && read.lines.length > 0 && read.bad.length === 0 && !many && [...dates, ...sums].every((x) => typeof x === 'string') && !busy;
   const money = (label: string, value: string, set: (x: string) => void) => (
     <div className="bk-f"><label htmlFor={`bk-${label}`}>{label}</label>
-      <input id={`bk-${label}`} className="bk-in r" value={value} inputMode="decimal" placeholder="0,00" aria-invalid={amountArg(value) === undefined} onChange={(e) => { set(e.target.value); }} onBlur={() => { set(asRead(value)); }} /></div>
+      <input id={`bk-${label}`} className="bk-in r" value={value} inputMode="decimal" placeholder="0,00" aria-invalid={signedArg(value) === undefined} onChange={(e) => { set(e.target.value); }} onBlur={() => { const v = signedArg(value); if (typeof v === 'string') set(formatAmount(v as unknown as Amount)); }} /></div>
   );
   const day = (label: string, value: string, set: (x: string) => void) => (
     <div className="bk-f"><label htmlFor={`bk-${label}`}>{label}</label>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { act, useOutcome } from '../../core/api/action';
-import { currentEpoch, rpc, uuidOf } from '../../core/api/client';
+import { ApiError, currentEpoch, rpc, uuidOf } from '../../core/api/client';
 import { useReading, useRpc } from '../../core/api/useRpc';
 import { formatAmount, formatDate, monthYear, plural, type IsoDate } from '../../core/format';
 import { Header } from '../../core/header/Header';
@@ -123,6 +123,13 @@ export function BankScreen({ session }: { session: Session }) {
     });
   };
   const link = (draft_id: () => string, r: StatementRow) => () => rpc('bank', 'draft_link', { draft_id: draft_id(), statement_line_id: r.id });
+  // F5.45, F5.46: a draft made for a line that is refused to it is of no use: it goes, and nothing is left to book twice
+  const linkNew = (draft_id: () => string, r: StatementRow) => async () => {
+    try { await link(draft_id, r)(); } catch (e) {
+      if (e instanceof ApiError) await rpc('core', 'draft_discard', { id: draft_id(), reason: 'Its statement line was taken' }).catch(() => undefined);
+      throw e;
+    }
+  };
   const acts: Acts | null = writes ? {
     onMatch: match,
     // F5.46: a draft waiting for its stamp is taken back by its maker, tied to the line, and submitted again
@@ -135,13 +142,13 @@ export function BankScreen({ session }: { session: Session }) {
       let id = '';
       run(PAY, [async () => {
         id = uuidOf(await rpc<unknown>('inv', 'payment_draft', { party_id: i.party_id, allocate: [{ invoice_id: i.invoice_id }], method: 'transfer', reference: r.ref ?? r.label, date: r.date, journal }), 'payment_draft');
-      }, link(() => id, r), () => rpc('core', 'draft_submit', { id })]);
+      }, linkNew(() => id, r), () => rpc('core', 'draft_submit', { id })]);
     },
     onAdd: (r) => { setPicked(null); setAdding(adding === r.id ? null : r.id); },
     // F5.45
     onEntry: (r, draft) => {
       let id = '';
-      run(ADD, [async () => { id = uuidOf((await rpc<{ id: unknown }>('core', 'draft_save', { draft })).id, 'draft_save'); }, link(() => id, r), () => rpc('core', 'draft_submit', { id })], () => { setAdding(null); });
+      run(ADD, [async () => { id = uuidOf((await rpc<{ id: unknown }>('core', 'draft_save', { draft })).id, 'draft_save'); }, linkNew(() => id, r), () => rpc('core', 'draft_submit', { id })], () => { setAdding(null); });
     },
   } : null;
 
@@ -152,7 +159,9 @@ export function BankScreen({ session }: { session: Session }) {
   }
   const pick: Pick | null = picked === null ? null : { has: (side, id) => picked[side].has(id), flip: (side, id) => { setPicked({ ...picked, [side]: flip(picked[side], id) }); } };
   const bar = writes || page.accounts.length > 1;
-  const said = outcome.refused && outcome.action !== ADD ? <Refusal sentence={outcome.refused.sentence} code={outcome.refused.code} /> : null;
+  // its draft made and tied, a line has no form any more: why the draft was not submitted shows over the lines
+  const form = page.rows.some((r) => r.side === 'statement' && r.id === adding && r.match?.kind !== 'draft') ? adding : null;
+  const said = outcome.refused && (outcome.action !== ADD || form === null) ? <Refusal sentence={outcome.refused.sentence} code={outcome.refused.code} /> : null;
   const day = (d: IsoDate | null | undefined) => (d ? formatDate(d) : '');
   return (
     <>
@@ -200,7 +209,7 @@ export function BankScreen({ session }: { session: Session }) {
                   onUndo={(reason) => { run(UNDO, [() => rpc('bank', 'unmatch', { group_id: g.group_id, reason })], () => { setAsking(null); }); }} />
               ))}</div> : null}
               {page.rows.map((r) => (
-                <Line key={keyOf(r)} r={r} folding={folding?.key === keyOf(r)} busy={busy} acts={picked ? null : acts} adding={adding === r.id && r.side === 'statement'}
+                <Line key={keyOf(r)} r={r} folding={folding?.key === keyOf(r)} busy={busy} acts={picked ? null : acts} adding={form === r.id && r.side === 'statement'}
                   refused={outcome.action === ADD ? outcome.refused : null} pick={pick} onLeave={() => { setAdding(null); }} />
               ))}
               {page.more ? <p className="bk-more">{`${plural(page.more, 'more line', 'more lines')} after these`}</p> : null}

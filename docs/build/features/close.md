@@ -2,7 +2,7 @@
 
 Touches: `features/bank.md`, `features/tva.md`, `features/reports.md`, `features/invoices.md`, `core/ledger.md`, `core/drafts.md`, `core/referentials.md`, `core/audit.md`, `platform/frontend.md`
 
-SQL: `close`, `core_year_close`, `close_fixes`, `close_screen`, `close_settings`
+SQL: `close`, `core_year_close`, `close_fixes`, `close_screen`, `close_settings`, `close_opening`
 
 ## F8 Close
 
@@ -36,7 +36,7 @@ SQL: `close`, `core_year_close`, `close_fixes`, `close_screen`, `close_settings`
 - F8.28: The Close screen, for the books readers: the months of one fiscal year on a line, the closed ones joined, then the year itself; the oldest open month is opened first, any other month or the year on a click. `close.screen(period_id, year_id)`: callers books readers, with their own rights; the month (or the year, `year_id` given), its rows of F8.20 grouped by check with their messages, the opening entries of a closed year; no such period or year → not found. "Month has ended", "Earlier months closed" and "Opening entries posted" show only while they fail. The count is of the checks shown.
 - F8.29: What a check compares, for a month (`close.month_figures(starts_on, ends_on)`): the debits written in it, live drafts included, and those stamped; the bank statements on its last day (today while it runs) and the books with what is on its way to the bank (F5.25); the TVA of the return whose period ends in it, less a new credit, and what of it is declared (validated or later). A return not prepared yet shows its deadline and the days left, orange from 7 days before.
 - F8.30: The actions: a row leads to the screen that settles it, the oldest month still open included; an item is ticked or unticked in place (F8.4) by the roles it allows, and says who ticked it. "Close" (`core.period_close`), for a `finance_manager`, once every check shown passes; then the shutter comes down and the month stays in view; "Reopen" (`core.period_reopen`) with its reason. "Close" on the year asks again before `close.year_close`: a year never reopens (F8.18).
-- F8.31: A closed year shows its opening entries (F8.10): waiting for their stamp, posted, or sent back with the reason and "Build them again" (F8.15) for a `finance_manager`; none when every balance is zero (F8.23).
+- F8.31: A closed year shows its opening entries (F8.10): waiting for their stamp, posted (the Journal then opens the entry), or sent back with the reason and "Build them again" (F8.15) for a `finance_manager`; none when every balance is zero (F8.23).
 - F8.32: `close.settings()`: caller `finance_manager`; the checklist items, those not asked any more last. A new item takes its code from its name.
 
 ## Error codes
@@ -76,3 +76,4 @@ Code · HTTP · message.
 - [F8-24] an item ticked, unticked and ticked → its last tick and by whom; a year → its own items, its months still open; a year closed → its opening entries submitted, then sent back with the reason.
 - [F8-25] the browser: May's return prepared → what is due against 0,00, validated → the same on both sides, its two items ticked by Aya, closed by Ilyas → the shutter, June next; reopened with a reason; June leads back to May while it is open; Omar has no action, Aya no "Close".
 - [F8-26] the browser: a year with every month closed → "Close" asks again, then its opening entries wait; sent back, built again.
+- [F8-27] the opening entries wait → their draft; posted → the entry they became.

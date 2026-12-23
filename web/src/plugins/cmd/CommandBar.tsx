@@ -29,6 +29,10 @@ const GROUPS: Record<Hit['kind'], string> = { entry: 'Entries', invoice: 'Invoic
 /** F10.14: the command that waits while its party is added. */
 let waiting: { text: string; party: Party } | null = null;
 
+// what is asked for a line is of no use once another is typed or the bar is closed
+let turn = 0;
+const drop = () => { turn += 1; };
+
 /** F10.1: ⌘K or Ctrl K, on every page. */
 export function CommandBar() {
   const open = useBar();
@@ -76,10 +80,14 @@ function Bar({ session }: { session: Session | null }) {
   const hits = parsed.kind === 'search' && found.fresh ? found.answer ?? [] : [];
 
   const leave = (path: string, to?: unknown) => { showBar(false); void navigate(path, to === undefined ? {} : { state: to }); };
-  const ask = (call: () => Promise<void>) => {
+  useEffect(() => drop, []);
+  const ask = (call: (live: () => boolean) => Promise<void>) => {
     if (state.busy) return;
+    drop();
+    const mine = turn;
+    const live = () => mine === turn && epoch === currentEpoch();
     setState({ busy: true, refused: null });
-    call().then(() => { if (epoch === currentEpoch()) setState({ busy: false, refused: null }); }, (e: unknown) => { if (epoch === currentEpoch()) setState({ busy: false, refused: said(e, 'No answer from the server') }); });
+    call(live).then(() => { if (live()) setState({ busy: false, refused: null }); }, (e: unknown) => { if (live()) setState({ busy: false, refused: said(e, 'No answer from the server') }); });
   };
 
   // F10.12
@@ -92,10 +100,10 @@ function Bar({ session }: { session: Session | null }) {
   };
   const choose = (p: Proposal, party: Party, amount: Amount) => {
     if (p.action === 'sale_invoice') { give({ to: 'sale', party: { id: party.id, text: party.name }, amount: formatAmount(amount), code: p.code }); leave('/invoices'); return; }
-    ask(async () => {
+    ask(async (live) => {
       const [matches, open] = await Promise.all([rpc<Match[]>('cmd', 'payment_candidates', { action: p.action, party_id: party.id, amount: String(amount) }), rpc<string[]>('cmd', 'open_invoices', { action: p.action, party_id: party.id })]);
       const x = { p, party, amount, matches, open };
-      if (epoch !== currentEpoch()) return;
+      if (!live()) return;
       // F10.11: with none of that amount, the form opens with none picked
       if (open.length && !matches.length) toPayment(x, null); else { setPaying(x); setAt(0); }
     });
@@ -106,9 +114,9 @@ function Bar({ session }: { session: Session | null }) {
       if (role && SETTINGS[role]?.includes('parties')) { give({ to: 'party', id: h.id, name: h.label }); leave('/settings/parties'); } else leave('/invoices');
       return;
     }
-    ask(async () => {
+    ask(async (live) => {
       const to = await rpc<{ row: string; date: IsoDate } | { invoice: string } | null>('cmd', 'place', { kind: h.kind, id: h.id });
-      if (to && epoch === currentEpoch()) leave('invoice' in to ? '/invoices' : '/journal', to);
+      if (to && live()) leave('invoice' in to ? '/invoices' : '/journal', to);
     });
   };
 
@@ -150,7 +158,7 @@ function Bar({ session }: { session: Session | null }) {
   const on = Math.min(at, options.length - 1);
   const refused = state.refused ?? (command && proposed.refused) ?? (parsed.kind === 'search' ? found.refused : null);
   const waits = state.busy || (command !== null && !proposed.fresh) || (parsed.kind === 'search' && !found.fresh);
-  const type = (v: string) => { setText(v); setAt(0); setPaying(null); setState({ busy: false, refused: null }); };
+  const type = (v: string) => { drop(); setText(v); setAt(0); setPaying(null); setState({ busy: false, refused: null }); };
   const press = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { e.preventDefault(); if (paying) setPaying(null); else showBar(false); return; }
     if (e.key === 'Enter') { e.preventDefault(); if (!waits) options[on]?.go(); return; }

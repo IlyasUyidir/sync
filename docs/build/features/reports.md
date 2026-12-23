@@ -2,7 +2,7 @@
 
 Touches: `core/read-models.md`, `core/ledger.md`, `features/close.md`, `features/bank.md`, `features/exports.md`, `features/invoices.md`
 
-SQL: `rep`, `rep_fixes`, `rep_layout_rules`, `rep_screen`
+SQL: `rep`, `rep_fixes`, `rep_layout_rules`, `rep_screen`, `rep_files`
 
 ## F7 Reports
 
@@ -36,8 +36,9 @@ SQL: `rep`, `rep_fixes`, `rep_layout_rules`, `rep_screen`
 - F7.28: `rep.screen_view(as_of, with_drafts)`: caller books readers; the Reports screen for the year of `as_of` (none given: today, or the last day of the latest year when today is after it; a day in no year → `SYNC-REP-01`), from the year's start through that day, so the income statement's result is the bilan's (F7.11): the four columns of blocks (F7.29), their totals, the result, the unmapped accounts (F7.13), the pending flag, the drafts of the period, and each month begun with its last day (today for the current one). With drafts (F7.1) it is for the screen only (F7.15).
 - F7.29: A column (products, charges, assets, liabilities) has one block per rubric that is not zero, in the layout's order, placed by F7.8 and F7.9 and sized by its amount, with its change since the last day of the month before in whole percent (none from zero) and its accounts; more than seven: the six largest and the others as one. The result is a block of its own, on the side of the products when it is a loss. A block shows a short name for its rubric; a click lists its accounts.
 - F7.30: The header shows what the month of the day itself kept (products less charges), against the month before in the same year.
-- F7.31: The trial balance tab is `rep.trial_balance` in full from the year's start through the day (drafts as the switch says); an account opens its lines (`rep.general_ledger`, validated entries only), the first 500 shown.
+- F7.31: The trial balance tab is `rep.trial_balance` in full from the year's start through the day (drafts as the switch says); an account opens its lines (`rep.ledger_lines`, F7.33, validated entries only), the first 500 shown.
 - F7.32: Reports makes the files of F11.11 to F11.14, F11.16, F11.17, F11.19 and F11.20 for the day it shows, the inventory book for a closed year only. It reads `inv.aged_balance` and `bank.reconciliation` for two of them.
+- F7.33: `rep.ledger_lines(account_from, account_to, date_from, date_to, upto_seal, exact, most)` and `rep.journal_lines(journal, date_from, date_to, upto_seal)`: caller books readers; the lines of F7.17 and of F7.18 as one value, which the limit of 5 000 rows an answer has never cuts: the files read these. `most`: the first ones only, with the count of all; `exact`: that account without its sub-accounts.
 
 ## Error codes
 
@@ -74,3 +75,4 @@ Code · HTTP · message.
 - [F7-21] capital 1 000 with 300 uncalled and 100 called unpaid → capital appelé 700, dont versé 600, equity 700; conversion differences on the seeded 2710, 2720, 1710 and 1720 each on their own line.
 - [F7-22] `rep.screen_view` of a small year: each block is the sum of its accounts; the columns meet with the result; with drafts, the figures of `rep.trial_balance` with drafts; a rubric that changed side since the month before shows no change on either from zero; a loss; nine charges → six blocks and one of three; a day in no year → `SYNC-REP-01`.
 - [F7-23] the screen: the accounts under a block, the drafts switch and its label with the exports off, another month, an account's ledger.
+- [F7-24] `rep.ledger_lines` and `rep.journal_lines` give the lines of the two reports in their order; the first two of seven, with the seven counted; an account without its sub-accounts; refused to the administrator.

@@ -70,7 +70,7 @@ function run(db: string, schema: string, fn: string, args: Record<string, unknow
   const text = (k: string, v: unknown) => (Array.isArray(v) && arrays.has(k) ? `{${v.join(',')}}` : typeof v === 'object' ? JSON.stringify(v) : String(v));
   const named = Buffer.isBuffer(args) ? `'\\x${args.toString('hex')}'::bytea`
     : Object.entries(args).map(([k, v]) => `${k} => ${v === null ? 'NULL' : q(text(k, v))}`).join(', ');
-  const value = raw ? `encode(${schema}.${fn}(${named})::bytea, 'base64')` : set ? `(SELECT coalesce(json_agg(x), '[]') FROM ${schema}.${fn}(${named}) x)` : `to_json(${schema}.${fn}(${named}))`;
+  const value = raw ? `encode(${schema}.${fn}(${named})::bytea, 'base64')` : set ? `(SELECT coalesce(json_agg(x), '[]') FROM (SELECT x FROM ${schema}.${fn}(${named}) x LIMIT 5000) y)` : `to_json(${schema}.${fn}(${named}))`;
   // C1.22: the request's own Sync-Client, absent when the app left it out
   const headers = { 'x-forwarded-for': '10.77.0.20', 'user-agent': 'sync-e2e', ...(client === undefined ? {} : { 'sync-client': client }),
     ...(filename === undefined ? {} : { 'sync-filename': filename }) };

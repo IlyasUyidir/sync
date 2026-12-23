@@ -58,3 +58,4 @@ SQL: `core_admin_screens`
 - [F1-16] the settings and their changes, the last one first, of one kind or one thing; none beyond the settings of the caller's role.
 - [F1-17] in the browser, as the accountant: a customer's terms refused at 150 days, then changed; one with a balance not set inactive; a person added; a sub-account added; the company's page not allowed.
 - [F1-18] in the browser, as the finance manager: a party's data as PDF, the company, a journal, a bank account with its RIB key, its file format, a bank rule, a TVA setting in the past refused then one ahead, a rate, a template's new version with its lines unchanged, the checklist.
+- [F1-19] in the browser: a colleague saves the company's ICE, a customer's phone or a bank rule's words while a form is open → what is typed there is saved, theirs stays.

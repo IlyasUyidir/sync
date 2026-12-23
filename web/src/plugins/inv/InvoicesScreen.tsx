@@ -16,7 +16,7 @@ import { blankRow, changeInvoice, dropInvoice, isChanged, NEW, newInvoice, opene
 import { InvoiceForm } from './InvoiceForm';
 import { InvoiceView } from './InvoiceView';
 import { PAY, PAY_SAVE, PaymentDesk } from './PaymentDesk';
-import { changePayment, type CreditForm } from './settle';
+import { changePayment, usePayments, type CreditForm } from './settle';
 import { at, pc } from './Sheet';
 import { barOf, monthsOf, place, share, weight, type Invoice } from './timeline';
 import '../../core/journal/journal.css';
@@ -208,10 +208,16 @@ export function InvoicesScreen({ session, at: to = null }: { session: Session; a
   }
   const kept = useInvoices();
   const form = useRpc<Form>('inv', 'invoice_form', writes && opened !== null ? undefined : null);
-  // F10.12: a payment or a sale from the command bar, in the fields of their forms and no further; what was already typed of a sale stays
-  const [kept0, setKept0] = useState(false);
+  // F10.12: a payment or a sale from the command bar, in the fields of their forms and no further; what was already typed there stays
+  const [kept0, setKept0] = useState<string | null>(null);
+  const paying = usePayments();
   useHand('payment', (h) => {
-    changePayment(h.invoice, (t) => ({ ...t, amount: h.amount, date: h.date, method: h.cash ? 'cash' : 'transfer', journal: null, lines: h.lines }), { amount: null, date: h.date, method: 'transfer', reference: '', journal: null, document: null, lines: {} });
+    const started = paying.has(h.invoice);
+    setKept0(started ? h.invoice : null);
+    if (!started) {
+      const fresh = { amount: h.amount, date: h.date, method: h.cash ? 'cash' as const : 'transfer' as const, reference: '', journal: null, document: null, lines: h.lines };
+      changePayment(h.invoice, () => fresh, fresh);
+    }
     setComing(null); setOpened(h.invoice); setSettling({ what: 'payment' });
   }, writes);
   const selling = useHanded('sale');
@@ -220,7 +226,7 @@ export function InvoicesScreen({ session, at: to = null }: { session: Session; a
     if (!form) return;
     const fresh = newInvoice(form);
     const was = kept.get(NEW);
-    setKept0(was !== undefined && isChanged(was, fresh));
+    setKept0(was !== undefined && isChanged(was, fresh) ? NEW : null);
     if (was !== undefined && isChanged(was, fresh)) return;
     const [row = blankRow(form)] = fresh.rows;
     changeInvoice(NEW, () => ({ ...fresh, customer: h.party, rows: withBlank([{ ...row, quantity: '1', price: h.amount, tax: h.code === null ? { id: null, text: '' } : { id: h.code, text: h.code } }], form) }), fresh);
@@ -340,13 +346,17 @@ export function InvoicesScreen({ session, at: to = null }: { session: Session; a
     const title = opened === NEW ? 'New invoice' : o?.number ?? o?.piece_ref ?? '';
     const who = opened === NEW ? (typed?.customer.id ? `for ${typed.customer.text}` : '') : o ? (o.entry ? o.party.name : o.kind === 'sale' ? `draft for ${o.party.name}` : `draft from ${o.party.name}`) : '';
     const refused = outcome.refused;
+    const started = kept0 !== null && opened === kept0 && (kept0 === NEW) === (settling === null) ? (
+      <div className="nv-note" role="note"><b>{kept0 === NEW ? 'An invoice you had started is here' : 'A payment you had started is here'}</b><span>Finish it or cancel it, then type the command again.</span></div>
+    ) : null;
     if (settling && o) {
-      const back = () => { setSettling(null); };
+      const back = () => { setSettling(null); setKept0(null); };
       const name = o.number ?? '';
       return (
         <>
           <div className="j-bar"><button type="button" className="nv-back" onClick={() => { settle(null); }}><BackIcon />{name}</button>
             <span className="nv-name">{settling.what === 'payment' ? 'Record payment' : 'Credit note'}<span>{settling.what === 'credit' ? `on ${name}, ${o.party.name}` : `${o.kind === 'sale' ? 'from' : 'to'} ${o.party.name}`}</span></span></div>
+          {settling.what === 'payment' ? started : null}
           {settling.what === 'payment' ? <PaymentDesk o={o} outcome={outcome} busy={busy} onDone={back} /> : <CreditDesk invoiceId={o.id} id={settling.id} outcome={outcome} busy={busy} onDone={back} />}
         </>
       );
@@ -356,7 +366,7 @@ export function InvoicesScreen({ session, at: to = null }: { session: Session; a
       <>
         <div className="j-bar"><button type="button" className="nv-back" onClick={() => { show(null); }}><BackIcon />All invoices</button><span className="nv-name">{title}<span>{who}</span></span></div>
         {o?.draft.reason && opened !== NEW ? <div className="nv-note" role="note"><b>{`Sent back${o.draft.by === null ? '' : ` by ${firstName(o.draft.by)}`}`}</b><span>{o.draft.reason}</span></div> : null}
-        {kept0 && opened === NEW ? <div className="nv-note" role="note"><b>An invoice you had started is here</b><span>Finish it or cancel it, then type the command again.</span></div> : null}
+        {started}
         {typed && form && (opened === NEW || editable) ? (
           <InvoiceForm key={key} typed={typed} o={opened === NEW ? null : o ?? null} form={form} changed={base !== null && isChanged(typed, base)} busy={busy} held={making}
             stale={!busy && opened !== NEW && o !== undefined && typed.version !== o.draft.version}

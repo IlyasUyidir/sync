@@ -66,7 +66,7 @@ export function Line({ r, folding, busy, acts, adding, refused, pick, onLeave }:
       : <><Asks /><Chips days={m.days ?? 0} folding={false} />{m.mine ? act('Match', () => { acts?.onTie(r, m); }) : <span className="bk-sub">{`Draft of ${firstName(m.maker)}`}</span>}</>;
   } else if (r.match?.kind === 'invoice') {
     const m = r.match;
-    right = <Empty>{`${r.amount as unknown as string}`.startsWith('-') ? `Pays ${m.ref} of ${m.party}` : `Pays invoice ${m.ref}`}</Empty>;
+    right = <Empty>{`${r.amount as unknown as string}`.startsWith('-') ? `Pays ${m.ref} of ${m.party}` : m.named ? `Pays invoice ${m.ref}` : `Pays invoice ${m.ref} of ${m.party}`}</Empty>;
     middle = <>{middle}{act('Match to invoice', () => { acts?.onPay(r, m); })}</>;
   } else {
     middle = <>{middle}{adding ? null : act('Add entry', () => { acts?.onAdd(r); })}</>;

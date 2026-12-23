@@ -145,19 +145,19 @@ Verify: Statement import, matching and reconciliation in F5 cannot match one lin
 ### close-screen
 Status: next
 Areas: close, frontend
-SQL: `close_screen`
+SQL: `close_screen`, `close_opening`
 Verify: The Close screen shows each check of F8 as the database decides it, with figures that agree with the books, and offers no role an action it cannot take.
 
 ### bank-screen
 Status: next
 Areas: bank, drafts, rules-engine, frontend
-SQL: `bank_screen`
+SQL: `bank_screen`, `bank_offers`
 Verify: The Bank screen offers for each statement line only what F5 lets be matched, a draft it ties is matched to that line alone when validated, and its steps lead exactly from the books' balance to the statement's.
 
 ### reports-screen
 Status: next
 Areas: reports, invoices, bank, frontend
-SQL: `rep_screen`
+SQL: `rep_screen`, `rep_files`
 Verify: The Reports screen shows the same figures as the CPC, the bilan and the trial balance of its day, drafts only when asked, and its files hold what F7 gives at their stamp.
 
 ### invoice-file

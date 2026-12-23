@@ -940,3 +940,33 @@ BEGIN
   c := t.must('aya', format(say, ARRAY[t.sl(k)], '{}'::bigint[]))::jsonb;
   RETURN NEXT is(c ->> 'ready', 'false', 'one side alone');
 END $$;
+
+CREATE FUNCTION test."F5-50 an invoice is offered by the party the label names best, and never one something waits on"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  buy constant text := 'SELECT inv.invoice_create(%L)';
+  ids uuid[];
+  i   uuid;
+  p   text;
+  s   jsonb;
+BEGIN
+  INSERT INTO core.party (kind, name, is_professional, ice) VALUES ('supplier', 'Garage Atlas', true, '000000000000291'), ('supplier', 'Garage Nour SARL', true, '000000000000388'), ('supplier', 'Garage Rif', false, NULL);
+  PERFORM t.stmt('2025-06-01', '2025-06-30', 0, -4800, jsonb_build_array(t.ln('2025-06-10', -1200, 'VIR GARAGE NOUR'), t.ln('2025-06-11', -1200, 'VIR GARAGE'), t.ln('2025-06-12', -1200, 'VIR GARAGE RIF'), t.ln('2025-06-13', -1200, 'PRLV SARL')));
+  FOREACH p IN ARRAY ARRAY['Garage Atlas', 'Garage Nour SARL'] LOOP
+    i := t.must('aya', format(buy, jsonb_build_object('kind', 'purchase', 'party_id', t.party(p), 'supplier_number', 'G-' || p, 'invoice_date', CASE p WHEN 'Garage Atlas' THEN '2025-06-02' ELSE '2025-06-05' END,
+      'items', '[{"description": "x", "quantity": 1, "unit_price": 1000, "tva_code": "T20", "account_no": "6111"}]'::jsonb)))::uuid;
+    PERFORM t.must('aya', format('SELECT core.draft_submit(%L)', (SELECT draft_id FROM inv.invoice WHERE id = i)));
+    PERFORM t.must('ilyas', t.approve((SELECT draft_id FROM inv.invoice WHERE id = i)));
+    ids := ids || i;
+  END LOOP;
+  s := t.bank();
+  RETURN NEXT is(t.offers(s), 'invoice G-Garage Nour SARL | nothing | nothing | nothing', 'the whole name, not its first word; two parties named as well, another one named better, or a legal form alone: none');
+  RETURN NEXT is(s #>> '{rows,0,match,named}', 'true', 'the label says who');
+  -- one left: a reversal waits on the other
+  PERFORM t.must('aya', format('SELECT core.entry_reverse(%s)', (SELECT entry_id FROM inv.v_invoice WHERE id = ids[2])));
+  s := t.bank();
+  RETURN NEXT is(t.offers(s), 'nothing | invoice G-Garage Atlas | nothing | nothing', 'one being reversed is not offered, nor another party in its place');
+  RETURN NEXT is(s #>> '{rows,1,match,named}', 'false', 'the label does not say which garage: the screen does');
+  PERFORM t.must('aya', format('SELECT inv.credit_note_create(%L, ''{"supplier_number": "AV-1", "items": [{"line_no": 1, "quantity": 1}]}'')', ids[1]));
+  RETURN NEXT is(t.offers(t.bank()), 'nothing | nothing | nothing | nothing', 'nor one a credit note waits on');
+END $$;

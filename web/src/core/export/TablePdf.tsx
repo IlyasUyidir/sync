@@ -2,6 +2,8 @@ import { Document, Font, Page, StyleSheet, Text, View, pdf } from '@react-pdf/re
 import type { ReactElement, ReactNode } from 'react';
 import bold from '@ibm/plex-sans/fonts/complete/woff/IBMPlexSans-SemiBold.woff?url';
 import sans from '@ibm/plex-sans/fonts/complete/woff/IBMPlexSans-Regular.woff?url';
+import arabic from '@ibm/plex-sans-arabic/fonts/complete/woff/IBMPlexSansArabic-Regular.woff?url';
+import arabicBold from '@ibm/plex-sans-arabic/fonts/complete/woff/IBMPlexSansArabic-SemiBold.woff?url';
 import mono from '@ibm/plex-mono/fonts/complete/woff/IBMPlexMono-Regular.woff?url';
 import { period, shown, short, type Doc, type Stamp, type Table } from './doc';
 import { formatStamp } from '../format';
@@ -9,6 +11,8 @@ import { formatStamp } from '../format';
 // F11.1: IBM Plex, in every file.
 Font.register({ family: 'Sans', fonts: [{ src: sans }, { src: bold, fontWeight: 600 }] });
 Font.register({ family: 'Mono', src: mono });
+// a letter the first one lacks comes from the next: a customer's name in Arabic
+Font.register({ family: 'Arabic', fonts: [{ src: arabic }, { src: arabicBold, fontWeight: 600 }] });
 // no word is cut at the end of a line
 Font.registerHyphenationCallback((word) => [word]);
 
@@ -17,7 +21,7 @@ const SOFT = '#55534E';
 const LINE = '#D6D4CE';
 
 export const s = StyleSheet.create({
-  page: { fontFamily: 'Sans', fontSize: 8.5, color: INK, paddingTop: 36, paddingBottom: 58, paddingHorizontal: 36 },
+  page: { fontFamily: ['Sans', 'Arabic'], fontSize: 8.5, color: INK, paddingTop: 36, paddingBottom: 58, paddingHorizontal: 36 },
   company: { fontSize: 9, color: SOFT },
   title: { fontSize: 17, fontWeight: 600, marginTop: 2 },
   subtitle: { fontSize: 10, color: SOFT, marginTop: 2 },
@@ -29,7 +33,7 @@ export const s = StyleSheet.create({
   section: { fontWeight: 600 },
   cell: { paddingRight: 6 },
   right: { textAlign: 'right' },
-  foot: { position: 'absolute', left: 36, right: 36, bottom: 22, borderTopWidth: 0.5, borderColor: LINE, paddingTop: 4, fontFamily: 'Mono', fontSize: 6.5, color: SOFT },
+  foot: { position: 'absolute', left: 36, right: 36, bottom: 22, borderTopWidth: 0.5, borderColor: LINE, paddingTop: 4, fontFamily: ['Mono', 'Arabic'], fontSize: 6.5, color: SOFT },
   between: { flexDirection: 'row', justifyContent: 'space-between' },
 });
 

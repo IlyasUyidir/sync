@@ -149,8 +149,8 @@ test('F11-6 F11-7 a ledger too long for a PDF is refused there, and fits a workb
   const db = freshCopy('sync_june_0', 'f11_6');
   await open(page, db, OMAR);
   let lines = 5001;
-  await page.route('**/api/rpc/general_ledger', (route) => route.fulfill({ contentType: 'application/json', body: `[${Array.from({ length: lines }, (_, n) =>
-    `{"account_no":"3421","entry_id":${n + 1},"ref":"VTE-${n + 1}","entry_date":"2025-06-01","journal_code":"VTE","label":"Sale to a customer","party_name":"Acme SARL","line_no":1,"debit":10.20,"credit":0.00,"balance":${n + 1}.20}`).join(',')}]` }));
+  await page.route('**/api/rpc/ledger_lines', (route) => route.fulfill({ contentType: 'application/json', body: `{"count":${lines},"rows":[${Array.from({ length: lines }, (_, n) =>
+    `{"account_no":"3421","entry_id":${n + 1},"ref":"VTE-${n + 1}","entry_date":"2025-06-01","journal_code":"VTE","label":"Sale to a customer","party_name":"Acme SARL","line_no":1,"debit":10.20,"credit":0.00,"balance":${n + 1}.20}`).join(',')}]}` }));
   await button(page, 'Export PDF').click();
   await page.getByRole('menuitem', { name: /^General ledger/ }).click();
   await expect(page.getByRole('alert')).toContainText('Too many lines for PDF; use Excel or CSV');
@@ -160,4 +160,16 @@ test('F11-6 F11-7 a ledger too long for a PDF is refused there, and fits a workb
   const book = await bookOf(await take(page, 'Export Excel', /^General ledger.*2025$/));
   expect(book.getWorksheet('General ledger')?.lastRow?.getCell(3).value).toBe('VTE-50000');
   expect((await take(page, 'Export Excel', /CSV$/)).bytes.toString('utf8').split('\r\n')).toHaveLength(50_002);
+});
+
+test('F11-8 a name in Arabic prints in its own letters', async ({ page }) => {
+  test.setTimeout(60_000);
+  const db = freshCopy('sync_june_0', 'f11_8');
+  psql(db, `UPDATE core.party SET name = 'شركة الأطلس' WHERE name = 'Acme SARL'`);
+  await open(page, db, OMAR);
+  const f = await take(page, 'Export PDF', /^Aged balance/);
+  const doc = await getDocument({ data: new Uint8Array(f.bytes), verbosity: 0 }).promise;
+  const items = (await (await doc.getPage(1)).getTextContent()).items.flatMap((t) => ('str' in t ? [t] : []));
+  expect(items.map((t) => t.str).join('').normalize('NFKC')).toMatch(/[\u0621-\u064a]{4}/);
+  expect(f.bytes.toString('latin1')).toContain('IBMPlexSansArabic');
 });

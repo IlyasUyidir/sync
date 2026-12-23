@@ -1,6 +1,6 @@
 // F1.14 to F1.16: Settings against the real database functions, on a fresh copy of the june checkpoint.
 import { expect, test, type Page } from '@playwright/test';
-import { freshCopy, psql, serveBooks } from './support/books';
+import { callAs, freshCopy, psql, serveBooks } from './support/books';
 
 const ILYAS = ['ilyas@sync-demo.ma', 'Ilyas-demo-2025'] as const;
 const AYA = ['aya@sync-demo.ma', 'Aya-demo-2025'] as const;
@@ -140,4 +140,38 @@ test('F1-18 the finance manager sets the company, a bank, its file and its rule,
   await button(page, 'Stop asking: Payroll booked').click();
   await expect(page.getByRole('row', { name: /^Payroll booked/ })).toContainText('Off');
   expect(psql(db, 'SELECT string_agg(code, \' \' ORDER BY code) FROM close.checklist_item WHERE active AND scope = \'month\'')).toBe('cash_counted loyer_paye');
+});
+
+test('F1-19 what a colleague saved while a form was open stays', async ({ page }) => {
+  test.setTimeout(120_000);
+  const db = freshCopy('sync_june_0', 'f1_19');
+  await open(page, db, ILYAS);
+  await part(page, 'Company');
+  await field(page, 'Phone').fill('0528 00 00 02');
+  expect(callAs(db, ILYAS, 'core', 'company_update', { fields: { ice: '000000000000291' } }).status).toBeLessThan(300);
+  await button(page, 'Save the changes').click();
+  await expect(changed(page)).toContainText('0528 00 00 02');
+  expect(psql(db, "SELECT ice || ' ' || phone FROM core.company")).toBe('000000000000291 0528 00 00 02');
+  await expect(field(page, 'ICE')).toHaveValue('000000000000291');
+  await expect(button(page, 'Save the changes')).toBeDisabled();
+
+  await part(page, 'Customers and suppliers');
+  await button(page, 'Acme SARL').click();
+  await field(page, 'City').fill('Fès ');
+  psql(db, "UPDATE core.party SET phone = '0522 11' WHERE name = 'Acme SARL'");
+  await button(page, 'Save the changes').click();
+  await expect(changed(page)).toContainText('Fès');
+  expect(psql(db, "SELECT city || ' ' || phone FROM core.party WHERE name = 'Acme SARL'")).toBe('Fès 0522 11');
+
+  await part(page, 'Bank rules');
+  await button(page, 'New rule').click();
+  await field(page, 'A line that says').fill('FRAIS');
+  await field(page, 'Is').selectOption('Bank fee');
+  await button(page, 'Save').click();
+  await button(page, 'FRAIS').click();
+  await field(page, 'Tried').fill('7');
+  psql(db, "UPDATE bank.rule SET pattern = 'FRAIS CARTE' WHERE pattern = 'FRAIS'");
+  await button(page, 'Save').click();
+  await expect(button(page, 'FRAIS CARTE')).toBeVisible();
+  expect(psql(db, "SELECT priority || ' ' || pattern FROM bank.rule WHERE pattern LIKE 'FRAIS%'")).toBe('7 FRAIS CARTE');
 });
