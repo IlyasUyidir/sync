@@ -1,8 +1,8 @@
 # TVA returns
 
-Touches: `core/rules-engine.md`, `core/ledger.md`, `core/audit.md`, `features/invoices.md`, `features/exports.md`
+Touches: `core/rules-engine.md`, `core/ledger.md`, `core/audit.md`, `features/invoices.md`, `features/exports.md`, `core/read-models.md`
 
-SQL: `tva`, `tva_close`, `tva_refusals`, `tva_review`, `tva_cash_supplier`, `tva_drafts`, `tva_drafts_review`
+SQL: `tva`, `tva_close`, `tva_refusals`, `tva_review`, `tva_cash_supplier`, `tva_drafts`, `tva_drafts_review`, `tva_screen`
 
 ## F6 TVA
 
@@ -70,6 +70,9 @@ SQL: `tva`, `tva_close`, `tva_refusals`, `tva_review`, `tva_cash_supplier`, `tva
 - F6.62: `tva.prepare` and `tva.refresh` are TVA preparation (C11.12): a business refusal undoes their work and leaves one refusal row (C11.13).
 - F6.63: Draft check `tva_reverse` (block, modes `reverse` and `approve`): a validated return's settlement entry is never reversed (`SYNC-TVA-16`); a reversed payment or non-deductible entry no longer counts (F6.47, F6.56).
 - F6.64: Draft check `tva_drafts` (block, modes `submit` and `approve`; reversals excepted): the drafts made from a return keep what it says, whatever its maker edits. A payment (F6.47) debits the TVA due account of the whole TVA due, in a bank or cash journal, with at least as much out of that journal's account; a bank fee may join it, its TVA with its code (F6.40) (`SYNC-TVA-18`). A non-deductible draft (F6.56) takes the whole refused tax off 34552 and off 34551, each its own, every other line is on an account under 6, and no line has a TVA code, which the next return would count again (F6.16) (`SYNC-TVA-19`).
+- F6.65: `tva.screen(period)`: caller books readers; the TVA screen for the period that starts on `period` (none given: the one due first, F6.49; one with no return that is not the next to prepare → not found): every return and the next period with their status and deadline, this one's figures (of a period not prepared, what they would be now: "So far"), its sections (F6.45), its items (F6.43, the first 1 000, those not counted first), the payments matched to nothing until it is validated (F6.30), and its settlement, payment and non-deductible drafts.
+- F6.66: The screen walks a return through its four steps, each with its button for the role that takes it now: prepare, submit, refresh or take back (its maker, F6.34), validate (`finance_manager`), record the filing and the payment (`accountant`, F6.46, F6.47); and the non-deductible entry when some TVA was refused (F6.56). A quarter is named by its first and last month.
+- F6.67: Each item leads to its entry and its payment in the Journal; one with no proof of payment (F6.19) takes it there (`inv.payment_evidence_add`). The export (F11.15) is a validated return's: its figures no longer change, whatever the stamp's seal (C15.6).
 
 ## Error codes
 
@@ -190,3 +193,5 @@ Code · HTTP · message.
 - [F6-91] a non-deductible draft of 1 166,67 of another amount, off 34551, to an account not under 6, or with TVA codes → `SYNC-TVA-19`; shared between two expenses → posted.
 - [F6-92] a TVA payment with a fee of 10,00 and its TVA of 1,00 on 34552 without a code → `SYNC-TVA-02` at save; with it → posted, and the next return deducts 1,00.
 - [F6-93] an advance of 120,00 with a fee of 10,00 and its TVA of 1,00 → 20,00 collected and 1,00 deducted, once each; reversed → both back.
+- [F6-94] `tva.screen`: a period not prepared shows the figures `tva.prepare` then gives; an item without proof first; a validated return's as posted, its drafts one by one, a reversed payment as none; a period with no return → not found; the administrator → refused.
+- [F6-95] in the browser: May prepared, submitted, sent back, submitted again, validated, filed and paid, each step by its role, then its file with the relevé.

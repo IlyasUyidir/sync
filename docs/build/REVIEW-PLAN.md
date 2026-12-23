@@ -128,8 +128,14 @@ Verify: The fixes after the tva review keep F6 intact: the AN passes the lock wa
 ### tva-drafts
 Status: done
 Areas: tva
-SQL: `tva_drafts`, `tva_drafts_review`
+SQL: `tva_drafts`, `tva_drafts_review`, `tva_screen`
 Verify: The payment and the non-deductible draft of a return cannot be validated with other accounts or amounts than the return gives, by a save or by a direct write, and one that is right, bank fee or reversal included, is never refused.
+
+### tva-screen
+Status: next
+Areas: tva, frontend, exports, read-models
+SQL: `tva_screen`
+Verify: The TVA screen shows a return as F6 holds it, before and after it is validated, and offers each step to the role that can take it now, and to no other.
 
 ### bank
 Status: done

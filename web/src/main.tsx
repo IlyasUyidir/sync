@@ -21,6 +21,7 @@ import { RoleHome } from './plugins/home/Summaries';
 import { InboxScreen } from './plugins/inbox/InboxScreen';
 import { InvoicesScreen } from './plugins/inv/InvoicesScreen';
 import { ReportsScreen } from './plugins/rep/ReportsScreen';
+import { TvaScreen } from './plugins/tva/TvaScreen';
 
 function Home() {
   return <RoleHome session={useSession()} />;
@@ -54,6 +55,10 @@ function Audit() {
   return <AuditScreen session={useSession()} />;
 }
 
+function Tva() {
+  return <TvaScreen session={useSession()} />;
+}
+
 // P8.6: every route; the shell lets each role open only its own (F1.10). A screen whose slice is not built shows its title.
 const BUILT: Partial<Record<Screen, RouteObject>> = {
   audit: { element: <Audit /> },
@@ -68,6 +73,7 @@ const BUILT: Partial<Record<Screen, RouteObject>> = {
   reports: { element: <Reports /> },
   security: { element: <SecurityScreen /> },
   settings: { element: <Settings /> },
+  tva: { element: <Tva /> },
   users: { element: <UsersScreen /> },
 };
 
