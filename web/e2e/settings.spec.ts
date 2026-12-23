@@ -16,7 +16,12 @@ async function open(page: Page, db: string, who: readonly [string, string]) {
 }
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true });
 const field = (page: Page, name: string) => page.getByRole('main').getByLabel(name, { exact: true });
-const part = (page: Page, name: string) => page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name, exact: true }).click();
+// the part left stays a moment on a slow machine, with fields of the same names: the new one is waited for
+async function part(page: Page, name: string) {
+  const link = page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name, exact: true });
+  await link.click();
+  await expect(link).toHaveAttribute('aria-current', 'page');
+}
 const changed = (page: Page) => page.getByRole('region', { name: 'Changes' });
 
 test('F1-17 the accountant corrects a customer and adds an account; what the books refuse is said', async ({ page }) => {
