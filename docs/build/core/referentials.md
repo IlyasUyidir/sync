@@ -1,8 +1,8 @@
 # Accounts, parties, company, periods
 
-Touches: `core/rules-engine.md`, `core/ledger.md`, `platform/migrations.md`, `features/tva.md`, `features/close.md`, `features/bank.md`
+Touches: `core/rules-engine.md`, `core/ledger.md`, `platform/migrations.md`, `features/tva.md`, `features/close.md`, `features/bank.md`, `features/exports.md`
 
-SQL: `core_referentials`, `core_one_opening_journal`, `core_template_accounts`, `core_party_create`
+SQL: `core_referentials`, `core_one_opening_journal`, `core_template_accounts`, `core_party_create`, `core_company_card`
 
 ## C3 Chart of accounts
 
@@ -59,6 +59,7 @@ SQL: `core_referentials`, `core_one_opening_journal`, `core_template_accounts`, 
 - C5.21: `core.fiscal_year_open`: caller `finance_manager`; returns the year id.
 - C5.22: `core.journal_create(code, label, kind, account_no)` and `core.journal_update(code, label, active)`: caller `finance_manager`.
 - C5.23: `core.company_update(fields jsonb)`: caller `finance_manager`.
+- C5.24: `core.company_card()`: caller books readers; the company's fields (C5.2) but `mode` and `demo_today`, for the head of a file (F11).
 
 ## Error codes
 

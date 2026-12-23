@@ -950,7 +950,8 @@ def cmd_check():
         tokens = TOKENS.read_text()
     src = WEB / "src"
     css_files = [(str(p.relative_to(ROOT)), p.read_text()) for p in sorted(src.rglob("*.css")) if p != TOKENS]
-    scripts = [(str(p.relative_to(ROOT)), p.read_text()) for p in sorted(src.rglob("*.ts*"))]
+    scripts = [(str(p.relative_to(ROOT)), p.read_text()) for p in sorted(src.rglob("*.ts*"))
+               if not p.name.endswith("Pdf.tsx")]  # a PDF page reads no CSS (F11.1)
     font_path = FONTS / "archivo.woff2"
     font = font_path.read_bytes() if font_path.exists() else b""
     outer = mockup_text()

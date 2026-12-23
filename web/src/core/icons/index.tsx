@@ -21,6 +21,10 @@ export function Logo() {
   );
 }
 
+/** Reports' two export buttons. */
+export const ExportIcon = () => <Stroke size={16} stroke="2.2"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></Stroke>;
+/** Reports: this month from the one before. */
+export const ArrowIcon = () => <Stroke size={20} stroke="2.2"><path d="M5 12h14M13 6l6 6-6 6" /></Stroke>;
 /** Not in the mockup: back from an account's T (F3.6). */
 export const BackIcon = () => <Stroke size={16} stroke="1.8"><path d="M15 6l-6 6 6 6" /></Stroke>;
 /** Not in the mockup: the months after the Journal's (F3.23), a new draft and what is taken off one (F3.7). */

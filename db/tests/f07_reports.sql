@@ -415,3 +415,58 @@ BEGIN
                  'A_ECA1 30.00 | A_ECA2 20.00 | A_ECA 50.00 | P_ECP1 15.00 | P_ECP2 25.00 | P_ECP 40.00', 'each difference on its own line');
   RETURN NEXT is(t.must('aya', format('SELECT bool_and(valid) FROM rep.bilan(%s)', t.y())), 'true', 'and the bilan balances');
 END $$;
+
+-- A block of the screen: amount, change and what it holds.
+CREATE FUNCTION t.block(s jsonb, side text, code text) RETURNS text
+  LANGUAGE sql STABLE
+  RETURN (SELECT concat_ws(' ', b ->> 'amount', coalesce(b ->> 'change', '-'), (SELECT string_agg((a ->> 'account_no') || '=' || (a ->> 'amount'), ',') FROM jsonb_array_elements(b -> 'accounts') a))
+            FROM jsonb_array_elements(s -> 'blocks' -> block.side) b WHERE b ->> 'code' = block.code);
+
+CREATE FUNCTION test."F7-22 the screen: blocks, drafts, changes, a loss, the smallest"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s jsonb;
+  d uuid;
+BEGIN
+  PERFORM t.today('2025-06-20');
+  PERFORM t.hand('2025-01-05', '[["5161", 1000, 0], ["1111", 0, 1000]]');
+  PERFORM t.hand('2025-04-08', '[["5161", 30, 0], ["7111", 0, 30]]');
+  PERFORM t.hand('2025-05-10', '[["6111", 40, 0], ["5161", 0, 40]]');
+  PERFORM t.hand('2025-05-31', '[["3421", 50, 0, "Souk"], ["7111", 0, 50]]');
+  PERFORM t.hand('2025-06-01', '[["3421", 12, 0, "Medina"], ["5161", 0, 12]]');
+  PERFORM t.hand('2025-06-02', '[["5161", 80, 0], ["3421", 0, 80, "Souk"]]');
+  PERFORM t.hand('2025-06-03', '[["6111", 5.55, 0], ["6114", 4.45, 0], ["5161", 0, 10]]');
+  PERFORM t.hand('2025-06-20', '[["5161", 200, 0], ["7111", 0, 200]]');
+  s := t.must('omar', 'SELECT rep.screen_view()')::jsonb;
+  RETURN NEXT is(concat_ws(' ', s ->> 'day', s ->> 'before', s ->> 'products', s ->> 'charges', s ->> 'result', s ->> 'assets', s ->> 'liabilities', s ->> 'even', s ->> 'pending'),
+                 '2025-06-20 2025-05-31 280.00 50.00 230.00 1260.00 1260.00 true false', 'today, from the year''s start; both sides meet with the result');
+  RETURN NEXT is(t.block(s, 'charge', 'C_ARM') || ' | ' || t.block(s, 'produit', 'C_VM'), '50.00 25 6111=45.55,6114=4.45 | 280.00 250 7111=280.00', 'each block is the sum of its accounts');
+  RETURN NEXT is(t.block(s, 'actif', 'A_CLIENTS') || ' | ' || t.block(s, 'passif', 'P_CLCRED'), '12.00 -76 3421=12.00 | 30.00 - 3421=30.00', 'one customer owes, the other, who did in May, is owed: neither nets the other, and no change from nothing');
+  RETURN NEXT is(concat_ws(' ', s ->> 'kept', s ->> 'kept_before', s ->> 'kept_change', s ->> 'result_change', s ->> 'drafts'), '190.00 10.00 1800 475 0', 'June alone against May alone');
+  RETURN NEXT is((SELECT string_agg(m ->> 'day', ' ') FROM jsonb_array_elements(s -> 'months') m), '2025-06-20 2025-05-31 2025-04-30 2025-03-31 2025-02-28 2025-01-31', 'the months begun, today for the one that runs');
+  d := t.must('aya', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES ('OD', '2025-06-19', 'x', 'X') RETURNING id$q$);
+  PERFORM t.must('aya', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit) VALUES (%L, 1, '6131', 7, 0), (%L, 2, '5161', 0, 7)$q$, d, d));
+  -- one dated after the day is not of the period
+  PERFORM t.must('aya', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES ('OD', '2025-06-21', 'x', 'X')$q$);
+  RETURN NEXT is((SELECT concat_ws(' ', x ->> 'drafts', x ->> 'result') FROM (SELECT t.must('aya', 'SELECT rep.screen_view()')::jsonb) y(x)), '1 230.00', 'a draft is counted and left out');
+  s := t.must('aya', 'SELECT rep.screen_view(NULL, true)')::jsonb;
+  RETURN NEXT is((s ->> 'result') || ' ' || t.block(s, 'charge', 'C_ACE') || ' ' || t.block(s, 'actif', 'A_CAISSE'), '223.00 7.00 - 6131=7.00 1241.00 25 5161=1241.00', 'and in, when asked');
+  RETURN NEXT is((SELECT sum((b ->> 'amount')::numeric) FROM jsonb_each(s -> 'blocks') k(side, l), jsonb_array_elements(l) b WHERE side IN ('charge', 'produit')),
+                 t.must('aya', format($q$SELECT sum(abs(closing)) FROM rep.trial_balance(%s, '2025-01-01', '2025-06-20', 'full', true) WHERE account_no ~ '^[67]'$q$, t.y()))::numeric, 'the trial balance with drafts says the same');
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L)', d));
+  s := t.must('aya', $q$SELECT rep.screen_view('2025-01-31')$q$)::jsonb;
+  RETURN NEXT is(concat_ws(' ', s ->> 'day', s ->> 'result', coalesce(s ->> 'kept_before', 'none'), t.block(s, 'actif', 'A_CAISSE')), '2025-01-31 0.00 none 1000.00 - 5161=1000.00', 'January has no month before it');
+  RETURN NEXT is((t.run('aya', $q$SELECT rep.screen_view('2031-01-31')$q$)).code || ' ' || (t.run('admin', 'SELECT rep.screen_view()')).code, 'SYNC-REP-01 42501', 'a day in no year; the administrator has none');
+  -- nine kinds of charges, and a loss (two accounts added as the migrations would)
+  INSERT INTO core.account (number, label) VALUES ('6182', 'Other costs'), ('6331', 'Exchange losses');
+  PERFORM t.hand('2025-06-20', '[["6121", 900, 0], ["6131", 800, 0], ["6161", 700, 0], ["6171", 600, 0], ["6182", 3, 0], ["6193", 500, 0], ["6311", 2, 0], ["6331", 1, 0], ["5161", 0, 3506]]');
+  s := t.must('aya', 'SELECT rep.screen_view()')::jsonb;
+  RETURN NEXT is((SELECT string_agg(b ->> 'code', ' ' ORDER BY o) FROM jsonb_array_elements(s -> 'blocks' -> 'charge') WITH ORDINALITY x(b, o)) || ' ' || t.block(s, 'charge', 'others'),
+                 'C_ARM C_ACMF C_ACE C_IT C_CPERS C_DE others 6.00 - 6182=3.00,6311=2.00,6331=1.00', 'the six largest, then the three others as one');
+  RETURN NEXT is(concat_ws(' ', s ->> 'loss', s ->> 'result', s ->> 'result_abs', s ->> 'cpc_total', s ->> 'even'), 'true -3276.00 3276.00 3556.00 true', 'a loss');
+  -- F7.13
+  INSERT INTO core.account (number, label) VALUES ('6911', 'Charge test'), ('6912', 'Charge test');
+  PERFORM t.hand('2025-06-20', '[["6911", 10, 0], ["6912", 0, 10]]');
+  s := t.must('aya', 'SELECT rep.screen_view()')::jsonb;
+  RETURN NEXT is((s #>> '{gaps,0,account_no}') || ' ' || (s #>> '{gaps,1,account_no}') || ' ' || (s ->> 'even'), '6911 6912 false', 'accounts with no rubric are named, though the totals agree');
+END $$;

@@ -20,5 +20,7 @@
   { "id": "invoices-suppliers", "screen": "invoices", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Suppliers"] },
   { "id": "invoices-remind", "screen": "invoices", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Remind Acme SARL"], "moment": {"region": "Invoice timeline", "frames": [0, 600, 1200]} },
   { "id": "bank-first", "screen": "bank", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": [] },
-  { "id": "close-first", "screen": "close", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": [] }
+  { "id": "close-first", "screen": "close", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": [] },
+  { "id": "reports-first", "screen": "reports", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": [] },
+  { "id": "reports-trial", "screen": "reports", "user": "ilyas", "checkpoint": "sync_june_0", "clicks": ["Trial balance"] }
 ]

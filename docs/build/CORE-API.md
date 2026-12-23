@@ -14,7 +14,7 @@ What code outside core can call and read. The rule ids after a function hold its
 - `core.me_as(role core.app_role)` → `uuid` · every plugin
 - `core.audit(category text, action text, object_type text, object_id text, before jsonb, after jsonb, reason text, actor_id uuid DEFAULT NULL, actor_email text DEFAULT NULL, actor_session uuid DEFAULT NULL)` → `bigint` · sync_inbox, sync_inv, sync_bank, sync_tva, sync_close
 - `core.refusal(fn text, object_type text, object_id text, state text, message text, hint text)` → `json` · sync_tva, sync_close
-- `core.today()` → `date` · sync_inv, sync_tva, sync_close, sync_bank · G3.3, F3.13
+- `core.today()` → `date` · sync_inv, sync_tva, sync_close, sync_bank, sync_rep · G3.3, F3.13
 - `core.is_postable(number text)` → `boolean` · sync_bank, sync_tva · C3.8
 - `core.company_ready_for_sales()` → `SETOF text` · sync_inv · C5.6
 - `core.draft_from_template(code text, params jsonb)` → `uuid` · sync_inv, sync_bank, sync_tva, sync_inbox · C7.17
@@ -87,6 +87,7 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.template_check(code text, params jsonb)` → `json` · accountant · C6.48
 - `core.party_create(party jsonb)` → `uuid` · accountant, finance_manager
 - `core.draft_finish(id uuid, version int, action text, reason text DEFAULT NULL)` → `json` · accountant · C7.19, C7.21
+- `core.company_card()` → `json` · accountant, finance_manager, auditor
 
 ## Types
 

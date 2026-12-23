@@ -5,6 +5,7 @@ import type { At } from '../../core/journal/JournalScreen';
 import { firstName } from '../../core/session/session';
 import { Paper } from '../../core/viewer/Paper';
 import type { Coming, Opened } from './desk';
+import { Papers } from './Papers';
 import { Books, day, DiscardCard, Head, Law, Mark, OwnLife, Stage, Sums, where } from './Sheet';
 
 /** F4.79: what the paper of a sale says, as it was sent; a purchase without its paper in the books is written the same way. */
@@ -99,5 +100,5 @@ export function InvoiceView({ o, busy, pinged, onRemind, onWithdraw, onPay, onCr
       <Books lines={o.lines} />
     </article>
   );
-  return <Stage label={o.number ?? o.piece_ref ?? 'Invoice'} life={<OwnLife o={o} />} left={left} middle={middle} right={right} />;
+  return <Stage label={o.number ?? o.piece_ref ?? 'Invoice'} life={<OwnLife o={o} />} left={left} middle={middle} right={sale && o.number !== null ? <>{right}<Papers id={o.id} /></> : right} />;
 }

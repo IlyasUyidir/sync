@@ -15,6 +15,7 @@ import { CloseScreen } from './plugins/close/CloseScreen';
 import { RoleHome } from './plugins/home/Summaries';
 import { InboxScreen } from './plugins/inbox/InboxScreen';
 import { InvoicesScreen } from './plugins/inv/InvoicesScreen';
+import { ReportsScreen } from './plugins/rep/ReportsScreen';
 
 function Home() {
   return <RoleHome session={useSession()} />;
@@ -40,6 +41,10 @@ function Bank() {
   return <BankScreen session={useSession()} />;
 }
 
+function Reports() {
+  return <ReportsScreen session={useSession()} />;
+}
+
 // P8.6: every route; the shell lets each role open only its own (F1.10). A screen whose slice is not built shows its title.
 const BUILT: Partial<Record<Screen, RouteObject>> = {
   bank: { element: <Bank /> },
@@ -48,6 +53,7 @@ const BUILT: Partial<Record<Screen, RouteObject>> = {
   inbox: { element: <Inbox /> },
   invoices: { element: <Invoices /> },
   journal: { element: <Journal /> },
+  reports: { element: <Reports /> },
   settings: { element: <Settings /> },
 };
 

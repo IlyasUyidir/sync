@@ -5,11 +5,11 @@ Touches: `core/read-models.md`
 ## F11 Exports
 
 - F11.1: Engines: ExcelJS (Excel), @react-pdf/renderer (PDF), loaded only when an export starts; IBM Plex fonts embedded; full ledger as CSV.
-- F11.2: Flow: kind and parameters → `core.export_log` → stamp → read data with the stamp's `upto_seal` → build → download `sync_<kind>_<period>_<export id>.<ext>`.
-- F11.3: Every PDF page footer: export id, generated at, by, period, chain head short form.
+- F11.2: Flow: kind and parameters → `core.export_log` → stamp → read data with the stamp's `upto_seal` → build → download `sync_<kind>_<period>_<export id>.<ext>` (an invoice: its number in place of the period). The first file asks for its engine, never the page (W.9).
+- F11.3: Every PDF page footer: export id, generated at, by, period (but for an invoice), seal, chain head short form (its first 16 characters).
 - F11.4: Every Excel file: a `Stamp` sheet and the same values in document properties.
 - F11.5: Excel: amounts are numbers with a 2-decimal format; text from data is always written as text, never as a formula.
-- F11.6: CSV: a cell starting with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'`.
+- F11.6: CSV: a cell starting with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'`; fields are separated by `;`, amounts as the database writes them (`-1200.50`).
 - F11.7: PDF limited to 5 000 lines; above, refused with the Excel/CSV suggestion (`SYNC-EXP-03`).
 - F11.8: Invoice PDF carries: seller name, legal form, address, ICE, IF, RC, TP; customer name, address, ICE (professional); number and date; items with quantity, unit price, HT; TVA per rate; TTC; due date and payment terms; a credit note names the invoice it credits.
 - F11.9: A second export of one invoice is marked "Copy".

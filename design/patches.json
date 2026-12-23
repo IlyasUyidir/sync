@@ -690,5 +690,125 @@
     "old": "After closing, a June change needs a reversal in July.",
     "new": "After closing, a May change needs a reversal in June.",
     "rule": "F8.28"
+  },
+  {
+    "file": "app.html",
+    "old": "    const A = { 1111: 'Capital', 2111: 'Fixed assets', 3111: 'Stock', 3455: 'TVA recoverable', 4111: 'Suppliers', 4411: 'Customers', 4455: 'TVA collected', 5121: 'Bank', 5161: 'Cash', 6111: 'Goods', 6125: 'Office supplies', 6126: 'Water and power', 6143: 'Transport', 6147: 'Bank fees', 7111: 'Sales' };\n    const OPEN = { 2111: 60000, 3111: 14000, 4411: 16200, 5121: 31000, 5161: 2000, 1111: -100000, 4111: -23200 };\n    const E = [\n      [[[4411, 10560]], [[7111, 8800], [4455, 1760]]], [[[5121, 8880]], [[4411, 8880]]], [[[6111, 1420], [3455, 284]], [[4111, 1704]], 1],\n      [[[4111, 3840]], [[5121, 3840]]], [[[4411, 6360]], [[7111, 5300], [4455, 1060]], 1], [[[6126, 430.2]], [[5121, 430.2]], 1],\n      [[[6147, 180]], [[5121, 180]]], [[[5121, 2400]], [[4411, 2400]]], [[[6143, 2400], [3455, 480]], [[4111, 2880]]],\n      [[[4411, 15120]], [[7111, 12600], [4455, 2520]]], [[[4111, 2220]], [[5121, 2220]]], [[[5161, 960]], [[7111, 800], [4455, 160]]],\n      [[[6111, 3200], [3455, 640]], [[4111, 3840]]], [[[4411, 8880]], [[7111, 7400], [4455, 1480]]], [[[5121, 6000]], [[4411, 6000]]],\n      [[[6125, 1850], [3455, 370]], [[4111, 2220]]], [[[4411, 6000]], [[7111, 5000], [4455, 1000]]]\n    ];\n",
+    "new": "    const A = { 1111: 'Capital social', 2340: 'Matériel de transport', 3111: 'Marchandises (groupe A)', 3421: 'Clients', 34552: 'État, TVA récupérable sur les charges', 4411: 'Fournisseurs', 4455: 'État, TVA facturée', 4456: 'État, TVA due (suivant déclarations)', 5141: 'Banques (soldes débiteurs)', 5161: 'Caisses', 6111: 'Achats de marchandises (groupe A)', 6122: 'Achats de matières et fournitures consommables', 6125: 'Achats non stockés de matières et de fournitures', 6142: 'Transports', 6147: 'Services bancaires', 7111: 'Ventes de marchandises au Maroc' };\n    const OPEN = {};\n    const E = [\n      [[[2340, 60000], [3111, 14000], [3421, 167400], [34552, 5679.4], [4411, 27439.4], [4455, 9800], [4456, 7108], [5141, 147120], [5161, 2960], [6111, 16100], [6122, 4350], [6125, 830], [6142, 7200], [6147, 180]], [[1111, 100000], [3421, 123120], [34552, 2692], [4411, 34159.4], [4455, 28060], [4456, 7108], [5141, 34727.4], [7111, 140300]]]\n    ];\n",
+    "rule": "F7.28",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "const incl = st.incl !== false;",
+    "new": "const incl = st.incl === true;",
+    "rule": "F7.1",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "toggleDrafts: () => this.setState({ incl: !(this.state && this.state.incl === false) ? false : true,",
+    "new": "toggleDrafts: () => this.setState({ incl: !(this.state && this.state.incl === true),",
+    "rule": "F7.1",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "    const ex = { goods: bal(6111), transport: bal(6143), office: bal(6125), other: r2(bal(6126) + bal(6147)) };\n    const expT = r2(ex.goods + ex.transport + ex.office + ex.other);\n    const res = r2(rev - expT);\n    const MAY = { rev: 38200, goods: 3900, transport: 2100, office: 1100, other: 430, res1: 30670 };\n",
+    "new": "    const expT = r2(bal(6111) + bal(6122) + bal(6125) + bal(6142) + bal(6147));\n    const res = r2(rev - expT);\n    const SINCE = { rev: 33, goods: 25, supplies: 56, ext: 54, res1: 32, fixed: 0, stock: 0, cust: 111, tvar: 100, bank: 11, cash: 48, cap: 0, sup: 75, tvac: 61, res2: 32 };\n",
+    "rule": "F7.29",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "const may = MAY[id]; const pc = may ? Math.round(((v - may) / may) * 100) : null;",
+    "new": "const pc = SINCE[id];",
+    "rule": "F7.29",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "(pc >= 0 ? '▲ ' : '▼ ')",
+    "new": "(pc === 0 ? '' : pc > 0 ? '▲ ' : '▼ ')",
+    "rule": "F7.29",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "    const cpcL = [mk('rev', 'Sales', rev, '#18181B', '#FAFAF8', null, [7111])];\n    const cpcR = [\n      mk('goods', 'Goods', ex.goods, '#6B6A65', '#FFFFFF', null, [6111]),\n      mk('transport', 'Transport', ex.transport, '#A9A7A0', '#18181B', null, [6143]),\n      mk('office', 'Office', ex.office, '#D6D4CE', '#18181B', null, [6125]),\n      mk('other', 'Other', ex.other, '#E4E3DE', '#18181B', null, [6126, 6147]),\n      mk('res1', 'Result', res, RES[0], RES[1], RES[2], ['res'])\n    ];\n    const assets = [\n      mk('fixed', 'Fixed assets', bal(2111), '#18181B', '#FAFAF8', null, [2111]),\n      mk('cust', 'Customers', bal(4411), '#3A3A3F', '#FAFAF8', null, [4411]),\n      mk('bank', 'Bank and cash', r2(bal(5121) + bal(5161)), '#6B6A65', '#FFFFFF', null, [5121, 5161]),\n      mk('stock', 'Stock', bal(3111), '#A9A7A0', '#18181B', null, [3111]),\n      mk('tvar', 'TVA recoverable', bal(3455), '#D6D4CE', '#18181B', null, [3455])\n    ];\n    const liab = [\n      mk('cap', 'Capital', -bal(1111), '#FFFFFF', '#18181B', '#18181B', [1111]),\n      mk('sup', 'Suppliers', -bal(4111), '#E4E3DE', '#18181B', null, [4111]),\n      mk('tvac', 'TVA collected', -bal(4455), '#D6D4CE', '#18181B', null, [4455]),\n      mk('res2', 'Result', res, RES[0], RES[1], RES[2], ['res'])\n    ];\n",
+    "new": "    const cpcL = [mk('rev', 'Goods sold', rev, '#18181B', '#FAFAF8', null, [7111])];\n    const cpcR = [\n      mk('goods', 'Cost of goods', bal(6111), '#6B6A65', '#FFFFFF', null, [6111]),\n      mk('supplies', 'Supplies used', r2(bal(6122) + bal(6125)), '#A9A7A0', '#18181B', null, [6122, 6125]),\n      mk('ext', 'External charges', r2(bal(6142) + bal(6147)), '#D6D4CE', '#18181B', null, [6142, 6147]),\n      mk('res1', 'Result', res, RES[0], RES[1], RES[2], ['res'])\n    ];\n    const assets = [\n      mk('fixed', 'Vehicles', bal(2340), '#18181B', '#FAFAF8', null, [2340]),\n      mk('stock', 'Goods in stock', bal(3111), '#3A3A3F', '#FAFAF8', null, [3111]),\n      mk('cust', 'Customers', bal(3421), '#6B6A65', '#FFFFFF', null, [3421]),\n      mk('tvar', 'TVA and taxes to recover', bal(34552), '#A9A7A0', '#18181B', null, [34552]),\n      mk('bank', 'Bank', bal(5141), '#D6D4CE', '#18181B', null, [5141]),\n      mk('cash', 'Cash', bal(5161), '#E4E3DE', '#18181B', null, [5161])\n    ];\n    const liab = [\n      mk('cap', 'Capital', -bal(1111), '#FFFFFF', '#18181B', '#18181B', [1111]),\n      mk('sup', 'Suppliers', -bal(4411), '#E4E3DE', '#18181B', null, [4411]),\n      mk('tvac', 'TVA and taxes owed', -bal(4455), '#D6D4CE', '#18181B', null, [4455]),\n      mk('res2', 'Result', res, RES[0], RES[1], RES[2], ['res'])\n    ];\n",
+    "rule": "F7.29",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "s + parseFloat(b.amt.replace(/,/g, ''))",
+    "new": "s + b.f",
+    "rule": "G2.1",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "sub: 'CPC, June'",
+    "new": "sub: 'CPC, 01/01/2025 to 29/06/2025'",
+    "rule": "F7.28",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "sub: 'Bilan, 30 June'",
+    "new": "sub: 'Bilan, 29/06/2025'",
+    "rule": "F7.28",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "{ acc: '7111', name: 'Sales', amt: num(rev) }, { acc: '61xx', name: 'Expenses'",
+    "new": "{ acc: '7', name: 'Income', amt: num(rev) }, { acc: '6', name: 'Expenses'",
+    "rule": "F7.29",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "(bal(a) >= 0 ? ' D' : ' C')",
+    "new": "(bal(a) === 0 ? '' : bal(a) > 0 ? ' D' : ' C')",
+    "rule": "F7.31",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "const ch = Math.round(((res - 30670) / 30670) * 1000) / 10;",
+    "new": "const ch = -12;",
+    "rule": "F7.30",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "panels, result: num(res),",
+    "new": "panels, result: num(res), kept: num(26970),",
+    "rule": "F7.30",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "{{result}}</span></span></div><div style=\"font-size:14px;color:#55534E;margin-top:4px\">Kept in June",
+    "new": "{{kept}}</span></span></div><div style=\"font-size:14px;color:#55534E;margin-top:4px\">Kept in June",
+    "rule": "F7.30",
+    "add": "fix"
+  },
+  {
+    "file": "app.html",
+    "old": "30,670.00",
+    "new": "30 670,00",
+    "rule": "G2.1",
+    "in": "vs May, 30,670.00"
+  },
+  {
+    "file": "app.html",
+    "in": "const num = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });\n    const rev = -bal(7111)",
+    "old": "n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })",
+    "new": "n.toFixed(2).replace('.', ',').replace(/\\B(?=(\\d{3})+(?!\\d))/g, ' ').replace('-', '−')",
+    "rule": "G2.1",
+    "add": "amounts"
   }
 ]

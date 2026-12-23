@@ -1735,3 +1735,28 @@ BEGIN
   w := t.must('aya', 'SELECT inv.screen()')::jsonb -> 'waiting';
   RETURN NEXT is(concat_ws(' ', w ->> 'credit', w ->> 'amount', w ->> 'invoice_id'), 'false 300.00 ' || b, 'money is a payment');
 END $$;
+
+CREATE FUNCTION test."F4-88 what an invoice's file prints, and its credit note's"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  a uuid := t.sale('Souk', jsonb_build_array(t.sitem(100), t.sitem(50), t.sitem(200, 'T10'), t.sitem(30, 'EXO'), t.sitem(100, 'T14')));
+  c uuid;
+  f jsonb;
+  say constant text := 'SELECT inv.invoice_file(%L)';
+BEGIN
+  RETURN NEXT is((t.run('aya', format(say, a))).code || ' ' || t.must('aya', format('SELECT inv.papers(%L)', a)), 'P0002 []', 'a draft has no file yet');
+  PERFORM t.post(a);
+  UPDATE core.party SET address = 'Moved' WHERE id = t.party('Souk');
+  f := t.must('omar', format(say, a))::jsonb;
+  RETURN NEXT is((SELECT string_agg(concat_ws(' ', x ->> 'code', x ->> 'rate', x ->> 'base', x ->> 'amount'), ' | ' ORDER BY x ->> 'code') FROM jsonb_array_elements(f -> 'taxes') x),
+                 'EXO 0 30.00 0.00 | T10 10 200.00 20.00 | T14 18 100.00 18.00 | T20 20 150.00 30.00', 'each code: its rate, its base, its tax');
+  RETURN NEXT is(concat_ws(' ', f ->> 'ht', f ->> 'tva', f ->> 'ttc', jsonb_array_length(f -> 'items'), f ->> 'reversed'), '480.00 68.00 548.00 5 false', 'and the totals');
+  RETURN NEXT isnt(coalesce(f #>> '{customer,address}', ''), 'Moved', 'the customer as it was sent (F4.21)');
+  c := t.must('aya', format('SELECT inv.credit_note_create(%L, ''{"invoice_date": "2025-06-25", "items": [{"line_no": 3, "unit_price": 40}]}'')', a))::uuid;
+  RETURN NEXT is(json_array_length(t.must('aya', format('SELECT inv.papers(%L)', a))::json), 1, 'a credit note not stamped is no paper');
+  PERFORM t.post(c);
+  f := t.must('aya', format(say, c))::jsonb;
+  RETURN NEXT is(concat_ws(' ', f ->> 'kind', f ->> 'ttc', f #>> '{credits,number}' = (SELECT ref FROM inv.invoice_number WHERE invoice_id = a), f #>> '{taxes,0,rate}'), 'sale_credit 44.00 t 10', 'the credit note names its invoice');
+  RETURN NEXT is((SELECT string_agg(x ->> 'credit', ' ' ORDER BY o) FROM jsonb_array_elements(t.must('omar', format('SELECT inv.papers(%L)', a))::jsonb) WITH ORDINALITY y(x, o)), 'false true', 'both listed');
+  RETURN NEXT is((t.run('admin', format(say, a))).code || ' ' || (t.run('admin', format('SELECT inv.papers(%L)', a))).code || ' ' || (t.run('admin', 'SELECT core.company_card()')).code, '42501 42501 42501', 'none of it for the administrator');
+END $$;

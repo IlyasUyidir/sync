@@ -1,0 +1,38 @@
+/* F11: the mockup's two export buttons */
+.ex {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-12);
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.ex-out {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-8);
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: var(--r-999);
+  border: 2px solid var(--c-line);
+  background: transparent;
+  color: var(--c-ink);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-15);
+  font-weight: var(--fw-600);
+  cursor: pointer;
+}
+
+.ex-out:hover {
+  background: var(--c-e0ded8);
+}
+
+.ex-out:disabled {
+  color: var(--c-85837d);
+  background: transparent;
+  cursor: not-allowed;
+}
+
+.ex > .refusal {
+  flex-basis: 100%;
+}

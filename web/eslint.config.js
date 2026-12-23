@@ -101,6 +101,11 @@ export default tseslint.config(
     },
   },
   {
+    // a PDF page is no element of the document: its engine takes its look as `style` (F11.1)
+    files: ['src/**/*Pdf.tsx'],
+    rules: { 'no-restricted-syntax': 'off' },
+  },
+  {
     files: [`src/plugins/**/*.{${OTHER_SOURCES}}`],
     languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } },
   },

@@ -42,7 +42,7 @@ DECLARE
       'login anon', 'refresh anon', 'logout accountant,anon,auditor,finance_manager,sysadmin', 'check_request accountant,anon,auditor,finance_manager,sysadmin',
       'change_password ' || signed, 'whoami ' || signed, 'export_log ' || signed,
       'user_create sysadmin', 'user_set_role sysadmin', 'user_set_active sysadmin', 'user_reset_password sysadmin', 'session_list sysadmin', 'session_revoke sysadmin',
-      'company_update finance_manager', 'company_ready_for_sales ' || readers, 'journal_create finance_manager', 'journal_update finance_manager',
+      'company_update finance_manager', 'company_ready_for_sales ' || readers, 'company_card ' || readers, 'journal_create finance_manager', 'journal_update finance_manager',
       'fiscal_year_open finance_manager', 'ice_ok accountant,finance_manager', 'party_create accountant,finance_manager',
       'tva_rate_add finance_manager', 'template_publish finance_manager', 'template_retire finance_manager', 'template_preview accountant', 'engine_lines sync_inv',
       'document_upload accountant', 'document_file ' || readers, 'content_disposition ' || readers,
@@ -63,7 +63,7 @@ DECLARE
       'inv today sync_inv', 'inv company_ready_for_sales sync_inv', 'inv draft_from_template sync_inv', 'inv draft_regenerate sync_inv',
       'bank is_postable sync_bank', 'bank account_balance sync_bank', 'bank draft_from_template sync_bank',
       'tva today sync_tva', 'tva is_postable sync_tva', 'tva draft_from_template sync_tva', 'tva draft_discard sync_tva',
-      'close today sync_close', 'bank today sync_bank', 'inbox draft_from_template sync_inbox'];
+      'close today sync_close', 'bank today sync_bank', 'rep today sync_rep', 'inbox draft_from_template sync_inbox'];
   want text[];
 BEGIN
   SELECT array_agg(y.f || ' ' || y.rs) INTO want FROM (

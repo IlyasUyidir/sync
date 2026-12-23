@@ -1,8 +1,8 @@
 # Invoices, payments, matching
 
-Touches: `core/drafts.md`, `core/ledger.md`, `core/rules-engine.md`, `features/inbox.md`, `features/journal.md`, `features/shell.md`, `features/tva.md`
+Touches: `core/drafts.md`, `core/ledger.md`, `core/rules-engine.md`, `features/inbox.md`, `features/journal.md`, `features/shell.md`, `features/tva.md`, `features/exports.md`
 
-SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `inv_remind_party`, `inv_advance_whole`, `inv_advance_money`, `inv_screen`, `inv_aged_balance`, `inv_invoice_form`, `inv_settle`, `inv_leaving`
+SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `inv_remind_party`, `inv_advance_whole`, `inv_advance_money`, `inv_screen`, `inv_aged_balance`, `inv_invoice_form`, `inv_settle`, `inv_leaving`, `inv_file`
 
 ## F4 Invoices, payments, matching
 
@@ -93,6 +93,8 @@ SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `in
 - F4.85: `inv.credit_form(invoice_id, id)`: caller `accountant`; the invoice as F4.79 opens it, what the other credit notes leave of each line (F4.22), and the credit note `id` as written; null when `id` is no credit note. `inv.credit_check(invoice_id, note, id)`, caller `accountant`, gives what `inv.credit_note_create` (or, with `id`, `inv.invoice_update`) would write, and writes nothing: its lines' amounts, its sums, its entry's lines, what is left to pay and what is over (F4.66), and what would stop it (F4.22, its date) or warns of it (F4.20).
 - F4.86: An invoice opened shows, beside what settled it, what is on its way: the payments planned on it and its credit notes, in `draft`, `submitted` or `rejected`, each with its amount and its state, in none of the sums. A credit note opens for its maker as F4.84 says; any other in the Journal.
 - F4.87: A purchase's draft in `draft` or `rejected`, opened by its maker, goes as it is or is discarded: it is typed from its paper, which waits in the Inbox again (F2.4).
+- F4.88: `inv.invoice_file(invoice_id)`: caller books readers; what an invoice's PDF prints (F11.8), for a numbered sale or credit note only (any other → not found): seller and customer from the snapshot (F4.21), the items, each TVA code's base, rate (at the date that picked it, F4.11) and tax as posted, the totals, the invoice a credit note credits, and whether it was reversed (printed "Cancelled").
+- F4.89: `inv.papers(invoice_id)`: caller books readers; the numbered papers of a sale: itself and its credit notes. The invoice opened (F4.79) exports each as PDF (F11.18).
 
 ## Error codes
 
@@ -213,3 +215,4 @@ Code · HTTP · message.
 - [F4-85] a supplier paid by cheque in the browser, its month closed meanwhile → the draft made, its submit refused, on its way, opened in the Journal; its credit note waits for the supplier's number.
 - [F4-86] a purchase whose reversal waits → no payment (`SYNC-INV-20`), no credit note (`SYNC-INV-15`), neither made nor shown as possible, and it is left out of a payment of another; the reversal discarded → both again.
 - [F4-87] a credit note that leaves 600,00 unapplied beside an open sale of 600,00 → offered as a credit, a payment of the same amount as a payment.
+- [F4-88] an invoice at three TVA codes and its credit note → each code's rate, base and tax and the totals as posted, the customer as sent; a draft → not found and no paper; the administrator → refused.

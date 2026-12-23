@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react';
+import { Menu } from '../components/Menu';
 import { CalendarIcon, ChevronIcon, SearchIcon } from '../icons';
 import './header.css';
 
-/** Without `period`, no period button: a page that reads no books (F1.23). `figures`: the pair of figures some screens show
- * before the tools (Journal's debit and credit). */
-type Props = { title: string; headline: string; period?: string | undefined; figures?: ReactNode };
+type Periods = { options: { value: string; label: string }[]; value: string; onPick: (value: string) => void };
 
-export function Header({ title, headline, period, figures }: Props) {
+/** Without `period`, no period button: a page that reads no books (F1.23). `figures`: the pair of figures some screens show
+ * before the tools (Journal's debit and credit). `periods`: the ones the button chooses from. */
+type Props = { title: string; headline: string; period?: string | undefined; periods?: Periods; figures?: ReactNode };
+
+export function Header({ title, headline, period, periods, figures }: Props) {
   return (
     <header className="header">
       <h1 className="header-title">{title}</h1>
@@ -14,7 +17,9 @@ export function Header({ title, headline, period, figures }: Props) {
       <span className="header-space"></span>
       {figures}
       <div className={figures ? 'header-tools figured' : 'header-tools'}>
-        {period === undefined ? null : <button type="button" className="period"><CalendarIcon />{period}<ChevronIcon /></button>}
+        {period === undefined ? null : periods ? (
+          <Menu name="Period" className="period" items={periods.options.map((o) => ({ ...o, checked: o.value === periods.value }))} onPick={periods.onPick}><CalendarIcon />{period}<ChevronIcon /></Menu>
+        ) : <button type="button" className="period"><CalendarIcon />{period}<ChevronIcon /></button>}
         <button type="button" className="search" title="Search or do anything" aria-label="Search or do anything">
           <SearchIcon /><span className="search-label">Search</span><kbd>⌘K</kbd>
         </button>
@@ -23,7 +28,7 @@ export function Header({ title, headline, period, figures }: Props) {
   );
 }
 
-type Figure = { value: string; label: string };
+type Figure = { value: ReactNode; label: string };
 
 /** The mockup's pair of figures in a header: one on each side of a round mark. */
 export function Pair({ left, right, mark }: { left: Figure; right: Figure; mark: ReactNode }) {

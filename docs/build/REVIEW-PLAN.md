@@ -110,7 +110,7 @@ Verify: What a sale's fields show while it is typed is what is written when it i
 ### invoices-settle
 Status: next
 Areas: invoices
-SQL: `inv_settle`, `inv_leaving`
+SQL: `inv_settle`, `inv_leaving`, `inv_file`
 Verify: What Record payment and Credit note show while they are typed is what their draft then holds, neither gives an invoice more than is left of it, and what is on its way to an invoice is said before the same money or line is typed again.
 
 ### tva
@@ -147,6 +147,18 @@ Status: next
 Areas: bank, drafts, rules-engine, frontend
 SQL: `bank_screen`
 Verify: The Bank screen offers for each statement line only what F5 lets be matched, a draft it ties is matched to that line alone when validated, and its steps lead exactly from the books' balance to the statement's.
+
+### reports-screen
+Status: next
+Areas: reports, invoices, bank, frontend
+SQL: `rep_screen`
+Verify: The Reports screen shows the same figures as the CPC, the bilan and the trial balance of its day, drafts only when asked, and its files hold what F7 gives at their stamp.
+
+### invoice-file
+Status: next
+Areas: invoices, exports, referentials
+SQL: `inv_file`, `core_company_card`
+Verify: The PDF of an invoice or a credit note holds what was posted and sent, whatever changed since, and none exists before the number does.
 
 ### inbox
 Status: next
