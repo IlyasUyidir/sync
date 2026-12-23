@@ -36,7 +36,7 @@ One item per line. Versions are exact. Rules: INDEX.md.
 
 - W.1: dependencies: `react` 19.3.1, `react-dom` 19.3.1, `react-router` 8.5.3.
 - W.2: dependencies: `exceljs` 4.4.0, `@react-pdf/renderer` 4.9.2, `pdfjs-dist` 6.5.438.
-- W.3: dependencies: `@ibm/plex-sans` 2.0.0, `@ibm/plex-mono` 2.5.0, for exported PDFs only; the screen font is a file taken from the mockup (`platform/frontend.md`).
+- W.3: dependencies: `@ibm/plex-sans` 2.0.0, `@ibm/plex-sans-arabic` 1.1.0, `@ibm/plex-mono` 2.5.0, for exported PDFs only; the screen font is a file taken from the mockup (`platform/frontend.md`).
 - W.4: devDependencies: `vite` 8.4.1, `@vitejs/plugin-react` 6.3.1, `typescript` 6.0.3.
 - W.5: devDependencies: `@types/react` 19.3.3, `@types/react-dom` 19.3.0.
 - W.6: devDependencies: `vitest` 5.1.2, `jsdom` 31.0.1, `@playwright/test` 1.65.2, `@types/node` 26.6.12 (types of the end-to-end tests and configs).

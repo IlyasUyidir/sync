@@ -42,7 +42,9 @@ DECLARE
       'login anon', 'refresh anon', 'logout accountant,anon,auditor,finance_manager,sysadmin', 'check_request accountant,anon,auditor,finance_manager,sysadmin',
       'change_password ' || signed, 'whoami ' || signed, 'export_log ' || signed,
       'user_create sysadmin', 'user_set_role sysadmin', 'user_set_active sysadmin', 'user_reset_password sysadmin', 'session_list sysadmin', 'session_revoke sysadmin',
-      'company_update finance_manager', 'company_ready_for_sales ' || readers, 'journal_create finance_manager', 'journal_update finance_manager',
+      'company_update finance_manager', 'company_ready_for_sales ' || readers, 'company_card ' || readers, 'entry_place ' || readers, 'users_screen sysadmin', 'security_page sysadmin', 'tech_page sysadmin', 'audit_page auditor,sysadmin',
+      'log_from auditor,sysadmin', 'log_to auditor,sysadmin', 'log_has auditor,sysadmin', 'party_list ' || readers, 'account_list ' || readers,
+      'party_update accountant,finance_manager', 'account_create accountant,finance_manager', 'account_update accountant,finance_manager', 'setting_changes accountant,finance_manager', 'settings finance_manager', 'journal_create finance_manager', 'journal_update finance_manager',
       'fiscal_year_open finance_manager', 'ice_ok accountant,finance_manager', 'party_create accountant,finance_manager',
       'tva_rate_add finance_manager', 'template_publish finance_manager', 'template_retire finance_manager', 'template_preview accountant', 'engine_lines sync_inv',
       'document_upload accountant', 'document_file ' || readers, 'content_disposition ' || readers,
@@ -63,7 +65,7 @@ DECLARE
       'inv today sync_inv', 'inv company_ready_for_sales sync_inv', 'inv draft_from_template sync_inv', 'inv draft_regenerate sync_inv',
       'bank is_postable sync_bank', 'bank account_balance sync_bank', 'bank draft_from_template sync_bank',
       'tva today sync_tva', 'tva is_postable sync_tva', 'tva draft_from_template sync_tva', 'tva draft_discard sync_tva',
-      'close today sync_close', 'inbox draft_from_template sync_inbox'];
+      'close today sync_close', 'bank today sync_bank', 'rep today sync_rep', 'inbox draft_from_template sync_inbox'];
   want text[];
 BEGIN
   SELECT array_agg(y.f || ' ' || y.rs) INTO want FROM (

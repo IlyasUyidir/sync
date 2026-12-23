@@ -21,6 +21,10 @@ export function Logo() {
   );
 }
 
+/** Reports' two export buttons. */
+export const ExportIcon = () => <Stroke size={16} stroke="2.2"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></Stroke>;
+/** Reports: this month from the one before. */
+export const ArrowIcon = () => <Stroke size={20} stroke="2.2"><path d="M5 12h14M13 6l6 6-6 6" /></Stroke>;
 /** Not in the mockup: back from an account's T (F3.6). */
 export const BackIcon = () => <Stroke size={16} stroke="1.8"><path d="M15 6l-6 6 6 6" /></Stroke>;
 /** Not in the mockup: the months after the Journal's (F3.23), a new draft and what is taken off one (F3.7). */
@@ -128,3 +132,10 @@ export const WholeIcon = () => <Stroke size={18} stroke="1.8"><circle cx="11" cy
 export const DownloadIcon = () => <Stroke size={18} stroke="1.8"><path d="M12 4v11M7 11l5 5 5-5M5 20h14" /></Stroke>;
 export const NoPaperIcon = () => <Stroke size={40} stroke="1.6"><path d="M7 7l10 10M17 7L7 17" /></Stroke>;
 export const TrayIcon = () => <Stroke size={56} stroke="1.5"><path d="M4 13l2.5-8h11L20 13v6H4z" /><path d="M4 13h5l1 2h4l1-2h5" /></Stroke>;
+export const BankHead = () => <Stroke size={20} stroke="1.8"><path d="M3 10l9-6 9 6" /><path d="M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18" /></Stroke>;
+export const BooksHead = () => <Stroke size={20} stroke="1.8"><path d="M12 4v16M4 8h16" /></Stroke>;
+export const HourglassIcon = () => <Stroke size={20} stroke="2"><path d="M7 3h10M7 21h10M8 3v3l4 6-4 6v3M16 3v3l-4 6 4 6v3" /></Stroke>;
+export const LockIcon = ({ size, stroke }: { size: number; stroke: string }) => <Stroke size={size} stroke={stroke}><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" /></Stroke>;
+export const OpenLockIcon = () => <Stroke size={40} stroke="2"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 017.5-2" /></Stroke>;
+export const SmallEquals = () => <Stroke size={10} stroke="2.8" join={false}><path d="M6 9.5h12M6 14.5h12" /></Stroke>;
+export const SmallUnequal = () => <Stroke size={10} stroke="2.8" join={false}><path d="M6 9.5h12M6 14.5h12" /><path d="M15.5 5l-7 14" /></Stroke>;

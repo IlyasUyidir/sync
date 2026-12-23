@@ -462,3 +462,93 @@ BEGIN
   PERFORM t.must('aya', $q$UPDATE core.account SET active = true WHERE number = '31111'$q$);
   RETURN NEXT is((t.run('ilyas', format('SELECT close.an_rebuild(%s)', t.y('2025')))).code, NULL, 'reactivated: rebuilt');
 END $$;
+
+-- ---------------------------------------------------------------- the screen
+
+CREATE FUNCTION t.screen(period int DEFAULT NULL, year int DEFAULT NULL, who text DEFAULT 'omar') RETURNS jsonb
+  LANGUAGE sql
+  RETURN t.must(who, format('SELECT close.screen(%L, %L)', period, year))::jsonb;
+
+-- One check of the screen: `ok a b note`.
+CREATE FUNCTION t.said(s jsonb, code text) RETURNS text
+  LANGUAGE sql IMMUTABLE
+  RETURN (SELECT concat_ws(' ', x ->> 'ok', x ->> 'a', x ->> 'b', x ->> 'note') FROM jsonb_array_elements(s -> 'checks') x WHERE x ->> 'code' = said.code);
+
+CREATE FUNCTION test."F8-23 a month on the screen, with what each check compares"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s jsonb;
+  d uuid;
+  r uuid;
+  k bigint;
+BEGIN
+  PERFORM t.ready('2025-05-10');
+  PERFORM t.today('2025-06-29');
+  PERFORM t.must('ilyas', format('SELECT close.item_set(%L, %L, %L, true)', x.code, x.label, x.scope)) FROM close.checklist_item x;
+  s := t.screen();
+  RETURN NEXT is(s ->> 'period_id' || ' ' || (s ->> 'next'), t.month('2025-05-10') || ' 2025-06-01', 'the oldest open month');
+  -- the bank: a statement from May on, 30,00 ahead of the books, and a cheque on its way
+  PERFORM t.must('ilyas', format('SELECT bank.account_set(''5141'', ''BQ'', ''BMCE'', %L)', t.rib('0117800000123456789012')));
+  k := t.must('ilyas', $q$SELECT bank.profile_set(NULL, '{"account_no": "5141", "name": "x", "delimiter": ";", "encoding": "utf-8", "date_format": "dd/mm/yyyy", "decimal_sep": ",", "header_rows": 1, "col_date": 1, "col_label": 2, "col_amount": 3}')$q$)::bigint;
+  PERFORM t.hand('2025-05-20', '[["6131", 20, 0], ["5141", 0, 20]]', 'BQ');
+  PERFORM t.must('aya', format($q$SELECT bank.statement_import('5141', %s, 'm.csv', sha256('x'), '2025-05-01', '2025-05-31', 0, 30, '[{"op_date": "2025-05-12", "label": "VIR", "amount": 30}]')$q$, k));
+  PERFORM t.hand('2025-05-10', '[["3421", 100, 0, "Souk"], ["7111", 0, 100]]');
+  d := t.must('aya', $q$INSERT INTO core.draft_entry (journal_code, entry_date, label, piece_ref) VALUES ('OD', '2025-05-15', 'x', 'X') RETURNING id$q$);
+  PERFORM t.must('aya', format($q$INSERT INTO core.draft_line (draft_id, line_no, account_no, debit, credit) VALUES (%L, 1, '6131', 50, 0), (%L, 2, '5141', 0, 50)$q$, d, d));
+  s := t.screen();
+  RETURN NEXT is(t.said(s, 'drafts') || ' | ' || t.said(s, 'bank_matched'), 'false 170.00 120.00 | false 30.00 0.00', 'written and stamped; the statement and the books with the cheque on its way');
+  RETURN NEXT is((SELECT string_agg(x ->> 'code', ' ' ORDER BY o) FROM jsonb_array_elements(s -> 'checks') WITH ORDINALITY y(x, o)), 'drafts bank_matched tva_filed cash_counted payroll_booked', 'what May passes like every month is left out');
+  RETURN NEXT is((SELECT string_agg(x ->> 'code', ' ' ORDER BY o) FROM jsonb_array_elements(t.screen(t.month('2025-06-10')) -> 'checks') WITH ORDINALITY y(x, o)),
+    'drafts month_ended earlier_months bank_matched tva_filed cash_counted payroll_booked', 'June has not ended, and May comes first');
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L)', d));
+  RETURN NEXT is(t.said(t.screen(), 'drafts'), 'true 120.00 120.00', 'the draft gone: the same on both sides');
+  RETURN NEXT is((t.run('omar', 'SELECT close.screen(99999)')).code || ' ' || (t.run('omar', 'SELECT close.screen(NULL, 99999)')).code || ' ' || (t.run('admin', 'SELECT close.screen()')).code, 'P0002 P0002 42501', 'no such period or year; the administrator has none');
+END $$;
+
+CREATE FUNCTION test."F8-24 who ticked an item last; a year and its opening entries"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s jsonb;
+  m int := t.month('2025-05-10');
+BEGIN
+  PERFORM t.hand('2025-05-10', '[["3421", 120, 0, "Souk"], ["7111", 0, 120]]');
+  PERFORM t.ready('2025-05-20');
+  PERFORM t.today('2025-06-29');
+  PERFORM t.must('ilyas', format('SELECT close.item_set(%L, %L, %L, true)', x.code, x.label, x.scope)) FROM close.checklist_item x;
+  PERFORM t.must('aya', format('SELECT close.tick_set(''cash_counted'', %s, true)', m));
+  PERFORM t.must('ilyas', format('SELECT close.tick_set(''cash_counted'', %s, false)', m));
+  s := t.screen(m);
+  RETURN NEXT is((SELECT concat_ws(' ', x ->> 'ok', x #>> '{tick,state}', x #>> '{tick,by}') FROM jsonb_array_elements(s -> 'checks') x WHERE x ->> 'code' = 'cash_counted'), 'false false Ilyas', 'unticked by Ilyas');
+  PERFORM t.must('aya', format('SELECT close.tick_set(''cash_counted'', %s, true)', m));
+  s := t.screen(m);
+  RETURN NEXT is((SELECT concat_ws(' ', x ->> 'ok', x #>> '{tick,by}') FROM jsonb_array_elements(s -> 'checks') x WHERE x ->> 'code' = 'cash_counted'), 'true Aya', 'ticked by Aya');
+  s := t.screen(NULL, t.y('2025'));
+  RETURN NEXT is(coalesce(s ->> 'period_id', 'none') || ' ' || (SELECT count(*) FROM jsonb_array_elements(s -> 'checks') x WHERE x ->> 'kind' = 'item'), 'none 3', 'the year, its three items');
+  RETURN NEXT is(s ->> 'opening', NULL, 'no opening entries yet');
+  PERFORM t.must('ilyas', format('SELECT close.item_set(%L, %L, %L, false)', x.code, x.label, x.scope)) FROM close.checklist_item x;
+  PERFORM t.ready();
+  PERFORM t.must('ilyas', format('SELECT close.year_close(%s)', t.y('2025')));
+  s := t.screen(NULL, t.y('2025'));
+  RETURN NEXT is(concat_ws(' ', s #>> '{year,status}', s #>> '{opening,year}', s #>> '{opening,status}', s #>> '{opening,date}'), 'closed 2026 submitted 2026-01-01', 'closed, its opening entries wait');
+  PERFORM t.must('ilyas', format('SELECT core.draft_reject(%L, %s, ''Look again'')', t.an(), (SELECT version FROM core.draft_entry WHERE id = t.an())));
+  s := t.screen(NULL, t.y('2025'));
+  RETURN NEXT is((s #>> '{opening,status}') || ' ' || (s #>> '{opening,reason}'), 'rejected Look again', 'sent back, with the reason');
+  RETURN NEXT is(t.screen() ->> 'period_id', t.month('2026-01-10')::text, 'and January is the oldest open month');
+END $$;
+
+CREATE FUNCTION test."F8-27 the opening entries once posted are the entry they became"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid;
+  s jsonb;
+BEGIN
+  PERFORM t.hand('2025-05-10', '[["3421", 120, 0, "Souk"], ["7111", 0, 120]]');
+  PERFORM t.ready();
+  PERFORM t.must('ilyas', format('SELECT close.year_close(%s)', t.y('2025')));
+  d := t.an();
+  s := t.must('aya', format('SELECT close.screen(%s)', t.month('2025-12-01')))::jsonb -> 'opening';
+  RETURN NEXT is(concat_ws(' ', s ->> 'draft_id' = d::text, s ->> 'status', coalesce(s ->> 'entry_id', 'none')), 't submitted none', 'they wait: the draft');
+  PERFORM t.must('ilyas', format('SELECT core.draft_approve(%L, %s)', d, (SELECT version FROM core.draft_entry WHERE id = d)));
+  s := t.must('aya', format('SELECT close.screen(%s)', t.month('2025-12-01')))::jsonb -> 'opening';
+  RETURN NEXT is(concat_ws(' ', s ->> 'status', s ->> 'entry_id'), 'posted ' || (SELECT id FROM core.entry WHERE draft_id = d), 'posted: the entry');
+END $$;

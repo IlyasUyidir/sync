@@ -26,6 +26,13 @@ export function amountArg(typed: string): string | null | undefined {
   return /^\d+(?:[.,]\d{1,2})?$/.test(t) ? t.replace(',', '.') : undefined;
 }
 
+/** An amount that may be below zero (P8.4), as a bank balance. */
+export function signedArg(typed: string): string | null | undefined {
+  const [, minus, rest = ''] = /^\s*([-\u2212])?(.*)$/.exec(typed) ?? [];
+  const read = amountArg(rest);
+  return minus === undefined ? read : read === null ? undefined : read === undefined || /^[0.]+$/.test(read) ? read : `-${read}`;
+}
+
 /** G3.1: a date typed as dd/mm/yyyy, as the database reads it; null when empty, undefined if no calendar has it. */
 export function dateArg(typed: string): string | null | undefined {
   const t = typed.trim();

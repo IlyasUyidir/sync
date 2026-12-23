@@ -31,7 +31,8 @@ test('P8-4 the built app has no style attribute in its HTML or JavaScript output
 
   const html = readFileSync(`${DIST}/index.html`, 'utf8');
   expect(inlineStyles(html)).toEqual([]);
-  const own = readdirSync(`${DIST}/assets`).filter((f) => f.endsWith('.js') && !f.startsWith('vendor'));
+  // the pages of a PDF and the cells of a workbook are drawn by their engines, not in the document (F11.1)
+  const own = readdirSync(`${DIST}/assets`).filter((f) => f.endsWith('.js') && !/^(vendor|excel-|\w*Pdf-)/.test(f));
   expect(readdirSync(`${DIST}/assets`).some((f) => f.startsWith('vendor'))).toBe(true);
   const js = own.map((f) => readFileSync(`${DIST}/assets/${f}`, 'utf8')).join('\n');
   expect(js.length).toBeGreaterThan(0);

@@ -25,7 +25,7 @@
 - P2.4: Secrets (JWT secret of at least 32 random bytes, database passwords) are Docker secret files under `secrets/`; never in images or git. `make secrets` writes each missing file once and never replaces a password; it refuses an existing `jwt_secret` that is not one line of 64 or more hex characters. `secrets/api_db_uri` is PostgREST's connection string, written by `make secrets` from the authenticator's password, and written again, whole, whenever that password changed; `.dockerignore` keeps `secrets/` out of every build.
 - P2.5: `.env.example` lists names only.
 - P2.6: PostgREST: `db-schemas = core,inbox,inv,bank,tva,rep,close,home,cmd,ops`, `db-anon-role = anon`, `db-pre-request = core.check_request`, `db-max-rows = 5000`, `openapi-mode = follow-privileges`, `db-plan-enabled = false`, `jwt-secret` from the secret file.
-- P2.7: Exports read more than 5 000 rows by paging.
+- P2.7: What can be longer than 5 000 rows is read page by page or comes as one value; the API client refuses a list as long as the limit, which may have been cut.
 - P2.8: Functions are called as `POST /api/rpc/<name>`; plugin-only functions are not callable by user roles (R.31).
 - P2.9: Statement timeouts: user roles 15 s; `sync_ops` and `sync_backup` 60 s; `pg_dump` sets its own session timeout to 0.
 - P2.10: Postgres: `password_encryption = scram-sha-256`, `logging_collector = on`, `log_destination = jsonlog`, `log_directory` on the shared `logs` volume, `log_min_error_statement = panic`, `log_parameter_max_length_on_error = 0`, `log_connections = on`, `shared_buffers = 512MB`.

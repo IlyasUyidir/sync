@@ -1,8 +1,8 @@
 # Accounts, parties, company, periods
 
-Touches: `core/rules-engine.md`, `core/ledger.md`, `platform/migrations.md`, `features/tva.md`, `features/close.md`, `features/bank.md`
+Touches: `core/rules-engine.md`, `core/ledger.md`, `platform/migrations.md`, `features/tva.md`, `features/close.md`, `features/bank.md`, `features/exports.md`
 
-SQL: `core_referentials`, `core_one_opening_journal`, `core_template_accounts`, `core_party_create`
+SQL: `core_referentials`, `core_one_opening_journal`, `core_template_accounts`, `core_party_create`, `core_company_card`, `core_settings`
 
 ## C3 Chart of accounts
 
@@ -19,6 +19,7 @@ SQL: `core_referentials`, `core_one_opening_journal`, `core_template_accounts`, 
 - C3.11: Reports roll accounts up by number prefix.
 - C3.12: Deactivation is refused while the account has a non-zero balance in the open fiscal year, or is used by an active template line, or a journal default, which covers bank accounts (F5.1) (`SYNC-REF-04`). The balance is read after any posting in flight has committed.
 - C3.13: A sub-account is refused under an account that a line of an active template uses as its fixed account (`SYNC-REF-11`, naming those templates), so the template keeps a postable account; the Finance manager retires them, adds the sub-account, then publishes them on it. A template publish and such a sub-account at the same moment are placed one after the other: publish first → the sub-account is refused; sub-account first → the publish gets `SYNC-ECR-03`.
+- C3.14: `core.account_list()`: caller books readers; `core.account_create(number, label)` and `core.account_update(number, label, active)` (null: unchanged): callers `accountant`, `finance_manager`, as whom they run, so C3 refuses them as direct writes.
 
 ## C4 Parties
 
@@ -33,6 +34,8 @@ SQL: `core_referentials`, `core_one_opening_journal`, `core_template_accounts`, 
 - C4.9: Every party edit is audited with before and after values.
 - C4.10: For individuals, store only the fields invoicing needs.
 - C4.11: `core.party_create(party jsonb)`: callers `accountant`, `finance_manager`; makes one party from its fields of C4.1, all texts or null: `kind` and `name` are required, no other key is taken, spaces around a value and inside the ICE are dropped, the payment days default as C4.7; with an ICE it is professional, without one it is not (C4.6). It runs as its caller, so the checks above refuse it as a direct write. Returns its id.
+- C4.12: `core.party_list(search, all_of_them)`: caller books readers; the active parties, or all, whose name, city or ICE holds what is typed (`%` and `_` as themselves), by name, the first 200, with how many there are.
+- C4.13: `core.party_update(id, party jsonb)`: callers `accountant`, `finance_manager`; changes the fields given, of C4.11's and `active`, the others stay; an ICE given or taken off decides whether the party is professional (C4.6). It runs as its caller, as C4.11.
 
 ## C5 Company, journals, fiscal years, periods
 
@@ -59,6 +62,7 @@ SQL: `core_referentials`, `core_one_opening_journal`, `core_template_accounts`, 
 - C5.21: `core.fiscal_year_open`: caller `finance_manager`; returns the year id.
 - C5.22: `core.journal_create(code, label, kind, account_no)` and `core.journal_update(code, label, active)`: caller `finance_manager`.
 - C5.23: `core.company_update(fields jsonb)`: caller `finance_manager`.
+- C5.24: `core.company_card()`: caller books readers; the company's fields (C5.2) but `mode` and `demo_today`, for the head of a file (F11).
 
 ## Error codes
 
@@ -91,6 +95,7 @@ Code · HTTP · message.
 - [C3-11] a template publish and the deactivation of its fixed account at the same moment: publish first → the deactivation waits and gets `SYNC-REF-04`; deactivation first → the publish waits and gets `SYNC-ECR-03`.
 - [C3-12] after a purchase, 44111 → `SYNC-REF-11` naming `PUR_CREDIT, PUR_EXP, SUPP_PAY, SUPP_PAY_CASH`, and 34211 refused too; 4411 stays postable, a new purchase validates and the older one reverses; 44551 with `SALE` retired → refused naming `SALE_CREDIT`; with both retired → added.
 - [C3-13] a template publish and a sub-account of its fixed account at the same moment: publish first → the sub-account waits and gets `SYNC-REF-11`; sub-account first → the publish waits and gets `SYNC-ECR-03`.
+- [C3-14] the accounts listed; a sub-account added under 6125, which then takes no entry; its name and its state changed one at a time; a number taken, out of the chart or without a name, and the auditor → refused.
 - [C4-1] professional party with a 14-digit ICE → refused.
 - [C4-2] editing a party writes one audit row holding the old and new values.
 - [C4-3] payment terms of 181 days → refused; 150 days without a sector decree → refused.
@@ -99,6 +104,8 @@ Code · HTTP · message.
 - [C4-6] an ICE already used by an active party → refused; the message names that party.
 - [C4-7] two parties with the same ICE added at the same moment → the second gets `SYNC-REF-02` naming the first; 150 days with a blank sector decree → refused.
 - [C4-8] a party made in one call: its fields, its default days, one audit row; with an ICE typed in groups; without one, not professional; an ICE of 14 or 16 digits, a wrong key, one already used, 181 days, `ten` days, no name, an unknown kind or key → refused, nothing written; the auditor may not.
+- [C4-9] `core.party_update` keeps what it is not given, and refuses as C4; an ICE taken off → not professional; the list by name, city and ICE, inactive ones when asked.
+- [C4-10] a form open while a colleague saves another field → both kept: only what was typed is sent.
 - [C5-1] opening a 12-month year creates 12 open periods.
 - [C5-2] a second open year (2026 while 2025 is open) → refused.
 - [C5-3] an overlapping year → refused.

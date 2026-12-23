@@ -5,6 +5,7 @@ import { ApiError, currentEpoch, rpc, rpcId, uuidOf } from '../api/client';
 import { peek, useReading, useRpc } from '../api/useRpc';
 import { Refusal } from '../Pages';
 import { formatAmount, formatDate, formatStamp, monthName, monthYear, plural, type IsoDate } from '../format';
+import { useHand } from '../hand';
 import { Header, Pair } from '../header/Header';
 import { ClipIcon, EqualsIcon, PlusIcon, ReverseIcon, StampIcon } from '../icons';
 import { firstName, initials, type Session } from '../session/session';
@@ -92,6 +93,19 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
   const here = () => session0 === currentEpoch();
   const unsaved = work !== null && isDirty(work);
   const outcome = useOutcome(ACTIONS);
+  // F10.12, F10.13: a template from the command bar, in the fields of its step; a draft being written is left only once its maker says so
+  useHand('template', (h) => {
+    const t0 = form?.templates.find((x) => x.code === h.code);
+    if (!form || !t0) return;
+    const go = () => {
+      const w = newWork(form);
+      const step = templateStep(t0, form, { ...w.sheet, date: h.date, party: h.party ?? { id: null, text: '' } });
+      setLeaving(null);
+      setView('month');
+      putWork(() => ({ ...w, template: { ...step, items: step.items.map((i) => ({ ...i, amount: h.amount, ...(t0.tva ? { tax: { id: null, text: '' } } : {}) })) } }));
+    };
+    if (unsaved) setLeaving({ next: go }); else go();
+  }, writes && form !== undefined && m !== undefined);
   const month = monthName(m?.as_of ?? session.today);
   if (!m) return <Header title="Journal" headline="" period={monthYear(session.today)} />;
 

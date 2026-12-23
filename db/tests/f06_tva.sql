@@ -1841,3 +1841,39 @@ BEGIN
   PERFORM t.post_draft(d);
   RETURN NEXT is(t.items_of(d, '2025-07-31'), 'collected T20 -100.00 -20.00 | deductible_goods T10 0 -1.00 | deductible_goods T10 -10.00 0', 'reversed, both go back');
 END $$;
+
+CREATE FUNCTION test."F6-94 the screen: before a return is prepared, and through its steps"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  i uuid := t.buy('Atlas', 'S-1', jsonb_build_array(t.pitem(1000)));
+  s uuid := t.sale(jsonb_build_array(t.sitem(3000)));
+  p bigint := t.hand('BQ', '2025-06-25', '[["4411", 1200, 0, null, "Atlas"], ["5141", 0, 1200]]');
+  x jsonb;
+  r uuid;
+  e bigint;
+  q constant text := 'SELECT tva.screen()';
+BEGIN
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 1200)', t.line_of(p, '4411'), t.party_line(i)));
+  PERFORM t.pay(s, '2025-06-20');
+  x := t.must('omar', q)::jsonb;
+  RETURN NEXT is(concat_ws(' ', x ->> 'period_from', x ->> 'status', coalesce(x ->> 'id', 'none'), x ->> 'collected', x ->> 'deductible_goods', x ->> 'due', x ->> 'deadline', x ->> 'days_left'),
+                 '2025-06-01 to_prepare none 600.00 0.00 600.00 2025-07-31 21', 'June as it stands');
+  RETURN NEXT is(concat_ws(' ', x #>> '{items,0,status}', x #>> '{items,0,payment_entry_id}', jsonb_array_length(x -> 'items')), 'no_evidence ' || p || ' 2', 'what has no proof comes first');
+  PERFORM t.must('aya', format('SELECT inv.payment_evidence_add(%s, ''transfer'', ''VIR-N'')', p));
+  RETURN NEXT is(t.must('aya', q)::jsonb ->> 'due', '400.00', 'its proof given, it counts');
+  r := t.prep('2025-06-01', '2025-06-30');
+  x := t.must('aya', q)::jsonb;
+  RETURN NEXT is(concat_ws(' ', x ->> 'id', x ->> 'due', x ->> 'status', x #>> '{settlement,status}', x #>> '{settlement,mine}', x ->> 'validated'), r || ' 400.00 preparing draft true false', 'the return prepared gives the same');
+  RETURN NEXT is(t.must('ilyas', q)::jsonb #>> '{settlement,mine}', 'false', 'another''s draft');
+  PERFORM t.validate(r);
+  PERFORM t.must('aya', format('SELECT tva.record_filing(%L, ''2025-07-09'', ''R-1'')', r));
+  e := t.post_draft(t.must('aya', format('SELECT tva.payment_draft(%L, ''BQ'')', r))::uuid);
+  x := t.must('aya', 'SELECT tva.screen(''2025-06-01'')')::jsonb;
+  RETURN NEXT is(concat_ws(' ', x ->> 'status', x ->> 'receipt', x ->> 'paid', x #>> '{payment,entry_id}', x ->> 'validated'), 'paid R-1 400.00 ' || e || ' true', 'filed and paid');
+  PERFORM t.post_draft(t.must('aya', format('SELECT core.entry_reverse(%s)', e))::uuid);
+  x := t.must('aya', 'SELECT tva.screen(''2025-06-01'')')::jsonb;
+  RETURN NEXT is(concat_ws(' ', x ->> 'status', coalesce(x ->> 'payment', 'none')), 'filed none', 'its payment reversed: to pay again');
+  RETURN NEXT is((SELECT string_agg((y ->> 'period_from') || ' ' || (y ->> 'status'), ', ') FROM jsonb_array_elements(x -> 'periods') y), '2025-07-01 running, 2025-06-01 filed', 'and July, not over');
+  RETURN NEXT is(t.must('aya', 'SELECT tva.screen(''2025-07-01'')')::jsonb ->> 'status', 'running', 'which can be looked at');
+  RETURN NEXT is((t.run('aya', 'SELECT tva.screen(''2025-03-01'')')).code || ' ' || (t.run('admin', q)).code, 'P0002 42501', 'no return of March; none for the administrator');
+END $$;

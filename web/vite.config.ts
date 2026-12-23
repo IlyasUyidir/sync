@@ -10,6 +10,15 @@ const { version } = JSON.parse(readFileSync(`${PDFJS}/package.json`, 'utf8')) as
 const pdfFiles = ['standard_fonts', 'wasm'].flatMap((dir) => readdirSync(`${PDFJS}/${dir}`)
   .filter((f) => dir === 'standard_fonts' || ['jbig2.wasm', 'openjpeg.wasm', 'qcms_bg.wasm'].includes(f) || f.startsWith('LICENSE')).map((f) => `${dir}/${f}`));
 
+// Libraries in their own chunks, so P8-4 reads the app's own code; pdf.js apart, loaded when a PDF opens, and the two engines of
+// the files, each with what it brings, when an export starts (W.9). The address of a worker or a font (`?url`) is the app's own:
+// beside the library, it would bring it to every page.
+const EVERY_PAGE = /node_modules\/(react|react-dom|react-router|scheduler|cookie-es|cookie|set-cookie-parser)\//;
+function chunkOf(id: string): string | undefined {
+  if (!id.includes('node_modules') || id.includes('?url')) return undefined;
+  return id.includes('pdfjs-dist') ? 'vendor-pdf' : EVERY_PAGE.test(id) ? 'vendor' : id.includes('exceljs') ? 'vendor-excel' : 'vendor-write-pdf';
+}
+
 // P1.7: no inline style or script in the built output; P8-4 checks it.
 export default defineConfig({
   plugins: [react(), {
@@ -22,9 +31,7 @@ export default defineConfig({
   build: {
     assetsInlineLimit: 0,
     cssCodeSplit: true,
-    // Libraries in their own chunks, so P8-4 reads the app's own code; pdf.js apart, loaded when a PDF opens (W.9).
-    // The address of its worker (`?url`) is the app's own: beside the library, it would bring it to every page.
-    rollupOptions: { output: { manualChunks: (id: string) => (id.includes('pdfjs-dist') && !id.includes('?url') ? 'vendor-pdf' : id.includes('node_modules') ? 'vendor' : undefined) } },
+    rollupOptions: { output: { manualChunks: chunkOf } },
   },
   test: { environment: 'jsdom', include: ['src/**/*.test.ts', 'src/**/*.test.tsx'], passWithNoTests: true },
 });

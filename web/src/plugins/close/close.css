@@ -1,0 +1,587 @@
+/* F8.28: the mockup's Close: the year on a line, the checks of a month, and the shutter that closes it. */
+.cl-count {
+  display: flex;
+  align-items: baseline;
+  gap: var(--gap-10);
+  margin-bottom: 2px;
+}
+
+.cl-count > span:nth-child(1) {
+  font-size: var(--fs-72);
+  font-weight: var(--fw-800);
+  font-stretch: var(--fx-62);
+  line-height: var(--lh-p8);
+}
+
+.cl-count > span:nth-child(2) {
+  font-size: var(--fs-36);
+  font-weight: var(--fw-700);
+  font-stretch: var(--fx-62);
+  color: var(--c-85837d);
+}
+
+.cl-count > span:nth-child(3) {
+  font-size: var(--fs-15);
+  color: var(--c-muted);
+  max-width: 7em;
+  line-height: var(--lh-1p2);
+}
+
+.cl-years {
+  display: flex;
+  gap: var(--gap-8);
+  margin-top: 24px;
+}
+
+.cl-years > button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-12);
+  background: transparent;
+  color: var(--c-muted);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-15);
+  font-weight: var(--fw-600);
+  cursor: pointer;
+}
+
+.cl-years > button[aria-selected='true'] {
+  background: var(--c-e7e4f6);
+  color: var(--c-violet);
+}
+
+.cl-year {
+  margin-top: 32px;
+  background: var(--c-card);
+  border-radius: var(--r-32);
+  padding: 26px 36px 22px;
+  box-shadow: var(--sh-10);
+}
+
+/* the positions are set as the line is drawn (P8.10) */
+.cl-line {
+  --n: 12;
+  --done: 0%;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr)) 120px;
+  align-items: center;
+}
+
+.cl-line > i {
+  position: absolute;
+  left: 4%;
+  right: 60px;
+  top: 22px;
+  height: 2px;
+  background: var(--c-line);
+}
+
+.cl-line > i.done {
+  right: auto;
+  width: var(--done);
+  top: 21px;
+  height: 4px;
+  border-radius: var(--r-2);
+  background: var(--c-ink);
+}
+
+.cl-month {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--gap-8);
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-muted);
+  cursor: pointer;
+}
+
+.cl-month > span:first-child {
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  border-radius: var(--r-50);
+  background: var(--c-card);
+  border: 2px dashed var(--c-c9c7c1);
+  color: var(--c-muted);
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-15);
+  font-weight: var(--fw-700);
+  box-shadow: var(--sh-5);
+}
+
+.cl-month > span:last-child {
+  font-size: var(--fs-14);
+  font-weight: var(--fw-500);
+}
+
+.cl-month:hover > span:last-child {
+  text-decoration: underline;
+}
+
+.cl-month.past > span:first-child {
+  background: var(--c-ink);
+  border: 2px solid var(--c-ink);
+  color: var(--c-ffffff);
+}
+
+.cl-month.past > span:last-child,
+.cl-month.here > span:last-child {
+  color: var(--c-ink);
+}
+
+.cl-month.here > span:last-child {
+  font-weight: var(--fw-700);
+}
+
+.cl-month.here:not(.past, .cl-end) > span:first-child {
+  width: 46px;
+  height: 46px;
+  background: var(--c-orange);
+  border: 2px solid var(--c-orange);
+  color: var(--c-ffffff);
+}
+
+/* the mockup's line runs over the year's lock */
+.cl-end {
+  position: static;
+}
+
+.cl-end > span:first-child {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-12);
+  border-color: var(--c-85837d);
+  box-shadow: none;
+}
+
+.cl-end > span:last-child {
+  text-align: center;
+  line-height: var(--lh-1p2);
+  font-weight: var(--fw-400);
+}
+
+.cl-checks {
+  margin-top: 16px;
+  background: var(--c-card);
+  border: 1px solid var(--c-dedcd6);
+  border-radius: var(--r-24);
+  padding: 4px 28px;
+}
+
+.cl-none {
+  margin-top: 32px;
+}
+
+.cl-chk {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-18);
+  flex-wrap: wrap;
+  padding: 18px 0;
+}
+
+.cl-chk + .cl-chk {
+  border-top: 1px solid var(--c-e4e3de);
+}
+
+.cl-num {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-10);
+  background: var(--c-paper);
+  color: var(--c-ink);
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-20);
+  font-weight: var(--fw-800);
+  font-stretch: var(--fx-62);
+}
+
+.cl-num.ok {
+  background: var(--c-ink);
+  color: var(--c-card);
+}
+
+.cl-what {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.cl-what > div:first-child {
+  font-size: var(--fs-20);
+  font-weight: var(--fw-600);
+}
+
+.cl-what > .mono {
+  margin-top: 6px;
+  font-size: var(--fs-15);
+  color: var(--c-muted);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-4) var(--gap-22);
+}
+
+.cl-what > .mono > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-8);
+  color: var(--c-ink);
+}
+
+.cl-late {
+  color: var(--c-orange);
+}
+
+.cl-days {
+  color: var(--c-ink);
+}
+
+.cl-eq {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-50);
+  background: var(--c-ink);
+  color: var(--c-ffffff);
+  display: inline-grid;
+  place-items: center;
+}
+
+.cl-eq.ne {
+  background: var(--c-orange);
+}
+
+.cl-do {
+  display: flex;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.cl-do > .mono {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--fs-15);
+  color: var(--c-muted);
+}
+
+.cl-act,
+.cl-ask > button,
+.cl-ask > a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-8);
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--r-12);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-15);
+  font-weight: var(--fw-600);
+  text-decoration: none;
+  cursor: pointer;
+  box-sizing: border-box;
+  white-space: nowrap;
+  border: 1px solid var(--c-line);
+  background: transparent;
+  color: var(--c-ink);
+}
+
+.cl-act:hover,
+.cl-ask > button:hover,
+.cl-ask > a:hover {
+  background: var(--c-paper);
+}
+
+.cl-act.main,
+.cl-ask > .main {
+  border-color: var(--c-violet);
+  background: var(--c-violet);
+  color: var(--c-ffffff);
+}
+
+.cl-act.main:hover,
+.cl-ask > .main:hover {
+  background: var(--c-372a8c);
+}
+
+.cl-ask > button:disabled,
+.cl-act:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.cl-undo {
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--c-violet);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-15);
+  font-weight: var(--fw-600);
+  cursor: pointer;
+}
+
+.cl-panel {
+  margin-top: 16px;
+  background: var(--c-ink);
+  color: var(--c-paper);
+  border-radius: var(--r-32);
+  padding: 30px 36px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-28);
+  flex-wrap: wrap;
+  box-shadow: var(--sh-19);
+}
+
+.cl-lock {
+  width: 84px;
+  height: 84px;
+  border-radius: var(--r-24);
+  background: var(--c-2b2b2e);
+  color: var(--c-a9a7a0);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.cl-lock.down {
+  background: var(--c-paper);
+  color: var(--c-ink);
+}
+
+.cl-say {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.cl-say > div:first-child {
+  font-size: var(--fs-48);
+  font-weight: var(--fw-800);
+  font-stretch: var(--fx-62);
+  line-height: var(--lh-p9);
+}
+
+.cl-say > div:last-child {
+  font-size: var(--fs-16);
+  color: var(--c-a9a7a0);
+  margin-top: 8px;
+}
+
+.cl-close {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-10);
+  min-height: 56px;
+  padding: 0 28px;
+  border-radius: var(--r-999);
+  border: 2px solid var(--c-8f84e0);
+  background: var(--c-violet);
+  color: var(--c-ffffff);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-17);
+  font-weight: var(--fw-600);
+  cursor: pointer;
+}
+
+.cl-close:disabled {
+  border-color: var(--c-3a3a3e);
+  background: var(--c-ink);
+  color: var(--c-a9a7a0);
+  cursor: not-allowed;
+}
+
+.cl-close:focus-visible,
+.cl-shutter button:focus-visible,
+.cl-sure button:focus-visible {
+  outline-color: var(--c-paper);
+}
+
+.cl-sure {
+  display: flex;
+  gap: var(--gap-12);
+  align-items: center;
+}
+
+.cl-sure > button:first-child {
+  border: 0;
+  background: none;
+  color: var(--c-paper);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-15);
+  font-weight: var(--fw-600);
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.cl-shutter {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(to bottom, var(--c-3a3a3e) 0 14px, var(--c-2b2b2e) 14px 16px, var(--c-46464b) 16px 18px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-20);
+  padding: 0 36px;
+  z-index: 2;
+}
+
+.cl-shutter > span:first-child {
+  font-size: var(--fs-48);
+  font-weight: var(--fw-800);
+  font-stretch: var(--fx-62);
+  line-height: var(--lh-p9);
+  color: var(--c-paper);
+  letter-spacing: var(--ls-p02em);
+  text-shadow: 0 2px 0 var(--c-ink);
+}
+
+.cl-shutter > span:nth-child(2) {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-14);
+}
+
+.cl-shutter small {
+  font-size: var(--fs-15);
+  color: var(--c-paper);
+  background: var(--c-ink);
+  border-radius: var(--r-999);
+  padding: 8px 14px;
+}
+
+.cl-shutter button {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: var(--r-999);
+  border: 1px solid var(--c-muted);
+  background: var(--c-ink);
+  color: var(--c-a9a7a0);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-600);
+  cursor: pointer;
+}
+
+.cl-handle {
+  width: 56px;
+  height: 20px;
+  border-radius: var(--r-6);
+  background: var(--c-orange);
+  box-shadow: var(--sh-14);
+}
+
+.cl-shutter > i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 10px;
+  background: var(--c-muted);
+}
+
+/* what the mockup lacks (P7.12): a reason to reopen, the opening entries */
+.cl-ask {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-12);
+  flex-wrap: wrap;
+  margin-top: 16px;
+  background: var(--c-card);
+  border-radius: var(--r-24);
+  padding: 18px 24px;
+  font-size: var(--fs-15);
+}
+
+.cl-ask > input {
+  flex: 1 1 260px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-12);
+  border: 1px solid var(--c-line);
+  background: var(--c-ffffff);
+  color: var(--c-ink);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-15);
+  box-sizing: border-box;
+}
+
+.cl-open {
+  flex: 1 1 320px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-4);
+}
+
+.cl-open > span {
+  color: var(--c-muted);
+}
+
+/* the mockup's moments (P9.6) */
+.cl-eq.snap,
+.cl-month .snap {
+  animation: cl-snap var(--t-450) cubic-bezier(.2, 1.6, .4, 1);
+}
+
+@keyframes cl-snap {
+  from { transform: scale(1.5); }
+}
+
+.cl-lock.shut {
+  animation: cl-shut var(--t-700) cubic-bezier(.2, 1.4, .4, 1);
+}
+
+@keyframes cl-shut {
+  from { transform: translateY(-14px) scale(1.15); opacity: .2; }
+}
+
+.cl-shutter.shutter {
+  animation: cl-shutter var(--t-800) cubic-bezier(.5, 0, .6, 1.3) both;
+}
+
+@keyframes cl-shutter {
+  0% { transform: translateY(-100%); }
+  80% { transform: translateY(3%); }
+  100% { transform: none; }
+}
+
+.cl-num.ink {
+  animation: cl-ink var(--t-500) cubic-bezier(.3, 1.6, .5, 1) both;
+}
+
+@keyframes cl-ink {
+  0% { transform: scale(1.5) rotate(-12deg); background: var(--c-orange); }
+  100% { transform: none; }
+}
+
+@media (max-width: 980px) {
+  .cl-year {
+    overflow-x: auto;
+  }
+
+  .cl-line {
+    min-width: 760px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-eq.snap,
+  .cl-month .snap,
+  .cl-lock.shut,
+  .cl-shutter.shutter,
+  .cl-num.ink {
+    animation: none;
+  }
+}

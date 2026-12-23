@@ -506,10 +506,10 @@ BEGIN
      GROUP BY p.oid, p.proname$q$,
     ARRAY['propose accountant', 'payment_candidates accountant', 'name_score accountant', 'party_candidates accountant',
           'amount accountant', 'day accountant', 'raise accountant,auditor,finance_manager', 'search accountant,auditor,finance_manager',
-          'key accountant,auditor,finance_manager'],
+          'key accountant,auditor,finance_manager', 'words accountant', 'open_invoices accountant', 'place accountant,auditor,finance_manager'],
     'each function has exactly its callers');
   RETURN NEXT is((SELECT string_agg(DISTINCT p.proowner::regrole::text || ' ' || CASE WHEN p.prosecdef THEN 'definer' ELSE 'invoker' END || ' ' || p.provolatile::text, ', ')
-                    FROM pg_proc p WHERE p.pronamespace = 'cmd'::regnamespace AND p.proname IN ('propose', 'payment_candidates', 'search', 'party_candidates')),
+                    FROM pg_proc p WHERE p.pronamespace = 'cmd'::regnamespace AND p.proname IN ('propose', 'payment_candidates', 'search', 'party_candidates', 'words', 'open_invoices', 'place')),
                  'sync_cmd invoker s', 'the reads run stable, with the caller''s rights');
   RETURN NEXT ok((SELECT p.prosecdef FROM pg_proc p WHERE p.oid = 'cmd.name_score(text, text)'::regprocedure)
                  AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'cmd'::regnamespace AND p.prosecdef) = 1, 'name_score is the only definer');
@@ -520,4 +520,40 @@ BEGIN
         OR p.pronamespace IN ('inv'::regnamespace, 'bank'::regnamespace, 'tva'::regnamespace, 'close'::regnamespace, 'inbox'::regnamespace))
        AND has_function_privilege('sync_cmd', p.oid, 'EXECUTE')$q$, 'sync_cmd makes no draft and calls no other plugin');
   RETURN NEXT ok(NOT has_table_privilege('sync_cmd', 'core.plugin_secret', 'SELECT'), 'and holds no proof');
+END $$;
+
+CREATE FUNCTION test."F10-22 the words, the open invoices of a party, and where a hit opens"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  a  uuid := t.party('Atlas');
+  p1 uuid;
+  p2 uuid;
+  s  uuid;
+  c  uuid;
+  e  bigint;
+  w  jsonb := t.must('aya', 'SELECT cmd.words()')::jsonb;
+  q  constant text := 'SELECT cmd.open_invoices(%L, %L)';
+  o  constant text := 'SELECT cmd.place(%L, %L)';
+BEGIN
+  RETURN NEXT is((SELECT string_agg(x ->> 'word', ' ' ORDER BY x ->> 'word' COLLATE "C") FROM jsonb_array_elements(w -> 'words') x WHERE x ->> 'action' = 'supplier_payment') || ' ' || (w -> 'codes' @> '["t20"]'), 'paid payé true', 'its words and codes');
+  UPDATE core.tva_code SET active = false WHERE code = 'T14';
+  RETURN NEXT is(t.must('aya', 'SELECT cmd.words()')::jsonb -> 'codes', (w -> 'codes') - 't14', 'an inactive code is not one of them');
+  UPDATE core.party SET kind = 'both' WHERE id = a;
+  PERFORM t.post(t.buy((t.must('aya', 'SELECT core.party_create(''{"kind": "supplier", "name": "Bricoma"}'')'))::uuid, 'X-1', 70));
+  p1 := t.buy(a, 'P-1', 1000, '{"due_date": "2025-07-20"}');
+  p2 := t.buy(a, 'P-2', 500, '{"due_date": "2025-07-10"}');
+  e := t.post(p1);
+  PERFORM t.post(p2);
+  s := t.sale(a, 100);
+  PERFORM t.post(s);
+  PERFORM t.buy(a, 'P-3', 100);
+  RETURN NEXT is(t.must('aya', format(q, 'supplier_payment', a))::jsonb, jsonb_build_array(p2, p1), 'the posted open purchases, first due first');
+  RETURN NEXT is(t.must('aya', format(q, 'customer_payment', a))::jsonb, jsonb_build_array(s), 'the sale for a receipt');
+  PERFORM t.must('aya', format('SELECT core.entry_reverse(%s)', e));
+  RETURN NEXT is(t.must('aya', format(q, 'supplier_payment', a))::jsonb, jsonb_build_array(p2), 'one whose reversal waits is left out');
+  RETURN NEXT is(t.must('omar', format(o, 'entry', e))::jsonb ->> 'row', 'e' || e, 'an entry, in the Journal');
+  RETURN NEXT is(t.must('omar', format(o, 'invoice', p1))::jsonb, jsonb_build_object('invoice', p1), 'an invoice, in Invoices');
+  c := t.must('aya', format('SELECT inv.credit_note_create(%L, ''{"items": [{"line_no": 1, "unit_price": 10}]}'')', s))::uuid;
+  RETURN NEXT is(t.must('omar', format(o, 'invoice', c))::jsonb ->> 'row', 'd' || (SELECT draft_id FROM inv.invoice WHERE id = c), 'a credit note not stamped: its draft');
+  RETURN NEXT is(concat_ws(' ', (t.run('ilyas', format(q, 'supplier_payment', a))).code, (t.run('aya', format(q, 'bank_fee', a))).code, (t.run('admin', format(o, 'entry', e))).code), '42501 SYNC-CMD-04 42501', 'each to its callers');
 END $$;

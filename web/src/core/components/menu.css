@@ -1,0 +1,43 @@
+/* a list a button opens (P7.12) */
+.menu {
+  position: relative;
+}
+
+.menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 10;
+  min-width: 190px;
+  max-height: 340px;
+  width: max-content;
+  max-width: 340px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+  padding: 8px;
+  background: var(--c-card);
+  border-radius: var(--r-20);
+  box-shadow: var(--sh-21);
+}
+
+.menu-list > button {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--r-12);
+  background: transparent;
+  color: var(--c-ink);
+  text-align: left;
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-size: var(--fs-15);
+  font-weight: var(--fw-500);
+  cursor: pointer;
+}
+
+.menu-list > button:hover,
+.menu-list > button[aria-checked='true'] {
+  background: var(--c-e7e4f6);
+  color: var(--c-violet);
+}

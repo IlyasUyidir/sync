@@ -110,7 +110,7 @@ Verify: What a sale's fields show while it is typed is what is written when it i
 ### invoices-settle
 Status: next
 Areas: invoices
-SQL: `inv_settle`
+SQL: `inv_settle`, `inv_leaving`, `inv_file`
 Verify: What Record payment and Credit note show while they are typed is what their draft then holds, neither gives an invoice more than is left of it, and what is on its way to an invoice is said before the same money or line is typed again.
 
 ### tva
@@ -128,13 +128,43 @@ Verify: The fixes after the tva review keep F6 intact: the AN passes the lock wa
 ### tva-drafts
 Status: done
 Areas: tva
-SQL: `tva_drafts`, `tva_drafts_review`
+SQL: `tva_drafts`, `tva_drafts_review`, `tva_screen`, `tva_settings`
 Verify: The payment and the non-deductible draft of a return cannot be validated with other accounts or amounts than the return gives, by a save or by a direct write, and one that is right, bank fee or reversal included, is never refused.
+
+### tva-screen
+Status: next
+Areas: tva, frontend, exports, read-models
+SQL: `tva_screen`
+Verify: The TVA screen shows a return as F6 holds it, before and after it is validated, and offers each step to the role that can take it now, and to no other.
 
 ### bank
 Status: done
 Areas: bank
 Verify: Statement import, matching and reconciliation in F5 cannot match one line twice, lose a line, or end in a reconciliation that does not add up.
+
+### close-screen
+Status: next
+Areas: close, frontend
+SQL: `close_screen`, `close_opening`
+Verify: The Close screen shows each check of F8 as the database decides it, with figures that agree with the books, and offers no role an action it cannot take.
+
+### bank-screen
+Status: next
+Areas: bank, drafts, rules-engine, frontend
+SQL: `bank_screen`, `bank_offers`
+Verify: The Bank screen offers for each statement line only what F5 lets be matched, a draft it ties is matched to that line alone when validated, and its steps lead exactly from the books' balance to the statement's.
+
+### reports-screen
+Status: next
+Areas: reports, invoices, bank, frontend
+SQL: `rep_screen`, `rep_files`
+Verify: The Reports screen shows the same figures as the CPC, the bilan and the trial balance of its day, drafts only when asked, and its files hold what F7 gives at their stamp.
+
+### invoice-file
+Status: next
+Areas: invoices, exports, referentials
+SQL: `inv_file`, `core_company_card`
+Verify: The PDF of an invoice or a credit note holds what was posted and sent, whatever changed since, and none exists before the number does.
 
 ### inbox
 Status: next
@@ -374,10 +404,16 @@ Areas: audit, operations, services
 SQL: no
 Verify: Log ingest, backups and the services do not leave anything that breaks or hides the audit chains.
 
+### admin-screens
+Status: next
+Areas: shell, audit, auth, operations
+SQL: `core_admin_screens`
+Verify: The Users, Security, Audit, Integrity and Technical logs screens give each role what its policies allow and nothing more, miss no row between two pages, and change a user only through C2's functions.
+
 ### screens-core
-Status: optional
+Status: next
 Areas: shell, auth, referentials, rules-engine
-SQL: no
+SQL: `core_settings`
 Verify: Each settings and admin screen of F1 changes only what a core function allows, for the role that opens it.
 
 ### screens-plugins

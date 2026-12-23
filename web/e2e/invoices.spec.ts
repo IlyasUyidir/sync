@@ -483,6 +483,8 @@ test('F4-85 a supplier paid by cheque, then credited under its number; a submit 
   await page.getByRole('tab', { name: 'Suppliers', exact: true }).click();
   await button(page, 'Open AL-851').click();
   await button(page, 'Record payment').click();
+  // the sum the database proposes comes first, or it could land in the middle of the typing
+  await expect(field(page, 'Paid')).not.toHaveValue('');
   await field(page, 'Paid').fill('1000');
   await button(page, 'Cheque').click();
   await field(page, 'Cheque number').fill('000418');

@@ -9,7 +9,7 @@ export type Template = {
   accounts: { param: string; prefix: string }[]; debit: string[]; credit: string[];
 };
 export type Form = {
-  today: IsoDate; journals: { code: string; label: string; kind: string }[]; accounts: { number: string; label: string }[];
+  today: IsoDate; journals: { code: string; label: string; kind: string }[]; accounts: { number: string; label: string; needs_party?: boolean }[];
   parties: { id: string; name: string; kind: 'customer' | 'supplier' | 'both'; ice?: string | null }[]; tax_codes: { code: string; label: string }[]; templates: Template[];
 };
 

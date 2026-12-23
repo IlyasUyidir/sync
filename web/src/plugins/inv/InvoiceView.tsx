@@ -5,6 +5,7 @@ import type { At } from '../../core/journal/JournalScreen';
 import { firstName } from '../../core/session/session';
 import { Paper } from '../../core/viewer/Paper';
 import type { Coming, Opened } from './desk';
+import { Papers } from './Papers';
 import { Books, day, DiscardCard, Head, Law, Mark, OwnLife, Stage, Sums, where } from './Sheet';
 
 /** F4.79: what the paper of a sale says, as it was sent; a purchase without its paper in the books is written the same way. */
@@ -62,8 +63,9 @@ export function InvoiceView({ o, busy, pinged, onRemind, onWithdraw, onPay, onCr
   const status = o.reversed ? 'Reversed' : WAITS[o.draft.status] ?? '';
   const middle = o.entry && !o.reversed ? (
     <>
-      <Mark is={paid ? 'same' : o.late === null ? 'open' : 'differs'} label={paid ? (isZero(o.settled) ? 'Credited' : 'Paid') : `${formatAmount(o.open ?? o.ttc)} left`} />
-      {onPay && !paid ? <button type="button" className="nv-act" disabled={busy} onClick={onPay}>Record payment</button> : null}
+      {o.leaving ? <Mark is="waits" label="Its reversal waits" /> : <Mark is={paid ? 'same' : o.late === null ? 'open' : 'differs'} label={paid ? (isZero(o.settled) ? 'Credited' : 'Paid') : `${formatAmount(o.open ?? o.ttc)} left`} />}
+      {/* F4.35 */}
+      {onPay && !paid && !o.leaving ? <button type="button" className="nv-act" disabled={busy} onClick={onPay}>Record payment</button> : null}
       {onRemind ? <button type="button" className={onPay ? 'nv-gh' : 'nv-act'} disabled={busy} onClick={onRemind}>Remind</button> : null}
       {sale && o.late !== null && o.reminded ? <span className="nv-say waits">Reminded today{pinged ? <span className="iv-ping" aria-hidden="true"><i className="wave"></i><i className="wave"></i><i className="wave"></i></span> : null}</span> : null}
       {onCredit && o.creditable ? <button type="button" className="nv-gh" disabled={busy} onClick={() => { onCredit(null); }}>Credit note</button> : null}
@@ -98,5 +100,5 @@ export function InvoiceView({ o, busy, pinged, onRemind, onWithdraw, onPay, onCr
       <Books lines={o.lines} />
     </article>
   );
-  return <Stage label={o.number ?? o.piece_ref ?? 'Invoice'} life={<OwnLife o={o} />} left={left} middle={middle} right={right} />;
+  return <Stage label={o.number ?? o.piece_ref ?? 'Invoice'} life={<OwnLife o={o} />} left={left} middle={middle} right={sale && o.number !== null ? <>{right}<Papers id={o.id} /></> : right} />;
 }
