@@ -11,14 +11,14 @@ export const sided = (a: Amount) => { const t = formatAmount(a); return isZero(a
 const shown = (a: Amount | null) => (a === null || isZero(a) ? '' : formatAmount(a));
 
 /** F7.31: the exact accounts with their movements since the year's start; one opens on its lines (F7.4). */
-export function Trial({ year, from, day, drafts, title }: { year: number; from: IsoDate; day: IsoDate; drafts: boolean; title: string }) {
+export function Trial({ open, onLeave, year, from, day, drafts, title }: { open: { no: string; label: string } | null; onLeave: () => void; year: number; from: IsoDate; day: IsoDate; drafts: boolean; title: string }) {
   const rows = useRpc<Row[]>('rep', 'trial_balance', { year_id: year, date_from: from, date_to: day, level: 'full', with_drafts: drafts });
   const [last, setLast] = useState(rows);
   if (rows && rows !== last) setLast(rows);
-  const [account, setAccount] = useState<{ no: string; label: string } | null>(null);
+  const [account, setAccount] = useState(open);
   const list = rows ?? last;
   if (!list) return <section className="rp-trial" aria-busy="true" aria-label="Trial balance"></section>;
-  if (account) return <Ledger no={account.no} label={account.label} from={from} day={day} drafts={drafts} onBack={() => { setAccount(null); }} />;
+  if (account) return <Ledger no={account.no} label={account.label} from={from} day={day} drafts={drafts} onBack={() => { setAccount(null); onLeave(); }} />;
   const total = list.find((r) => r.account_no === null);
   return (
     <section className="rp-trial" aria-label="Trial balance">

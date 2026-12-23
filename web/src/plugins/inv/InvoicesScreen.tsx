@@ -4,6 +4,7 @@ import { act, useOutcome } from '../../core/api/action';
 import { currentEpoch, rpc, rpcId, uuidOf } from '../../core/api/client';
 import { peek, useReading, useRpc } from '../../core/api/useRpc';
 import { formatAmount, formatDate, isZero, monthYear, plural, type Amount, type IsoDate } from '../../core/format';
+import { useHand, useHanded } from '../../core/hand';
 import { Header, Pair } from '../../core/header/Header';
 import { BackIcon, EqualsIcon, NotEqualsIcon, PlusIcon, UnequalIcon } from '../../core/icons';
 import type { At } from '../../core/journal/JournalScreen';
@@ -11,11 +12,11 @@ import type { ToInvoice } from '../../core/journal/rows';
 import { Refusal } from '../../core/Pages';
 import { firstName, type Session } from '../../core/session/session';
 import { CREDIT, CREDIT_DISCARD, CREDIT_SAVE, CreditDesk, creditArgs } from './CreditDesk';
-import { changeInvoice, dropInvoice, isChanged, NEW, newInvoice, openedInvoice, useInvoices, type InvoiceForm as Form, type Opened, type Typed } from './desk';
+import { blankRow, changeInvoice, dropInvoice, isChanged, NEW, newInvoice, openedInvoice, useInvoices, withBlank, type InvoiceForm as Form, type Opened, type Typed } from './desk';
 import { InvoiceForm } from './InvoiceForm';
 import { InvoiceView } from './InvoiceView';
 import { PAY, PAY_SAVE, PaymentDesk } from './PaymentDesk';
-import type { CreditForm } from './settle';
+import { changePayment, type CreditForm } from './settle';
 import { at, pc } from './Sheet';
 import { barOf, monthsOf, place, share, weight, type Invoice } from './timeline';
 import '../../core/journal/journal.css';
@@ -207,6 +208,23 @@ export function InvoicesScreen({ session, at: to = null }: { session: Session; a
   }
   const kept = useInvoices();
   const form = useRpc<Form>('inv', 'invoice_form', writes && opened !== null ? undefined : null);
+  // F10.12: a payment or a sale from the command bar, in the fields of their forms and no further; what was already typed of a sale stays
+  const [kept0, setKept0] = useState(false);
+  useHand('payment', (h) => {
+    changePayment(h.invoice, (t) => ({ ...t, amount: h.amount, date: h.date, method: h.cash ? 'cash' : 'transfer', journal: null, lines: h.lines }), { amount: null, date: h.date, method: 'transfer', reference: '', journal: null, document: null, lines: {} });
+    setComing(null); setOpened(h.invoice); setSettling({ what: 'payment' });
+  }, writes);
+  const selling = useHanded('sale');
+  if (selling && writes && opened !== NEW) { setComing(null); setSettling(null); setOpened(NEW); }
+  useHand('sale', (h) => {
+    if (!form) return;
+    const fresh = newInvoice(form);
+    const was = kept.get(NEW);
+    setKept0(was !== undefined && isChanged(was, fresh));
+    if (was !== undefined && isChanged(was, fresh)) return;
+    const [row = blankRow(form)] = fresh.rows;
+    changeInvoice(NEW, () => ({ ...fresh, customer: h.party, rows: withBlank([{ ...row, quantity: '1', price: h.amount, tax: h.code === null ? { id: null, text: '' } : { id: h.code, text: h.code } }], form) }), fresh);
+  }, writes && form !== undefined && opened === NEW);
   const o = useRpc<Opened>('inv', 'invoice_open', opened !== null && opened !== NEW ? { id: opened } : null);
   const editable = writes && o !== undefined && o.kind === 'sale' && o.draft.mine && ['draft', 'rejected'].includes(o.draft.status);
   // R.4: a credit note no longer hers to change shows on its invoice
@@ -338,6 +356,7 @@ export function InvoicesScreen({ session, at: to = null }: { session: Session; a
       <>
         <div className="j-bar"><button type="button" className="nv-back" onClick={() => { show(null); }}><BackIcon />All invoices</button><span className="nv-name">{title}<span>{who}</span></span></div>
         {o?.draft.reason && opened !== NEW ? <div className="nv-note" role="note"><b>{`Sent back${o.draft.by === null ? '' : ` by ${firstName(o.draft.by)}`}`}</b><span>{o.draft.reason}</span></div> : null}
+        {kept0 && opened === NEW ? <div className="nv-note" role="note"><b>An invoice you had started is here</b><span>Finish it or cancel it, then type the command again.</span></div> : null}
         {typed && form && (opened === NEW || editable) ? (
           <InvoiceForm key={key} typed={typed} o={opened === NEW ? null : o ?? null} form={form} changed={base !== null && isChanged(typed, base)} busy={busy} held={making}
             stale={!busy && opened !== NEW && o !== undefined && typed.version !== o.draft.version}

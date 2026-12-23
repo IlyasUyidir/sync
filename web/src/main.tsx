@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBrowserRouter, Navigate, RouterProvider, useLocation, type RouteObject } from 'react-router';
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation, type RouteObject } from 'react-router';
 import './core/tokens.css';
 import './core/base.css';
 import { AuditScreen } from './core/admin/AuditScreen';
@@ -27,6 +27,7 @@ import { BankAccounts, BankRules } from './plugins/bank/BankSettings';
 import { CloseScreen } from './plugins/close/CloseScreen';
 import { CloseItems } from './plugins/close/ItemsPart';
 import { RoleHome } from './plugins/home/Summaries';
+import { CommandBar } from './plugins/cmd/CommandBar';
 import { InboxScreen } from './plugins/inbox/InboxScreen';
 import { InvoicesScreen } from './plugins/inv/InvoicesScreen';
 import { ReportsScreen } from './plugins/rep/ReportsScreen';
@@ -38,7 +39,9 @@ function Home() {
 }
 
 function Journal() {
-  return <JournalScreen session={useSession()} at={useLocation().state as At | null} />;
+  const { state, key } = useLocation();
+  // F10.19: opened on a row from the page itself, it starts again on that row
+  return <JournalScreen key={state === null ? 'plain' : key} session={useSession()} at={state as At | null} />;
 }
 
 function Inbox() {
@@ -46,7 +49,8 @@ function Inbox() {
 }
 
 function Invoices() {
-  return <InvoicesScreen session={useSession()} at={useLocation().state as ToInvoice | null} />;
+  const { state, key } = useLocation();
+  return <InvoicesScreen key={state === null ? 'plain' : key} session={useSession()} at={state as ToInvoice | null} />;
 }
 
 function Close() {
@@ -101,10 +105,14 @@ const BUILT: Partial<Record<Screen, RouteObject>> = {
 const pages: RouteObject[] = PAGES.map(({ path, screen }) =>
   ({ path, errorElement: <Failed />, element: <Unbuilt screen={screen} />, ...BUILT[screen] }));
 
-const router = createBrowserRouter([
-  { path: '/', element: <SignIn />, errorElement: <Failed /> },
-  { element: <Shell />, errorElement: <Failed />, children: [...pages, { path: '*', element: <Navigate to="/home" replace /> }] },
-]);
+// F10.1: the bar opens on every page, the sign-in page included
+const router = createBrowserRouter([{
+  element: <><Outlet /><CommandBar /></>,
+  children: [
+    { path: '/', element: <SignIn />, errorElement: <Failed /> },
+    { element: <Shell />, errorElement: <Failed />, children: [...pages, { path: '*', element: <Navigate to="/home" replace /> }] },
+  ],
+}]);
 
 void auth.start(); // F1.3
 

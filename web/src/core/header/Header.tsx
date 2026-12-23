@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { showBar } from '../bar';
 import { Menu } from '../components/Menu';
 import { CalendarIcon, ChevronIcon, SearchIcon } from '../icons';
 import './header.css';
@@ -20,7 +21,7 @@ export function Header({ title, headline, period, periods, figures }: Props) {
         {period === undefined ? null : periods ? (
           <Menu name="Period" className="period" items={periods.options.map((o) => ({ ...o, checked: o.value === periods.value }))} onPick={periods.onPick}><CalendarIcon />{period}<ChevronIcon /></Menu>
         ) : <button type="button" className="period"><CalendarIcon />{period}<ChevronIcon /></button>}
-        <button type="button" className="search" title="Search or do anything" aria-label="Search or do anything">
+        <button type="button" className="search" title="Search or do anything" aria-label="Search or do anything" onClick={() => { showBar(true); }}>
           <SearchIcon /><span className="search-label">Search</span><kbd>⌘K</kbd>
         </button>
       </div>

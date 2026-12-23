@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useRpc } from '../../core/api/useRpc';
 import { formatAmount, formatDate, monthName, monthYear, plural, type IsoDate } from '../../core/format';
 import { ExportButtons } from '../../core/export/ExportButtons';
+import { useHand } from '../../core/hand';
 import { Header, Pair } from '../../core/header/Header';
 import { ArrowIcon } from '../../core/icons';
 import type { Session } from '../../core/session/session';
@@ -19,6 +20,8 @@ export function ReportsScreen({ session }: { session: Session }) {
   const [tab, setTab] = useState<'statements' | 'trial'>('statements');
   // P9.6: the figures roll each time the drafts come in or go out
   const [rolls, setRolls] = useState(0);
+  const [account, setAccount] = useState<{ no: string; label: string } | null>(null);
+  useHand('account', (h) => { setTab('trial'); setAccount({ no: h.number, label: h.label }); });
   const answer = useRpc<Page>('rep', 'screen_view', { as_of: asOf, with_drafts: drafts });
   const [last, setLast] = useState<Page | undefined>(answer);
   if (answer && answer !== last) setLast(answer);
@@ -53,7 +56,7 @@ export function ReportsScreen({ session }: { session: Session }) {
         <p className="refusal" role="alert">{page.gaps.length ? `No place in the statements for ${page.gaps.map((g) => `${g.account_no} ${g.label}`).join(', ')}` : 'The two sides of the balance sheet differ'}</p>
       ) : null}
       {tab === 'statements' ? <Statements page={page} rolls={rolls} />
-        : <Trial key={`${day}`} year={page.year.id} from={page.year.starts_on} day={day} drafts={drafts} title={`Trial balance, ${formatDate(page.year.starts_on)} to ${formatDate(day)}`} />}
+        : <Trial key={`${day}${account?.no ?? ''}`} open={account} onLeave={() => { setAccount(null); }} year={page.year.id} from={page.year.starts_on} day={day} drafts={drafts} title={`Trial balance, ${formatDate(page.year.starts_on)} to ${formatDate(day)}`} />}
     </>
   );
 }

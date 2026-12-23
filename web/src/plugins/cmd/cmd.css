@@ -1,0 +1,134 @@
+/* F10: the command bar (P7.12, to approve) */
+.cb-back {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 12vh 16px 16px;
+  background: var(--c-a10-10-11-45);
+}
+
+.cb {
+  width: min(680px, 100%);
+  max-height: 72vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--c-card);
+  border-radius: var(--r-24);
+  box-shadow: var(--sh-18);
+  overflow: hidden;
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-in {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-12);
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--c-e4e3de);
+}
+
+.cb-in input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font-family: inherit;
+  font-size: var(--fs-19);
+}
+
+.cb-in kbd {
+  padding: 3px 8px;
+  border-radius: var(--r-8);
+  background: var(--c-paper);
+  font-family: inherit;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-600);
+}
+
+.cb-list {
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.cb-list:empty {
+  display: none;
+}
+
+.cb-list.old {
+  opacity: .55;
+}
+
+.cb-group {
+  padding: 10px 14px 4px;
+  font-size: var(--fs-13);
+  color: var(--c-muted);
+}
+
+.cb-o {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--gap-14);
+  padding: 11px 14px;
+  border-radius: var(--r-12);
+  font-size: var(--fs-15);
+  cursor: pointer;
+}
+
+.cb-o > b {
+  font-weight: var(--fw-600);
+}
+
+.cb-o > span {
+  color: var(--c-muted);
+  text-align: right;
+}
+
+.cb-o[aria-selected='true'] {
+  background: var(--c-e7e4f6);
+  color: var(--c-2e2378);
+}
+
+.cb-line {
+  margin: 0;
+  padding: 14px 22px 6px;
+  font-size: var(--fs-15);
+}
+
+.cb-line small {
+  margin-left: 10px;
+  color: var(--c-muted);
+}
+
+.cb .refusal {
+  margin: 12px 14px 4px;
+}
+
+.cb-ex {
+  display: flex;
+  gap: var(--gap-8);
+  flex-wrap: wrap;
+  padding: 14px 18px 18px;
+  border-top: 1px solid var(--c-e4e3de);
+}
+
+.cb-ex > button {
+  padding: 6px 12px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-999);
+  background: transparent;
+  color: var(--c-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--fs-13);
+  cursor: pointer;
+}
+
+.cb-ex > button:hover {
+  background: var(--c-paper);
+}

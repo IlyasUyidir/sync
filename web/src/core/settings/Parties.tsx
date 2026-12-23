@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { rpc } from '../api/client';
+import { rpc, uuidOf } from '../api/client';
 import { useRpc } from '../api/useRpc';
 import type { Doc } from '../export/doc';
 import { ExportButtons } from '../export/ExportButtons';
+import { useHand } from '../hand';
 import { Card, Check, Field, Form, Mark, useRun } from '../page/parts';
 import type { Session } from '../session/session';
 import { History } from './SettingsScreen';
@@ -38,6 +39,9 @@ export function Parties({ session }: { session: Session }) {
   const [adding, setAdding] = useState(false);
   // kept while another search hides it
   const [party, setParty] = useState<Party | null>(null);
+  const [asked, setAsked] = useState<{ kind: 'customer' | 'supplier'; name: string; then: (id: string, name: string) => void } | null>(null);
+  useHand('party', (h) => { setSearch(h.name); setAll(true); setPicked(h.id); setAdding(false); });
+  useHand('new-party', (h) => { setAsked(h); setAdding(true); setPicked(null); setParty(null); });
   const fresh = list?.rows.find((p) => p.id === picked);
   if (fresh && fresh !== party) setParty(fresh);
   return (
@@ -58,17 +62,17 @@ export function Parties({ session }: { session: Session }) {
         {list?.count === 0 ? <p className="pg-soft">Nobody by that name.</p> : null}
       </Card>
       <div className="pg-side">
-        {adding ? <One key="new" p={null} session={session} onDone={() => { setAdding(false); }} /> : party ? <One key={party.id} p={party} session={session} onDone={null} /> : <Card label="A party" title="Pick one"><p className="pg-soft">Its details show here, to read and to correct.</p></Card>}
+        {adding ? <One key={`new${asked?.name ?? ''}`} p={null} asked={asked} session={session} onDone={(id, name) => { setAdding(false); setAsked(null); if (id !== undefined) asked?.then(id, name ?? ''); }} /> : party ? <One key={party.id} p={party} asked={null} session={session} onDone={null} /> : <Card label="A party" title="Pick one"><p className="pg-soft">Its details show here, to read and to correct.</p></Card>}
         {party && !adding ? <History types={['party']} id={party.id} /> : null}
       </div>
     </div>
   );
 }
 
-function One({ p, session, onDone }: { p: Party | null; session: Session; onDone: (() => void) | null }) {
+function One({ p, asked, session, onDone }: { p: Party | null; asked: { kind: string; name: string } | null; session: Session; onDone: ((id?: string, name?: string) => void) | null }) {
   const { busy, run, refused } = useRun([SAVE, ACTIVE]);
   // what was read when typing began; a save shows the new one
-  const [t, setT] = useState(() => typedOf(p));
+  const [t, setT] = useState(() => ({ ...typedOf(p), ...(asked ? { kind: asked.kind, name: asked.name } : {}) }));
   const [read, setRead] = useState(p);
   if (p !== read) { setRead(p); if (JSON.stringify(t) === JSON.stringify(typedOf(read))) setT(typedOf(p)); }
   const set = (more: Partial<Typed>) => { setT((x) => ({ ...x, ...more })); };
@@ -90,8 +94,11 @@ function One({ p, session, onDone }: { p: Party | null; session: Session; onDone
       </div>
     ) : undefined}>
       {(() => { const r = refused(ACTIVE); return r ? <p className="refusal" role="alert">{r.sentence}<small>{r.code}</small></p> : null; })()}
-      <Form label={title} submit={p ? 'Save the changes' : 'Add them'} busy={busy} ready={t.name.trim() !== '' && !short && !badDays && !same} refused={refused(SAVE)} {...(onDone ? { onCancel: onDone } : {})}
-        onSubmit={() => { run(SAVE, [() => (p ? rpc('core', 'party_update', { id: p.id, party }) : rpc('core', 'party_create', { party }))], () => { onDone?.(); }); }}>
+      <Form label={title} submit={p ? 'Save the changes' : 'Add them'} busy={busy} ready={t.name.trim() !== '' && !short && !badDays && !same} refused={refused(SAVE)} {...(onDone ? { onCancel: () => { onDone(); } } : {})}
+        onSubmit={() => {
+          let made = '';
+          run(SAVE, [async () => { if (p) await rpc('core', 'party_update', { id: p.id, party }); else made = uuidOf(await rpc<unknown>('core', 'party_create', { party }), 'party_create'); }], () => { if (made) onDone?.(made, t.name.trim()); });
+        }}>
         {text('name', 'Name', 'w')}
         <Field label="They are" size="s" value={t.kind} options={KINDS} onChange={(kind) => { set({ kind }); }} />
         <Field label="ICE" size="w" value={t.ice} invalid={short} hint={ice === '' ? (t.kind === 'customer' ? 'None: a person, not a company' : 'None: the TVA they bill is not deducted') : `${ice.length} of 15 digits`} onChange={(v) => { set({ ice: v }); }} />
