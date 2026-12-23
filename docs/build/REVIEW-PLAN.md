@@ -128,7 +128,7 @@ Verify: The fixes after the tva review keep F6 intact: the AN passes the lock wa
 ### tva-drafts
 Status: done
 Areas: tva
-SQL: `tva_drafts`, `tva_drafts_review`, `tva_screen`
+SQL: `tva_drafts`, `tva_drafts_review`, `tva_screen`, `tva_settings`
 Verify: The payment and the non-deductible draft of a return cannot be validated with other accounts or amounts than the return gives, by a save or by a direct write, and one that is right, bank fee or reversal included, is never refused.
 
 ### tva-screen
@@ -411,9 +411,9 @@ SQL: `core_admin_screens`
 Verify: The Users, Security, Audit, Integrity and Technical logs screens give each role what its policies allow and nothing more, miss no row between two pages, and change a user only through C2's functions.
 
 ### screens-core
-Status: optional
+Status: next
 Areas: shell, auth, referentials, rules-engine
-SQL: no
+SQL: `core_settings`
 Verify: Each settings and admin screen of F1 changes only what a core function allows, for the role that opens it.
 
 ### screens-plugins

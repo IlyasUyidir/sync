@@ -2,7 +2,7 @@
 
 Touches: `core/referentials.md`, `core/audit.md`, `core/ledger.md`, `core/read-models.md`, `core/drafts.md`, `core/rules-engine.md`, `features/invoices.md`, `features/reports.md`, `features/shell.md`, `platform/frontend.md`
 
-SQL: `bank`, `bank_close_exempt`, `bank_fixes`, `bank_review`, `bank_openings`, `bank_register_lock`, `bank_screen`
+SQL: `bank`, `bank_close_exempt`, `bank_fixes`, `bank_review`, `bank_openings`, `bank_register_lock`, `bank_screen`, `bank_settings`
 
 ## F5 Bank
 
@@ -54,6 +54,7 @@ SQL: `bank`, `bank_close_exempt`, `bank_fixes`, `bank_review`, `bank_openings`, 
 - F5.46: `bank.draft_link(draft_id, statement_line_id)`: caller `accountant` (the draft's maker, while it is editable); ties a draft to the line it books, so that its validation matches them (F5.24): the draft moves the line's amount on the bank account (`SYNC-BNK-05`), the line is on a non-voided statement (`SYNC-BNK-12`), in no active group and with no other live draft, the draft tied to no other line and no reversal (`SYNC-BNK-06`); audited. "Match" on a draft of theirs is this call, after `core.draft_withdraw` and before `core.draft_submit` when it waits for its stamp; "Match to" an invoice is `inv.payment_draft` (F4.62), a transfer whose proof is the line's reference, else its label, then this call and `core.draft_submit`.
 - F5.47: "Match by hand", for an `accountant`: lines and entries are picked on both sides, the entry a line seems to match included; `bank.match_check(statement_line_ids, entry_line_ids)`, caller `accountant`, adds up each side and says whether F5.15 lets them be one group, and writes nothing; then `bank.match`. "Undo" on a matched group is `bank.unmatch` with its reason.
 - F5.48: "Add a statement", for an `accountant`: the file, read in the browser (F5.5), its first lines and the ones that cannot be read; its dates, from the day after the latest statement to its last line; the opening, the latest closing; the closing, typed. `bank.import_form(account_no)`: caller `accountant`; the account's profiles and its latest non-voided statement, which is removed there with a reason (F5.14).
+- F5.49: `bank.settings()`: caller `finance_manager`; the bank accounts, their import profiles, the bank rules, and the bank journals and templates a new one can take.
 
 ## Error codes
 

@@ -24,8 +24,8 @@ STATUSES = ("next", "optional", "done")
 MAX_PART_TOKENS = 56000  # raised for the parts that hold a whole feature, which grew with their screens (Dec 2026)
 
 # Change these numbers only when a rule, test or error code is added on purpose.
-RULE_COUNT = 990
-TEST_COUNT = 665
+RULE_COUNT = 998
+TEST_COUNT = 670
 CODE_COUNT = 140
 
 GUARDED = {"G5.3", "C1.12", "C1.19", "C2.17", "C8.4", "C8.23", "C10.2",

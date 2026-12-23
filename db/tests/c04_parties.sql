@@ -99,3 +99,26 @@ BEGIN
   RETURN NEXT is((SELECT count(*) FROM core.party), n, 'nothing written');
   RETURN NEXT is((t.run('omar', format(add, '{"kind": "supplier", "name": "A"}'))).code, '42501', 'not the auditor');
 END $$;
+
+CREATE FUNCTION test."C4-9 core.party_update changes what it is given; core.party_list finds"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  p    uuid := t.must('aya', $q$SELECT core.party_create('{"kind": "supplier", "name": "Garage Tilila", "ice": "000000000000194", "city": "Agadir", "phone": "0528"}')$q$)::uuid;
+  put  constant text := 'SELECT core.party_update(%L, %L)';
+  find constant text := 'SELECT core.party_list(%L, %L)';
+  bad  text[];
+BEGIN
+  PERFORM t.must('ilyas', format(put, p, '{"city": " Taroudant ", "payment_terms_days": "90"}'));
+  RETURN NEXT is((SELECT concat_ws('|', x.name, x.ice, x.is_professional, x.city, x.phone, x.payment_terms_days) FROM core.party x WHERE x.id = p), 'Garage Tilila|000000000000194|t|Taroudant|0528|90', 'the rest stays');
+  FOREACH bad SLICE 1 IN ARRAY ARRAY[
+    ['SYNC-REF-03', '{"ice": "12"}', 'a short ICE'], ['SYNC-REF-09', '{"ice": "000000000000292"}', 'a wrong key'], ['SYNC-REF-06', '{"payment_terms_days": "150"}', '150 days and no decree'], ['22023', '{"name": " "}', 'no name'],
+    ['22023', '{"kind": null}', 'no kind'], ['22023', '{"created_by": "x"}', 'a field that is not theirs']] LOOP
+    RETURN NEXT is((t.run('aya', format(put, p, bad[2]))).code, bad[1], bad[3]);
+  END LOOP;
+  PERFORM t.must('aya', format(put, p, '{"ice": null}'));
+  RETURN NEXT is((SELECT is_professional FROM core.party x WHERE x.id = p), false, 'its ICE taken off: not professional');
+  PERFORM t.must('aya', format(put, p, '{"ice": "000 000 000 000 194", "active": false}'));
+  RETURN NEXT is(concat_ws(' ', t.must('aya', format(find, 'TILI', false))::json ->> 'count', t.must('aya', format(find, 'TILI', true))::json ->> 'count', t.must('omar', format(find, '000 194', true))::json #>> '{rows,0,name}', t.must('omar', format(find, '%', true))::json ->> 'count'),
+                 '0 1 Garage Tilila 0', 'inactive ones when asked; by ICE with spaces; a % is a letter');
+  RETURN NEXT is((t.run('omar', format(put, p, '{"city": "X"}'))).code || ' ' || (t.run('aya', format(put, gen_random_uuid(), '{"city": "X"}'))).code, '42501 P0002', 'not the auditor; no such party');
+END $$;

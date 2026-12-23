@@ -2,7 +2,7 @@
 
 Touches: `features/bank.md`, `features/tva.md`, `features/reports.md`, `features/invoices.md`, `core/ledger.md`, `core/drafts.md`, `core/referentials.md`, `core/audit.md`, `platform/frontend.md`
 
-SQL: `close`, `core_year_close`, `close_fixes`, `close_screen`
+SQL: `close`, `core_year_close`, `close_fixes`, `close_screen`, `close_settings`
 
 ## F8 Close
 
@@ -37,6 +37,7 @@ SQL: `close`, `core_year_close`, `close_fixes`, `close_screen`
 - F8.29: What a check compares, for a month (`close.month_figures(starts_on, ends_on)`): the debits written in it, live drafts included, and those stamped; the bank statements on its last day (today while it runs) and the books with what is on its way to the bank (F5.25); the TVA of the return whose period ends in it, less a new credit, and what of it is declared (validated or later). A return not prepared yet shows its deadline and the days left, orange from 7 days before.
 - F8.30: The actions: a row leads to the screen that settles it, the oldest month still open included; an item is ticked or unticked in place (F8.4) by the roles it allows, and says who ticked it. "Close" (`core.period_close`), for a `finance_manager`, once every check shown passes; then the shutter comes down and the month stays in view; "Reopen" (`core.period_reopen`) with its reason. "Close" on the year asks again before `close.year_close`: a year never reopens (F8.18).
 - F8.31: A closed year shows its opening entries (F8.10): waiting for their stamp, posted, or sent back with the reason and "Build them again" (F8.15) for a `finance_manager`; none when every balance is zero (F8.23).
+- F8.32: `close.settings()`: caller `finance_manager`; the checklist items, those not asked any more last. A new item takes its code from its name.
 
 ## Error codes
 

@@ -96,6 +96,13 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.audit_page(filters jsonb DEFAULT '{}', after bigint DEFAULT NULL, size int DEFAULT 100)` → `json` · auditor, sysadmin
 - `core.entry_place(entry_id bigint DEFAULT NULL, seal_id bigint DEFAULT NULL, draft_id uuid DEFAULT NULL)` → `json` · accountant, finance_manager, auditor
 - `core.tech_page(filters jsonb DEFAULT '{}', after text DEFAULT NULL, size int DEFAULT 100)` → `json` · sysadmin
+- `core.party_list(search text DEFAULT NULL, all_of_them boolean DEFAULT false)` → `json` · accountant, finance_manager, auditor
+- `core.party_update(id uuid, party jsonb)` → `void` · accountant, finance_manager
+- `core.account_list()` → `json` · accountant, finance_manager, auditor
+- `core.account_create(number text, label text)` → `text` · accountant, finance_manager
+- `core.account_update(number text, label text DEFAULT NULL, active boolean DEFAULT NULL)` → `void` · accountant, finance_manager
+- `core.settings()` → `json` · finance_manager
+- `core.setting_changes(object_types text[], object_id text DEFAULT NULL)` → `json` · accountant, finance_manager
 
 ## Types
 

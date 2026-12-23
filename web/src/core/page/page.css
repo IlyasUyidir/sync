@@ -210,6 +210,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--gap-8);
+  align-self: flex-end;
   min-height: 40px;
   font-size: var(--fs-15);
   cursor: pointer;
@@ -318,4 +319,44 @@
 
 .pg-detail .pg-t {
   margin-top: 10px;
+}
+
+.pg-side {
+  display: grid;
+  gap: var(--gap-16);
+  min-width: 0;
+}
+
+.pg-side-acts {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-8);
+  flex-wrap: wrap;
+}
+
+.pg-tab {
+  text-decoration: none;
+}
+
+.pg-tab[aria-current='page'] {
+  background: var(--c-e7e4f6);
+  color: var(--c-violet);
+}
+
+.pg-line {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--gap-10);
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 10px 14px 14px;
+  border: 1px solid var(--c-e4e3de);
+  border-radius: var(--r-14);
+}
+
+.pg-line legend {
+  padding: 0 6px;
+  font-size: var(--fs-13);
+  color: var(--c-muted);
 }

@@ -35,6 +35,8 @@ SQL: `core_admin_screens`
 - F1.27: `core.audit_page(filters, after, size)`: callers `auditor`, and `sysadmin` for `security` and `admin` rows; `core.audit_log` by `user` (name or email), `category`, `action`, `object_type`, `object_id`, `id`, `from`, `to`, with before and after; the screen lists the fields that differ.
 - F1.28: `core.entry_place(entry_id, seal_id, draft_id)`: caller books readers; the row and the day the Journal opens for one of them (a stamped draft: its entry), null when there is none: the link from an audit row and from a broken seal.
 - F1.29: `core.tech_page(filters, after, size)`: caller `sysadmin`; `ops.v_tech_log` by `source`, `level`, `text` (message, path or SQLSTATE), `from`, `to`, and the last run of each job (`ops.v_job_last`, F1.22).
+- F1.30: `core.settings()`: caller `finance_manager`; the company and what it lacks to invoice (C5.6), the fiscal years, the journals, the TVA codes with their rates, the last version of each template with its lines. The parts of a plugin's own settings come from it: `bank.settings()` (F5.49), `tva.settings()` (F6.68), `close.settings()` (F8.32). Each part writes only through the functions of C3 to C6, F5, F6 and F8; a rate, a TVA setting, a limit or a deadline is added with its date, never changed.
+- F1.31: `core.setting_changes(object_types, object_id)`: callers `accountant` (parties and accounts) and `finance_manager` (every setting of F1.15); the last 50 changes someone made to them (`referential` and `rule` rows of the audit log), or to one of them, with who, when and the fields that changed (F1.16).
 
 ## Tests
 
@@ -53,3 +55,6 @@ SQL: `core_admin_screens`
 - [F1-13] in the browser: a user made (a taken email refused), given another role, deactivated, a session ended, each audited with its reason; the administrator's own row offers none.
 - [F1-14] the security log filtered and exported to Excel, the technical logs and a failed job, with no call to the books.
 - [F1-15] a row of the audit log opens its entry in the Journal; its extract as PDF; an entry and an audit row changed behind the database's back → both chains broken, each named and linked.
+- [F1-16] the settings and their changes, the last one first, of one kind or one thing; none beyond the settings of the caller's role.
+- [F1-17] in the browser, as the accountant: a customer's terms refused at 150 days, then changed; one with a balance not set inactive; a person added; a sub-account added; the company's page not allowed.
+- [F1-18] in the browser, as the finance manager: a party's data as PDF, the company, a journal, a bank account with its RIB key, its file format, a bank rule, a TVA setting in the past refused then one ahead, a rate, a template's new version with its lines unchanged, the checklist.

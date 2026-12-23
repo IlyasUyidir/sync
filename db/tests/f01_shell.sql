@@ -89,3 +89,25 @@ BEGIN
   RETURN NEXT is((SELECT count(*) FROM jsonb_array_elements(t.must('admin', $q$SELECT core.tech_page('{"text": "/API"}')$q$)::jsonb -> 'rows')), 5::bigint, 'a path is text too');
   RETURN NEXT is((SELECT x ->> 'status' || ' ' || (x ->> 'last_ok_at' IS NOT NULL) FROM jsonb_array_elements(p -> 'jobs') x WHERE x ->> 'job' = 'backup'), 'failed true', 'the last run, and the last that worked');
 END $$;
+
+CREATE FUNCTION test."F1-16 the settings, and who changed them, for those who open them"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s jsonb;
+  q constant text := 'SELECT core.setting_changes(%L::text[], %L)';
+BEGIN
+  PERFORM t.must('ilyas', $q$SELECT core.company_update('{"name": "Atlas Conseil"}')$q$);
+  PERFORM t.must('ilyas', $q$SELECT core.company_update('{"city": "Rabat"}')$q$);
+  PERFORM t.must('ilyas', $q$SELECT core.journal_create('BQX', 'Second bank', 'bank', '5141')$q$);
+  s := t.must('ilyas', 'SELECT core.settings()')::jsonb;
+  RETURN NEXT is(concat_ws(' ', s #>> '{company,name}', s #>> '{company,city}', jsonb_array_length(s -> 'years')), 'Atlas Conseil Rabat 1', 'the company and its year');
+  RETURN NEXT is((SELECT concat_ws(' ', c #>> '{rates,0,rate}', jsonb_array_length(c -> 'rates')) FROM jsonb_array_elements(s -> 'codes') c WHERE c ->> 'code' = 'T10'), '10 1', 'a rate in percent');
+  RETURN NEXT is((SELECT jsonb_array_length(x -> 'lines') FROM jsonb_array_elements(s -> 'templates') x WHERE x ->> 'code' = 'PUR_EXP'), 3, 'a template and its lines');
+  s := t.must('ilyas', format(q, '{company}', NULL))::jsonb;
+  RETURN NEXT is(concat_ws(' ', s #>> '{0,after,city}', s #>> '{0,user}' IS NOT NULL, s #>> '{1,after,name}'), 'Rabat t Atlas Conseil', 'the last change first, with its maker');
+  RETURN NEXT is(jsonb_array_length(t.must('ilyas', format(q, '{journal,company}', 'BQX'))::jsonb), 1, 'of one thing alone');
+  RETURN NEXT is(concat_ws(' ', (t.run('aya', format(q, '{party,company}', NULL))).code, (t.run('ilyas', format(q, '{app_user}', NULL))).code, (t.run('omar', format(q, '{party}', NULL))).code, (t.run('aya', format(q, '{party,account}', NULL))).code),
+                 'SYNC-PERM-01 SYNC-PERM-01 42501', 'nobody beyond the settings of their role');
+  RETURN NEXT is(concat_ws(' ', (t.run('aya', 'SELECT core.settings()')).code, (t.run('aya', 'SELECT bank.settings()')).code, (t.run('omar', 'SELECT tva.settings()')).code, (t.run('admin', 'SELECT close.settings()')).code), '42501 42501 42501 42501', 'the Finance manager''s alone');
+  RETURN NEXT is(concat_ws(' ', jsonb_array_length(t.must('ilyas', 'SELECT tva.settings()')::jsonb -> 'limits'), jsonb_array_length(t.must('ilyas', 'SELECT close.settings()')::jsonb), jsonb_array_length(t.must('ilyas', 'SELECT bank.settings()')::jsonb -> 'journals')), '1 5 2', 'each plugin gives its own');
+END $$;

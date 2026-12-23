@@ -114,3 +114,16 @@ BEGIN
   PERFORM t.must('aya', $q$UPDATE core.account SET active = false WHERE number = '6125'$q$);
   RETURN NEXT is(t.must('omar', $q$SELECT debit FROM core.trial_balance('2025-03-01', '2025-03-31') WHERE account_no = '6125'$q$), '400.00', 'the month it was used');
 END $$;
+
+CREATE FUNCTION test."C3-14 the accounts listed, one added under another, a name changed"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.must('aya', $q$SELECT core.account_create(' 61259 ', ' Encre ')$q$);
+  RETURN NEXT is((SELECT concat_ws('|', a ->> 'label', a ->> 'parent', a ->> 'postable') FROM json_array_elements(t.must('omar', 'SELECT core.account_list()')::json) a WHERE a ->> 'number' = '61259'), 'Encre|6125|true', 'under 6125');
+  RETURN NEXT is((SELECT a ->> 'postable' FROM json_array_elements(t.must('omar', 'SELECT core.account_list()')::json) a WHERE a ->> 'number' = '6125'), 'false', 'which takes entries no more');
+  PERFORM t.must('ilyas', $q$SELECT core.account_update('61259', NULL, false)$q$);
+  PERFORM t.must('ilyas', $q$SELECT core.account_update('61259', 'Encre et papier')$q$);
+  RETURN NEXT is((SELECT concat_ws('|', a.label, a.active) FROM core.account a WHERE a.number = '61259'), 'Encre et papier|f', 'one at a time, the other stays');
+  RETURN NEXT is(concat_ws(' ', (t.run('aya', $q$SELECT core.account_create('61259', 'x')$q$)).code, (t.run('aya', $q$SELECT core.account_create('99', 'x')$q$)).code, (t.run('aya', $q$SELECT core.account_create('61258', ' ')$q$)).code,
+                           (t.run('aya', $q$SELECT core.account_update('61250', 'x')$q$)).code, (t.run('omar', $q$SELECT core.account_create('61257', 'x')$q$)).code), 'SYNC-REF-02 SYNC-REF-01 22023 P0002 42501', 'refused as C3 says');
+END $$;

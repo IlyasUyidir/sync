@@ -2,7 +2,7 @@
 
 Touches: `core/rules-engine.md`, `core/ledger.md`, `core/audit.md`, `features/invoices.md`, `features/exports.md`, `core/read-models.md`
 
-SQL: `tva`, `tva_close`, `tva_refusals`, `tva_review`, `tva_cash_supplier`, `tva_drafts`, `tva_drafts_review`, `tva_screen`
+SQL: `tva`, `tva_close`, `tva_refusals`, `tva_review`, `tva_cash_supplier`, `tva_drafts`, `tva_drafts_review`, `tva_screen`, `tva_settings`
 
 ## F6 TVA
 
@@ -73,6 +73,7 @@ SQL: `tva`, `tva_close`, `tva_refusals`, `tva_review`, `tva_cash_supplier`, `tva
 - F6.65: `tva.screen(period)`: caller books readers; the TVA screen for the period that starts on `period` (none given: the one due first, F6.49; one with no return that is not the next to prepare → not found): every return and the next period with their status and deadline, this one's figures (of a period not prepared, what they would be now: "So far"), its sections (F6.45), its items (F6.43, the first 1 000, those not counted first), the payments matched to nothing until it is validated (F6.30), and its settlement, payment and non-deductible drafts.
 - F6.66: The screen walks a return through its four steps, each with its button for the role that takes it now: prepare, submit, refresh or take back (its maker, F6.34), validate (`finance_manager`), record the filing and the payment (`accountant`, F6.46, F6.47); and the non-deductible entry when some TVA was refused (F6.56). A quarter is named by its first and last month.
 - F6.67: Each item leads to its entry and its payment in the Journal; one with no proof of payment (F6.19) takes it there (`inv.payment_evidence_add`). The export (F11.15) is a validated return's: its figures no longer change, whatever the stamp's seal (C15.6).
+- F6.68: `tva.settings()`: caller `finance_manager`; the TVA settings, deadline rules, cash limits and excluded expenses, each with its start.
 
 ## Error codes
 

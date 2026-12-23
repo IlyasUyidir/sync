@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { act, useOutcome, type Said } from '../api/action';
+import { act, useBusy, useOutcome, type Said } from '../api/action';
 import { Refusal } from '../Pages';
 import '../journal/journal.css';
 import './page.css';
@@ -9,14 +9,14 @@ import './page.css';
 /** One action at a time, shown by the card that started it: `run('user', [call], then)`. */
 export function useRun(actions: readonly string[]) {
   const outcome = useOutcome(actions);
-  const any = useOutcome();
+  const busy = useBusy();
   const run = (action: string, calls: (() => Promise<unknown>)[], then?: () => void) => {
-    if (any.busy) return;
+    if (busy) return;
     let done = false;
     // refused (someone changed it meanwhile), what the page shows is read again
     void act(action, [...calls, () => { done = true; return Promise.resolve(); }], () => done, { refusalRereads: true }).then(() => { if (done) then?.(); });
   };
-  return { busy: any.busy, run, refused: (action: string): Said | null => (outcome.action === action ? outcome.refused : null) };
+  return { busy, run, refused: (action: string): Said | null => (outcome.action === action ? outcome.refused : null) };
 }
 
 export function Card({ label, title, side, children, tight = false }: { label: string; title?: ReactNode; side?: ReactNode; children?: ReactNode; tight?: boolean }) {

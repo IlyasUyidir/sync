@@ -10,18 +10,28 @@ import { SecurityScreen } from './core/admin/SecurityScreen';
 import { UsersScreen } from './core/admin/UsersScreen';
 import { JournalScreen, type At } from './core/journal/JournalScreen';
 import type { ToInvoice } from './core/journal/rows';
-import { Failed, Settings, Unbuilt } from './core/Pages';
+import { Failed, Unbuilt } from './core/Pages';
 import { PAGES, type Screen } from './core/routes';
+import { Accounts } from './core/settings/Accounts';
+import { Company } from './core/settings/Company';
+import { Journals } from './core/settings/Journals';
+import { Parties } from './core/settings/Parties';
+import { Rates } from './core/settings/Rates';
+import { History, SettingsScreen } from './core/settings/SettingsScreen';
+import { Templates } from './core/settings/Templates';
 import { Shell, useSession } from './core/Shell';
 import { auth } from './core/session/session';
 import { SignIn } from './core/signin/SignIn';
 import { BankScreen } from './plugins/bank/BankScreen';
+import { BankAccounts, BankRules } from './plugins/bank/BankSettings';
 import { CloseScreen } from './plugins/close/CloseScreen';
+import { CloseItems } from './plugins/close/ItemsPart';
 import { RoleHome } from './plugins/home/Summaries';
 import { InboxScreen } from './plugins/inbox/InboxScreen';
 import { InvoicesScreen } from './plugins/inv/InvoicesScreen';
 import { ReportsScreen } from './plugins/rep/ReportsScreen';
 import { TvaScreen } from './plugins/tva/TvaScreen';
+import { TvaSettings } from './plugins/tva/TvaSettings';
 
 function Home() {
   return <RoleHome session={useSession()} />;
@@ -57,6 +67,17 @@ function Audit() {
 
 function Tva() {
   return <TvaScreen session={useSession()} />;
+}
+
+// F1.14, F1.15: the core's parts and the plugins'
+function Settings() {
+  const session = useSession();
+  return (
+    <SettingsScreen session={session} parts={{
+      parties: <Parties session={session} />, accounts: <Accounts />, company: <Company />, journals: <Journals />, templates: <Templates />, 'bank-accounts': <BankAccounts />, 'bank-rules': <BankRules />, checklist: <CloseItems />,
+      tva: <div className="pg pg-two"><div className="pg-side"><TvaSettings /></div><div className="pg-side"><Rates /><History types={['tva_setting', 'tva_deadline_rule', 'tva_cash_limit', 'tva_nondeductible_prefix', 'tva_rate']} /></div></div>,
+    }} />
+  );
 }
 
 // P8.6: every route; the shell lets each role open only its own (F1.10). A screen whose slice is not built shows its title.

@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ApiError, currentEpoch } from './client';
-import { announce, isReading, reread, settled } from './useRpc';
+import { announce, isReading, reread, settled, useReading } from './useRpc';
 
 export type Said = { sentence: string; code: string };
 /** The last action of the session: running, or ended on its first refusal, or with every call accepted. `moment`: every
@@ -84,6 +84,12 @@ export async function act(action: string, calls: (() => Promise<unknown>)[], clo
   publish(epoch, { action, busy: false, refused, moment: refused === null && accepted === calls.length && closes() });
 }
 
+/** An action of this tab runs, or the books are being read again: nothing can act (P8.7). */
+export function useBusy(): boolean {
+  const acting = useSyncExternalStore(subscribe, () => current().busy);
+  return useReading() || acting;
+}
+
 /** The outcome of the screen's actions (any action when absent) for the screen that shows it. An outcome that ended is
  * shown by one screen: once it has been in view, a screen opened after it starts clean, so a refusal or a moment is not
  * said twice. */
@@ -91,11 +97,12 @@ export function useOutcome(actions?: string | readonly string[]): Outcome {
   const o = useSyncExternalStore(subscribe, current);
   const [me] = useState(() => ({}));
   const shownElsewhere = !o.busy && state.shownBy !== null && state.shownBy !== me;
+  const mine = actions === undefined || (typeof actions === 'string' ? o.action === actions : actions.includes(o.action));
+  // a card beside the one that acted neither shows nor ends the outcome of the other
   useEffect(() => {
-    if (o === IDLE || o.busy || state.outcome !== o) return;
+    if (!mine || o === IDLE || o.busy || state.outcome !== o) return;
     if (state.shownBy === null) state.shownBy = me;
     else if (state.shownBy !== me) publish(state.epoch, IDLE);
-  }, [o, me]);
-  const mine = actions === undefined || (typeof actions === 'string' ? o.action === actions : actions.includes(o.action));
+  }, [o, me, mine]);
   return shownElsewhere || !mine ? IDLE : o;
 }
