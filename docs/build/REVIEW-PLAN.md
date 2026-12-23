@@ -110,7 +110,7 @@ Verify: What a sale's fields show while it is typed is what is written when it i
 ### invoices-settle
 Status: next
 Areas: invoices
-SQL: `inv_settle`
+SQL: `inv_settle`, `inv_leaving`
 Verify: What Record payment and Credit note show while they are typed is what their draft then holds, neither gives an invoice more than is left of it, and what is on its way to an invoice is said before the same money or line is typed again.
 
 ### tva

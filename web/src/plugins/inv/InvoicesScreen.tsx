@@ -32,7 +32,7 @@ type Draft = { id: string; piece_ref: string | null; date: IsoDate; due: IsoDate
 /** F4.75: a payment not used up, and the open invoice of the same amount. */
 export type Waiting = {
   party_id: string; party: string; entry_id: number | string; ref: string; label: string; date: IsoDate;
-  invoice_id: string; number: string; due: IsoDate; amount: Amount; debit_line_id: number | string; credit_line_id: number | string; letter: string;
+  invoice_id: string; number: string; due: IsoDate; amount: Amount; debit_line_id: number | string; credit_line_id: number | string; credit: boolean; letter: string;
 };
 /** F4.73: inv.screen(). */
 export type Page = {
@@ -76,7 +76,7 @@ function Bar({ i, page, ping, waiting, just, onOpen }: { i: Invoice; page: Page;
         <span key={d.letter} className={d.letter === just ? 'iv-dot drop' : 'iv-dot'} title={`${formatAmount(d.amount)} on ${formatDate(d.date)}, letter ${d.letter}`}
           ref={at({ '--at': pc(Math.min(place(d.date, page), b.due)) })}>{d.letter}</span>
       ))}
-      {waiting ? <span className="iv-dot asks" title="A payment of the same amount waits for its invoice" ref={at({ '--at': pc(place(waiting.date, page)) })}>?</span> : null}
+      {waiting ? <span className="iv-dot asks" title={`A ${waiting.credit ? 'credit' : 'payment'} of the same amount waits for its invoice`} ref={at({ '--at': pc(place(waiting.date, page)) })}>?</span> : null}
       <button type="button" className="iv-open" aria-label={`Open ${i.number}`} onClick={onOpen}></button>
     </div>
   );
@@ -150,9 +150,9 @@ function Aged({ page, name }: { page: Page; name: string }) {
 
 function Match({ w, side, folding, onMatch }: { w: Waiting; side: Side; folding: boolean; onMatch: (() => void) | null }) {
   return (
-    <section className={folding ? 'iv-wait fold' : 'iv-wait'} aria-label="Payment to match">
+    <section className={folding ? 'iv-wait fold' : 'iv-wait'} aria-label={w.credit ? 'Credit to use' : 'Payment to match'}>
       <div className="iv-wait-head">
-        <h2>Payment to match</h2>
+        <h2>{w.credit ? 'Credit to use' : 'Payment to match'}</h2>
         <div className="iv-wait-line"><span>{`${w.ref} → ${w.number}`}</span><span>{`${formatAmount(w.amount)} = ${formatAmount(w.amount)}`}</span></div>
         <span className="iv-same">Same amount</span>
       </div>
@@ -164,7 +164,7 @@ function Match({ w, side, folding, onMatch }: { w: Waiting; side: Side; folding:
       </div>
       <div className="iv-wait-acts">
         <Link className="j-out" to="/journal" state={{ row: `e${w.entry_id}`, date: w.date } satisfies At}>Open in Journal</Link>
-        {onMatch ? <button type="button" className="iv-act" onClick={onMatch}>{`Match, letter ${w.letter}`}</button> : null}
+        {onMatch ? <button type="button" className="iv-act" onClick={onMatch}>{w.credit ? 'Use it here' : `Match, letter ${w.letter}`}</button> : null}
       </div>
     </section>
   );

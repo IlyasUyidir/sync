@@ -1292,7 +1292,7 @@ BEGIN
   w := (t.screen()) -> 'waiting';
   RETURN NEXT is(w - 'label' - 'ref' - 'number', jsonb_build_object('party_id', t.party('Souk'), 'party', 'Souk', 'entry_id', e, 'date', '2025-06-19', 'invoice_id', b,
     'due', '2025-07-10', 'amount', '120.00', 'debit_line_id', t.line_of((SELECT id FROM core.entry WHERE draft_id = t.draft_of(b)), '3421'),
-    'credit_line_id', t.line_of(e, '3421'), 'letter', 'A'), 'the oldest payment, the invoice due first');
+    'credit_line_id', t.line_of(e, '3421'), 'credit', false, 'letter', 'A'), 'the oldest payment, the invoice due first');
   d := t.must('aya', format('SELECT core.entry_reverse(%s)', e))::uuid;
   RETURN NEXT is((t.screen()) #>> '{waiting,entry_id}', f::text, 'its reversal asked for: the next one');
   PERFORM t.must('ilyas', t.approve(d)) FROM (SELECT t.run('aya', format('SELECT core.draft_submit(%L)', d))) x;
@@ -1679,4 +1679,59 @@ BEGIN
   c := t.must('aya', format('SELECT inv.credit_note_create(%L, ''{}'')', i))::uuid;
   PERFORM t.post(c);
   RETURN NEXT is((t.must('aya', format('SELECT inv.invoice_open(%L)', i))::jsonb) ->> 'creditable', 'false', 'credited in full: nothing left to credit');
+END $$;
+
+CREATE FUNCTION test."F4-86 an invoice whose reversal waits is neither paid nor credited"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  a uuid := t.buy('Atlas', 'LV-1', jsonb_build_array(t.pitem(1000)));
+  b uuid := t.buy('Atlas', 'LV-2', jsonb_build_array(t.pitem(500)));
+  e bigint := t.post(a);
+  back uuid;
+  k jsonb;
+  r t.result;
+  pay text := 'SELECT inv.payment_draft(%L, %L, ''transfer'', ''VIR-86'', date => ''2025-06-20'')';
+  say text := 'SELECT inv.payment_check(%L)';
+BEGIN
+  PERFORM t.post(b);
+  back := t.must('aya', format('SELECT core.entry_reverse(%s)', e))::uuid;
+  r := t.run('aya', format(pay, t.party('Atlas'), jsonb_build_array(jsonb_build_object('invoice_id', a))));
+  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-INV-20 LV-1 can''t be paid: its reversal waits', 'no payment made');
+  r := t.run('aya', format('SELECT inv.credit_note_create(%L, ''{"supplier_number": "AV-86"}'')', a));
+  RETURN NEXT is(r.code || ' ' || r.message, 'SYNC-INV-15 This invoice can''t be credited: its reversal waits', 'no credit note made');
+  RETURN NEXT is((t.run('aya', format('SELECT inv.credit_check(%L, ''{}'')', a))).code, 'SYNC-INV-15', 'said while it is typed');
+  k := t.must('aya', format(say, jsonb_build_object('invoice_id', a, 'method', 'cash')))::jsonb;
+  RETURN NEXT is(k #>> '{problems,0,code}', 'SYNC-INV-20', 'a payment opened on it is stopped');
+  k := t.must('aya', format(say, jsonb_build_object('invoice_id', b, 'method', 'cash', 'amount', 1500)))::jsonb;
+  RETURN NEXT is(concat_ws(' ', k ->> 'placed', k ->> 'over', jsonb_array_length(k -> 'invoices')), '600.00 900.00 1', 'it is left out of a payment of another');
+  k := t.must('aya', format('SELECT inv.invoice_open(%L)', a))::jsonb;
+  RETURN NEXT is((k ->> 'leaving') || ' ' || (k ->> 'creditable'), 'true false', 'its screen offers neither');
+  PERFORM t.must('aya', format('SELECT core.draft_discard(%L)', back));
+  k := t.must('aya', format('SELECT inv.invoice_open(%L)', a))::jsonb;
+  RETURN NEXT is((k ->> 'leaving') || ' ' || (k ->> 'creditable'), 'false true', 'the reversal discarded: both again');
+  RETURN NEXT is((t.run('aya', format(pay, t.party('Atlas'), jsonb_build_array(jsonb_build_object('invoice_id', a))))).code, NULL, 'and paid');
+END $$;
+
+CREATE FUNCTION test."F4-87 what a credit note leaves is offered as a credit"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  a uuid := t.sale('Souk', jsonb_build_array(t.sitem(1000)));
+  b uuid;
+  c uuid;
+  w jsonb;
+BEGIN
+  PERFORM t.post(a);
+  PERFORM t.pay('Souk', ARRAY[a]);
+  c := t.must('aya', format('SELECT inv.credit_note_create(%L, ''{"invoice_date": "2025-06-21", "items": [{"line_no": 1, "unit_price": 500}]}'')', a))::uuid;
+  PERFORM t.post(c);
+  b := t.sale('Souk', jsonb_build_array(t.sitem(500)), '{"invoice_date": "2025-06-22"}');
+  PERFORM t.post(b);
+  w := t.must('aya', 'SELECT inv.screen()')::jsonb -> 'waiting';
+  RETURN NEXT is(concat_ws(' ', w ->> 'credit', w ->> 'amount', w ->> 'invoice_id'), 'true 600.00 ' || b, 'a credit');
+  PERFORM t.must('aya', format('SELECT inv.allocate(%s, %s, 600)', w ->> 'debit_line_id', w ->> 'credit_line_id'));
+  b := t.sale('Amine', jsonb_build_array(t.sitem(250)));
+  PERFORM t.post(b);
+  PERFORM t.hand('BQ', '2025-06-22', '[["5141", 300, 0], ["3421", 0, 300, null, "Amine"]]');
+  w := t.must('aya', 'SELECT inv.screen()')::jsonb -> 'waiting';
+  RETURN NEXT is(concat_ws(' ', w ->> 'credit', w ->> 'amount', w ->> 'invoice_id'), 'false 300.00 ' || b, 'money is a payment');
 END $$;

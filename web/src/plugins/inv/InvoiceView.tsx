@@ -62,8 +62,9 @@ export function InvoiceView({ o, busy, pinged, onRemind, onWithdraw, onPay, onCr
   const status = o.reversed ? 'Reversed' : WAITS[o.draft.status] ?? '';
   const middle = o.entry && !o.reversed ? (
     <>
-      <Mark is={paid ? 'same' : o.late === null ? 'open' : 'differs'} label={paid ? (isZero(o.settled) ? 'Credited' : 'Paid') : `${formatAmount(o.open ?? o.ttc)} left`} />
-      {onPay && !paid ? <button type="button" className="nv-act" disabled={busy} onClick={onPay}>Record payment</button> : null}
+      {o.leaving ? <Mark is="waits" label="Its reversal waits" /> : <Mark is={paid ? 'same' : o.late === null ? 'open' : 'differs'} label={paid ? (isZero(o.settled) ? 'Credited' : 'Paid') : `${formatAmount(o.open ?? o.ttc)} left`} />}
+      {/* F4.35 */}
+      {onPay && !paid && !o.leaving ? <button type="button" className="nv-act" disabled={busy} onClick={onPay}>Record payment</button> : null}
       {onRemind ? <button type="button" className={onPay ? 'nv-gh' : 'nv-act'} disabled={busy} onClick={onRemind}>Remind</button> : null}
       {sale && o.late !== null && o.reminded ? <span className="nv-say waits">Reminded today{pinged ? <span className="iv-ping" aria-hidden="true"><i className="wave"></i><i className="wave"></i><i className="wave"></i></span> : null}</span> : null}
       {onCredit && o.creditable ? <button type="button" className="nv-gh" disabled={busy} onClick={() => { onCredit(null); }}>Credit note</button> : null}

@@ -32,7 +32,7 @@ export type Opened = {
   items: { description: string; quantity: string; unit_price: Amount; discount_pct: string; tva_code: string; account_no: string; account: string; ht: Amount }[];
   ht: Amount; taxes: Tax[]; ttc: Amount; lines: BookLine[]; document_id: string | null;
   draft: { id: string; version: number; status: string; mine: boolean; maker: string; reason: string | null; by: string | null };
-  entry: { id: number | string; ref: string; date: IsoDate } | null; reversed: boolean; settled_by: Settled[]; total: Amount | null; settled: Amount; open: Amount | null; late: number | null; reminded: boolean;
+  entry: { id: number | string; ref: string; date: IsoDate } | null; reversed: boolean; leaving: boolean; settled_by: Settled[]; total: Amount | null; settled: Amount; open: Amount | null; late: number | null; reminded: boolean;
   waiting: Coming[]; creditable: boolean;
 };
 

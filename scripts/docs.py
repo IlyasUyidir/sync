@@ -25,7 +25,7 @@ MAX_PART_TOKENS = 50000  # raised for the invoices part, which holds all of F4 a
 
 # Change these numbers only when a rule, test or error code is added on purpose.
 RULE_COUNT = 962
-TEST_COUNT = 639
+TEST_COUNT = 641
 CODE_COUNT = 140
 
 GUARDED = {"G5.3", "C1.12", "C1.19", "C2.17", "C8.4", "C8.23", "C10.2",
