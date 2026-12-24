@@ -24,10 +24,10 @@ export function percent(rate: Money): string {
   return `${left}${right ? `,${right}` : ''} %`;
 }
 
-/** F6.44, F6.45, F11.15: a validated return, its sections and the relevé des déductions. */
+/** F6.44, F6.45, F11.15: a return, its sections and the relevé des déductions; `off` says why it can't be made yet. */
+export const notYet = (page: Page) => (page.validated ? null : 'Once the return is stamped');
 export function returnFile(page: Page, name: string): FileOf[] {
   const { id } = page;
-  if (id === null || !page.validated) return [];
   return [{
     label: `TVA return, ${name}`, kind: 'tva_return', params: { date_from: page.period_from, date_to: page.period_to, return_id: id }, exts: ['pdf', 'xlsx'],
     read: async (): Promise<Doc> => {

@@ -15,3 +15,6 @@ export type Page = {
   unmatched: { line_id: number; ref: string; date: IsoDate; party: string; open_amount: Amount }[]; settlement: Draft | null; payment: Draft | null; nonded: Draft | null;
   filed_on: IsoDate | null; receipt: string | null; paid: Amount | null; paid_on: IsoDate | null; journals: { code: string; label: string }[];
 };
+type Signed = { by: string | null; on: IsoDate } | null;
+/** F6.66: tva.signers(): who takes each step (a role one person holds), and who took it, on which day of the books. */
+export type Signers = { accountant: string | null; finance_manager: string | null; prepared: Signed; stamped: Signed; filed: Signed };
