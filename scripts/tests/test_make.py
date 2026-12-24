@@ -11,12 +11,16 @@ ROOT = Path(__file__).resolve().parents[2]
 REAL_DOCKER = shutil.which("docker")
 
 # Logs each call; answers `compose config` with the real CLI (so .env and the shell are read as Compose reads them),
-# `compose ps` with a running api when STUB_API is set, and the demo loader with STUB_LOAD's status.
+# `compose ps` with a running api and jobs when STUB_API is set, `age-keygen` with a pair, and the demo loader, the restore
+# and the key's change with STUB_LOAD's status.
 DOCKER = """#!/bin/sh
 echo "docker $*" >> "$STUB_LOG"
 case "$*" in
   "compose config"*) exec "$REAL_DOCKER" "$@" ;;
-  "compose ps"*api*) [ -z "${STUB_API:-}" ] || echo 3f2a9c ;;
+  "compose ps"*api*) [ -z "${STUB_API:-}" ] || printf 'api\njobs\n' ;;
+  *age-keygen*) printf '# created: now\n# public key: age1public\nAGE-SECRET-KEY-1PRIVATE\n' ;;
+  *"run --rm -T -e FORCE="*) echo "key $(cat)" >> "$STUB_LOG"; exit "${STUB_LOAD:-0}" ;;
+  *db/rotate_jwt.sh*) echo "new $(cat)" >> "$STUB_LOG"; exit "${STUB_LOAD:-0}" ;;
   *demo/load.sh* | *demo/switch.sh*) exit "${STUB_LOAD:-0}" ;;
 esac
 exit 0
@@ -101,22 +105,22 @@ class Make(unittest.TestCase):
         calls = self.demo_calls()
         migrate = calls.index("docker compose run --rm -T migrate")
         load = next(i for i, c in enumerate(calls) if "demo/load.sh" in c)
-        stop = calls.index("docker compose stop api")
+        stop = calls.index("docker compose stop api jobs")
         self.assertLess(migrate, stop)
         self.assertLess(stop, load)
-        self.assertIn("docker compose up --detach --build --wait api web", calls[load:])
+        self.assertIn("docker compose up --detach --build --wait api web jobs", calls[load:])
         # the loader fails (a demo already loaded does): make fails with its status, and the API that ran runs again
         self.log.unlink()
         r = self.make("demo", STUB_API="1", STUB_LOAD="3")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("Error 3", r.stderr)
         calls = self.demo_calls()
-        self.assertEqual(calls[-1], "docker compose start api")
-        self.assertNotIn("docker compose up --detach --build --wait api web", calls)
+        self.assertEqual(calls[-1], "docker compose start api jobs")
+        self.assertNotIn("docker compose up --detach --build --wait api web jobs", calls)
         # an API that was stopped before stays stopped
         self.log.unlink()
         self.assertNotEqual(self.make("demo", STUB_LOAD="3").returncode, 0)
-        self.assertNotIn("docker compose start api", self.demo_calls())
+        self.assertNotIn("docker compose start api jobs", self.demo_calls())
 
     def test_C14_5(self):
         # C14.20: no scenario: refused before anything stops
@@ -126,14 +130,67 @@ class Make(unittest.TestCase):
         self.assertEqual(self.demo_calls(), [])
         self.assertEqual(self.make("switch", "SCENARIO=yearend", STUB_API="1").returncode, 0)
         calls = self.demo_calls()
-        stop = calls.index("docker compose stop api")
+        stop = calls.index("docker compose stop api jobs")
         switch = calls.index("docker compose run --rm -T --entrypoint sh migrate /db/demo/switch.sh yearend")
         self.assertLess(stop, switch)
-        self.assertIn("docker compose up --detach --build --wait api web", calls[switch:])
+        self.assertIn("docker compose up --detach --build --wait api web jobs", calls[switch:])
         # the switch fails (no demo data): the API that ran runs again
         self.log.unlink()
         self.assertNotEqual(self.make("switch", "SCENARIO=june", STUB_API="1", STUB_LOAD="1").returncode, 0)
-        self.assertEqual(self.demo_calls()[-1], "docker compose start api")
+        self.assertEqual(self.demo_calls()[-1], "docker compose start api jobs")
+
+    def test_backup_key(self):
+        # P5.10: the private key goes to KEY alone, the public one to secrets/; neither is ever replaced by itself
+        self.assertEqual(self.make("secrets").returncode, 0)
+        self.assertEqual(self.secret("backup_age.pub"), "")
+        key = self.dir / "key.txt"
+        r = self.make("backup-key", f"KEY={key}")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.secret("backup_age.pub"), "age1public\n")
+        self.assertIn("AGE-SECRET-KEY-1PRIVATE", key.read_text())
+        self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("AGE-SECRET", r.stdout + r.stderr)
+        for f in (self.dir / "secrets").iterdir():
+            self.assertNotIn("AGE-SECRET", f.read_text(), f.name)
+        self.assertIn("docker compose exec -T -e SYNC_WAIT=1 jobs sh /jobs/backup.sh test", self.calls())
+        self.assertNotEqual(self.make("backup-key", f"KEY={self.dir / 'other.txt'}").returncode, 0)
+        r = self.make("backup-key", f"KEY={key}", "FORCE=1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("nothing was changed", r.stdout)
+
+    def test_restore(self):
+        # P5.7, P5.2: migrate for the roles, api and jobs stopped, the restore with the key on its standard input, then up
+        file, key = self.dir / "sync-1.dump.age", self.dir / "key.txt"
+        self.assertIn("Usage", self.make("restore").stdout)
+        file.write_text("x")
+        key.write_text("AGE-SECRET-KEY-1")
+        self.assertNotEqual(self.make("restore", f"FILE={file}", f"KEY={self.dir / 'none'}").returncode, 0)
+        self.assertNotIn("docker compose stop api jobs", self.calls())
+        self.assertEqual(self.make("restore", f"FILE={file}", f"KEY={key}", "FORCE=1", STUB_API="1").returncode, 0)
+        calls = self.calls()
+        run = calls.index(f"docker compose run --rm -T -e FORCE=1 -v {self.dir.resolve()}:/from:ro restore /from/sync-1.dump.age")
+        self.assertLess(calls.index("docker compose stop api jobs"), run)
+        self.assertEqual(calls[run + 1], "key AGE-SECRET-KEY-1")
+        self.assertIn("docker compose up --detach --build --wait api web jobs", calls[run:])
+        # refused: what ran runs again
+        self.log.unlink()
+        self.assertNotEqual(self.make("restore", f"FILE={file}", f"KEY={key}", STUB_API="1", STUB_LOAD="1").returncode, 0)
+        self.assertEqual(self.demo_calls()[-1], "docker compose start api jobs")
+
+    def test_rotate_jwt(self):
+        # C1.52: the database first; the file changes only once it took the new key, then the API starts again
+        self.assertEqual(self.make("secrets").returncode, 0)
+        old = self.secret("jwt_secret")
+        self.assertNotEqual(self.make("rotate-jwt", STUB_LOAD="1").returncode, 0)
+        self.assertEqual(self.secret("jwt_secret"), old)
+        self.log.unlink()
+        self.assertEqual(self.make("rotate-jwt").returncode, 0)
+        new = self.secret("jwt_secret")
+        self.assertRegex(new, r"^[0-9a-f]{64}$")
+        self.assertNotEqual(new, old)
+        self.assertEqual([c for c in self.calls() if c.startswith("new ")], [f"new {new}"])
+        self.assertEqual(self.demo_calls()[-1], "docker compose up --detach --no-deps --force-recreate --wait api")
+        self.assertFalse(list((self.dir / "secrets").glob("*.new")))
 
 
 if __name__ == "__main__":

@@ -1124,3 +1124,53 @@ button.t-item:hover {
     overflow-x: auto;
   }
 }
+
+/* F3.28: what opens the seal and history, or the document, looks as the mockup's text does */
+.sel-meta button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sel-meta button:hover {
+  color: var(--c-violet);
+}
+
+/* F3.28 (P7.12: to approve) */
+.story {
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--c-e4e3de);
+}
+
+.story li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--gap-4) var(--gap-12);
+  align-items: baseline;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--c-e4e3de);
+  font-size: var(--fs-15);
+}
+
+.story li > span {
+  color: var(--c-muted);
+}
+
+.story em {
+  grid-column: 1 / -1;
+  color: var(--c-muted);
+  font-style: normal;
+  font-size: var(--fs-14);
+}
+
+.story-title {
+  margin: 18px 0 0;
+  font-size: var(--fs-15);
+  font-weight: var(--fw-700);
+}

@@ -7,7 +7,7 @@ const AYA = ['aya@sync-demo.ma', 'Aya-demo-2025'] as const;
 
 async function open(page: Page, db: string, who: readonly [string, string]) {
   await page.context().clearCookies();
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: 'wait' });
   await serveBooks(page, db, ...who);
   await page.goto('/home');
   await page.getByRole('button', { name: /^Account menu/ }).click();

@@ -76,7 +76,7 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.account_balance(account_no text, date_from date, date_to date, upto_seal bigint DEFAULT NULL)` → `rows (opening numeric, debit numeric, credit numeric, closing numeric)` · accountant, finance_manager, auditor · C13.12
 - `core.party_balance(party_id uuid, as_of date, upto_seal bigint DEFAULT NULL)` → `rows (account_no text, balance numeric)` · accountant, finance_manager, auditor · C13.13
 - `core.export_log(kind text, params jsonb)` → `json` · accountant, finance_manager, auditor, sysadmin · C15.11, C15.4
-- `core.journal_month()` → `json` · accountant, finance_manager, auditor
+- `core.journal_month(on_date date DEFAULT NULL)` → `json` · accountant, finance_manager, auditor · F3.1
 - `core.journal_lines(journal text DEFAULT NULL, date_from date DEFAULT NULL, date_to date DEFAULT NULL, account text DEFAULT NULL, party text DEFAULT NULL, status text DEFAULT NULL, amount_from numeric DEFAULT NULL, amount_to numeric DEFAULT NULL, search text DEFAULT NULL, after text DEFAULT NULL)` → `json` · accountant, finance_manager, auditor · F3.21, F3.3
 - `core.journal_entry(entry_id bigint)` → `json` · accountant, finance_manager, auditor
 - `core.account_month(account_no text, on_date date)` → `json` · accountant, finance_manager, auditor · F3.6
@@ -103,6 +103,9 @@ A plugin gets the stud 2 ones by a grant in its own migration (C16.16).
 - `core.account_update(number text, label text DEFAULT NULL, active boolean DEFAULT NULL)` → `void` · accountant, finance_manager
 - `core.settings()` → `json` · finance_manager
 - `core.setting_changes(object_types text[], object_id text DEFAULT NULL)` → `json` · accountant, finance_manager
+- `core.months()` → `json` · accountant, finance_manager, auditor
+- `core.entry_story(entry_id bigint)` → `json` · accountant, finance_manager, auditor
+- `core.entry_audit(entry_id bigint)` → `json` · auditor · F3.28
 
 ## Types
 

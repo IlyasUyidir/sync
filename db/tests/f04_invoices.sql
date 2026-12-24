@@ -1760,3 +1760,51 @@ BEGIN
   RETURN NEXT is((SELECT string_agg(x ->> 'credit', ' ' ORDER BY o) FROM jsonb_array_elements(t.must('omar', format('SELECT inv.papers(%L)', a))::jsonb) WITH ORDINALITY y(x, o)), 'false true', 'both listed');
   RETURN NEXT is((t.run('admin', format(say, a))).code || ' ' || (t.run('admin', format('SELECT inv.papers(%L)', a))).code || ' ' || (t.run('admin', 'SELECT core.company_card()')).code, '42501 42501 42501', 'none of it for the administrator');
 END $$;
+
+-- A credit note of quantities by line, posted: its lines, or the code it was refused with.
+CREATE FUNCTION t.credited(i uuid, items jsonb, more jsonb DEFAULT '{}') RETURNS text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  r t.result := t.run('aya', format('SELECT inv.credit_note_create(%L, %L)', i, jsonb_build_object('invoice_date', '2025-06-12', 'items', items) || more));
+BEGIN
+  IF r.code IS NOT NULL THEN
+    RETURN r.code || ' ' || r.message;
+  END IF;
+  PERFORM t.post(btrim(r.value, '"')::uuid);
+  RETURN t.lines(t.draft_of(btrim(r.value, '"')::uuid));
+END $$;
+
+CREATE FUNCTION test."F4-89 an invoice credited in pieces is credited to the cent"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  one jsonb := '[{"line_no": 1, "quantity": "1"}]';
+  i   uuid := t.sale('Souk', jsonb_build_array(t.sitem(33.33, 'T20', 3)));
+  j   uuid := t.sale('Souk', jsonb_build_array(t.sitem(33.32, 'T20', 3)));
+  k   uuid := t.sale('Souk', jsonb_build_array(t.sitem(0.03, 'T20', 10)));
+  p   uuid := t.buy('Atlas', 'F-300', jsonb_build_array(t.pitem(33.33) || '{"quantity": 3}'));
+  n   uuid := t.buy('Atlas', 'F-301', jsonb_build_array(t.pitem(33.33) || '{"quantity": 3}'), '{"deductible": false}');
+  x   int;
+  got text;
+  r   t.result;
+BEGIN
+  PERFORM t.post(i), t.post(j), t.post(k), t.post(p), t.post(n);
+  RETURN NEXT is(t.credited(i, one), '7111 T20 D 33.33 | 4455 T20 D 6.67 | 3421 C 40.00', 'the first as the rate gives it');
+  RETURN NEXT is(t.credited(i, one), '7111 T20 D 33.33 | 4455 T20 D 6.66 | 3421 C 39.99', 'two together: 13,33 of tax');
+  got := t.must('aya', format('SELECT inv.credit_check(%L, %L)', i, jsonb_build_object('invoice_date', '2025-06-12', 'items', one)));
+  RETURN NEXT is(got::jsonb ->> 'ttc', '40.00', 'told before it is made');
+  RETURN NEXT is(got::jsonb -> 'problems', '[]'::jsonb, 'with nothing to fix');
+  RETURN NEXT is(t.credited(i, one), '7111 T20 D 33.33 | 4455 T20 D 6.67 | 3421 C 40.00', 'the last takes what is left: 119,99 in all');
+  RETURN NEXT is(t.v(i, 'status') || ' ' || t.v(i, 'open_amount'), 'cancelled 0.00', 'credited in full');
+  FOR x IN 1..3 LOOP PERFORM t.credited(j, one); END LOOP;
+  RETURN NEXT is(t.v(j, 'status') || ' ' || t.v(j, 'open_amount'), 'cancelled 0.00', 'a tax that rounds down leaves no cent open');
+  FOR x IN 1..10 LOOP got := t.credited(k, one); END LOOP;
+  RETURN NEXT is(t.v(k, 'status') || ' ' || t.v(k, 'open_amount'), 'cancelled 0.00', 'ten notes of three cents: ' || got);
+  FOR x IN 1..3 LOOP got := t.credited(p, one, jsonb_build_object('supplier_number', 'AV-' || x)); END LOOP;
+  RETURN NEXT is(t.v(p, 'status') || ' ' || t.v(p, 'open_amount'), 'cancelled 0.00', 'a purchase: ' || got);
+  FOR x IN 1..3 LOOP got := t.credited(n, one, jsonb_build_object('supplier_number', 'AX-' || x)); END LOOP;
+  RETURN NEXT is(t.v(n, 'status') || ' ' || t.v(n, 'open_amount'), 'cancelled 0.00', 'one not deductible: ' || got);
+  i := t.sale('Souk', jsonb_build_array(t.sitem(100)));
+  PERFORM t.post(i);
+  r := t.run('aya', format('SELECT inv.credit_note_create(%L, %L)', i, '{"tax_override": {"T20": 20.01}}'));
+  RETURN NEXT is(r.message, 'Printed TVA applies to purchases only', 'the tax of a sale is never typed');
+END $$;

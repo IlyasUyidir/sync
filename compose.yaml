@@ -1,4 +1,3 @@
-# P2.1: jobs is added with its own part.
 name: sync
 
 services:
@@ -100,6 +99,7 @@ services:
     volumes:
       # Caddy's own CA and certificates: kept across `make reset`, so the browser keeps trusting it (P1.3)
       - ./secrets/caddy:/data
+      - edge_logs:/var/log/edge
     networks: [internal, edge]
     mem_limit: 128m
     depends_on:
@@ -110,6 +110,65 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # P5, P6: the scheduled jobs
+  jobs:
+    image: sync-jobs
+    build: ./jobs
+    environment:
+      TZ: Africa/Casablanca
+    secrets: [sync_ops_password, sync_backup_password, backup_age_pub]
+    volumes:
+      - logs:/var/log/sync
+      - edge_logs:/var/log/edge:ro
+      # P5.8
+      - ./backups:/backups
+    # the volume its base image declares, unused here
+    tmpfs: [/var/lib/postgresql/data]
+    networks: [internal]
+    mem_limit: 256m
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # the logs are read every minute
+    healthcheck:
+      test: [CMD-SHELL, "[ -n \"$$(find /var/tmp/sync/alive -mmin -5)\" ]"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # Only `make restore` starts it, with the folder of the backup (P2.1, P5.7).
+  restore:
+    image: sync-jobs
+    build: ./jobs
+    profiles: [restore]
+    entrypoint: [sh, /jobs/restore.sh]
+    secrets: [postgres_password]
+    tmpfs: [/var/lib/postgresql/data]
+    networks: [internal]
+    mem_limit: 256m
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Only `make test` starts it, after the database tests (P2.1).
+  test-jobs:
+    image: sync-jobs
+    build: ./jobs
+    profiles: [test]
+    entrypoint: [sh, /jobs/test.sh]
+    secrets: [postgres_password, sync_ops_password, sync_backup_password]
+    volumes:
+      - logs:/var/log/sync:ro
+      - ./db/tests:/tests:ro
+    tmpfs: [/var/lib/postgresql/data]
+    networks: [internal]
+    mem_limit: 256m
+    depends_on:
+      db:
+        condition: service_healthy
 
   # Only `make test` and `make test-core` start it (P2.1).
   test:
@@ -143,6 +202,7 @@ networks:
 volumes:
   data:
   logs:
+  edge_logs:
 
 # P2.4: written by `make secrets`
 secrets:
@@ -158,3 +218,6 @@ secrets:
     file: ./secrets/jwt_secret
   api_db_uri:
     file: ./secrets/api_db_uri
+  # empty until `make backup-key`
+  backup_age_pub:
+    file: ./secrets/backup_age.pub

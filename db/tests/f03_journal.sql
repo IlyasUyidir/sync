@@ -524,3 +524,46 @@ BEGIN
   RETURN NEXT is(jsonb_array_length(t.month() -> 'others'), 3, 'once validated, it is no longer there');
 END
 $$;
+
+CREATE FUNCTION test."F3-29 any month as the books' own, and the months to choose from"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  m jsonb;
+  d uuid;
+BEGIN
+  PERFORM t.today('2025-06-29');
+  PERFORM t.posted('2025-05-31', 50);
+  PERFORM t.posted('2025-06-05', 80);
+  d := t.draft('2025-05-12', 'aya', 20);
+  m := t.must('omar', 'SELECT core.journal_month(''2025-05-20'')')::jsonb;
+  RETURN NEXT is(ARRAY[m ->> 'as_of', m ->> 'from', m ->> 'to'], ARRAY['2025-06-29', '2025-05-01', '2025-05-31'], 'May, on the books'' day');
+  RETURN NEXT is(ARRAY[m ->> 'count', m ->> 'drafts', m ->> 'debit'], ARRAY['2', '1', '70.00'], 'its rows and sums');
+  RETURN NEXT is(jsonb_array_length(m -> 'others'), 0, 'its draft is of the month');
+  RETURN NEXT is(t.must('omar', 'SELECT core.journal_month(''2025-06-01'')')::jsonb, t.month(), 'June asked for is June by itself');
+  RETURN NEXT is((t.run('omar', 'SELECT core.journal_month(''infinity'')')).code, '22023', 'a date that is no day is refused');
+  m := t.must('omar', 'SELECT core.months()')::jsonb;
+  RETURN NEXT is(ARRAY[m ->> 0, m ->> 1], ARRAY['2025-06-01', '2025-05-01'], 'the months, the latest first, none after the books'' day');
+  RETURN NEXT is(jsonb_array_length(m)::bigint, (SELECT count(*) FROM core.period WHERE starts_on <= '2025-06-29'), 'back to the first');
+  RETURN NEXT is((t.run('admin', 'SELECT core.months()')).code, '42501', 'not for the sysadmin');
+END
+$$;
+
+CREATE FUNCTION test."F3-30 an entry's seal for every reader, its history for the auditor"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e bigint;
+  r jsonb;
+BEGIN
+  PERFORM t.today('2025-06-29');
+  e := t.posted('2025-06-05', 80);
+  SET CONSTRAINTS ALL IMMEDIATE;
+  r := t.must('aya', format('SELECT core.entry_story(%s)', e))::jsonb;
+  RETURN NEXT is(r #>> '{seal,hash}', (SELECT encode(s.hash, 'hex') FROM core.entry_seal s WHERE s.entry_id = e), 'its seal');
+  RETURN NEXT is(ARRAY[r ->> 'maker', r ->> 'checker'], ARRAY['Aya', 'Ilyas'], 'who made and who validated it');
+  RETURN NEXT is((SELECT jsonb_agg(x ->> 'action') FROM jsonb_array_elements(t.must('omar', format('SELECT core.entry_audit(%s)', e))::jsonb) x)::text ~ 'draft_submit.*entry_validate',
+                 true, 'its draft''s rows, then its own');
+  RETURN NEXT is((t.run('aya', format('SELECT core.entry_audit(%s)', e))).code, '42501', 'the accountant reads no audit row');
+  RETURN NEXT is((t.run('ilyas', format('SELECT core.entry_audit(%s)', e))).code, '42501', 'nor the finance manager');
+  RETURN NEXT is((t.run('admin', format('SELECT core.entry_story(%s)', e))).code, '42501', 'the sysadmin reads no entry');
+END
+$$;

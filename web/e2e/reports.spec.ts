@@ -12,7 +12,7 @@ const POLICY = /Content-Security-Policy "([^"]+)"/.exec(readFileSync('../caddy/C
 
 async function open(page: Page, db: string, who: readonly [string, string], at = '/reports'): Promise<Api> {
   await page.context().clearCookies();
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: 'wait' });
   const api = await serveBooks(page, db, ...who);
   // the file engines run under the policy the app is served with (P1.7)
   await page.route((u) => u.pathname === at, async (route) => { const r = await route.fetch(); await route.fulfill({ response: r, headers: { ...r.headers(), 'content-security-policy': POLICY } }); });

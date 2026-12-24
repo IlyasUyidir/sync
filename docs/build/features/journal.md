@@ -2,11 +2,11 @@
 
 Touches: `core/ledger.md`, `core/drafts.md`, `features/invoices.md`, `platform/frontend.md`
 
-SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reason`, `core_journal_month_reverses`, `core_journal_lines`, `core_journal_lines_fixes`, `core_account_month`, `core_journal_lines_finite`, `core_draft_editor`, `core_journal_invoice`
+SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reason`, `core_journal_month_reverses`, `core_journal_lines`, `core_journal_lines_fixes`, `core_account_month`, `core_journal_lines_finite`, `core_draft_editor`, `core_journal_invoice`, `core_journal_any_month`
 
 ## F3 Journal
 
-- F3.1: The screen shows the month of the books' day (G3.3), from `core.journal_month()`. Tabs: All, then each active journal in the order purchases, sales, bank, cash, general, opening, each with the count of the month's entries and drafts in it; a journal only for the system (the opening journal) shows only in a month that holds its rows. A tab filters the day strip and the week; the header and the week's counts stay the month's.
+- F3.1: The screen shows the month of the books' day (G3.3), or another one picked (F3.27), from `core.journal_month(on_date)`. Tabs: All, then each active journal in the order purchases, sales, bank, cash, general, opening, each with the count of the month's entries and drafts in it; a journal only for the system (the opening journal) shows only in a month that holds its rows. A tab filters the day strip and the week; the header and the week's counts stay the month's.
 - F3.2: Filters: journal, period or date range, account (number or prefix), party, status, amount range, text (label, piece ref, entry ref).
 - F3.3: Pages of 50 rows, keyset pagination, indexed.
 - F3.4: First page of a filter over 50 000 lines in under 1 second.
@@ -32,6 +32,8 @@ SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reaso
 - F3.24: "From a template", from a new draft: the templates of C7.29, each drawn as the T it books; its fields (party, date, piece reference, label, then its accounts, amounts and TVA codes); the lines it gives (`core.template_check`) before anything is written. Another template keeps the date, the reference, the label, the amounts with their code, an account it takes, and the party when it is of the same kind; it asks before it drops anything else typed or picked. "Blank draft" goes back with the date, the reference and the label; it asks first when anything else was typed or picked, as "Make the draft" does when lines were typed by hand before. "Make the draft" is one `core.draft_from_template`, and the editor opens on it (one that cannot be opened shows in the panel, and is not made again): the draft keeps its template, and with it the checks that go by it (an advance stays one).
 - F3.25: Another screen may open the Journal on one row, a draft or an entry (`d` or `e`, then its id) with its date: a draft, or an entry of the month, is picked as if by hand; an entry of another month opens in the List's panel (F3.22).
 - F3.26: A draft of an invoice or of a credit note names it (`meta.inv.invoice_id`), in the month's rows and in those of other months: "Edit" opens it in Invoices, where its lines are changed (F4.12), not in the line editor. A payment's draft names none and stays in the Journal.
+- F3.27: The month button of a header lists the months of the fiscal years up to the books' day, the latest first (`core.months()`, asked for as the list opens). In the Journal it changes the month, from its opening row, and the list's period with it; what is typed and not saved is left as F3.7 says. Close and Reports change their own. Home, Inbox, Invoices and Bank always show today: there the list says "Open in the Journal" and does so.
+- F3.28: In the panel, the document's name opens it in place of the lines, and an entry's names and time open its seal and history: who wrote and who stamped it and when, its seal's number and hash, a link to its invoice (`core.entry_story(entry_id)`, books readers), and for the `auditor` the audit rows of the entry and of its draft (`core.entry_audit(entry_id)`, R.36). Back shows the row again.
 
 ## Tests
 
@@ -63,3 +65,7 @@ SQL: `core_journal_month`, `core_journal_month_fixes`, `core_journal_month_reaso
 - [F3-26] an amount typed for one template is there for another; to one that takes less, back to the blank draft, or made after lines typed by hand → it asks first; a draft made and not opened is not made twice.
 - [F3-27] a draft changed in another session since it was opened, submitted or discarded untouched → `SYNC-ECR-09`, as it was; what is typed while a submit waits is not taken.
 - [F3-28] "Edit" on a sale sent back → its fields in Invoices, submitted from there; on a credit note → its lines, over its invoice; on a purchase → sent or discarded; on a payment → the line editor.
+- [F3-29] a month asked for → its rows, sums and other months' drafts, on the books' day; the months, the latest first, none after today; the sysadmin → refused.
+- [F3-30] an entry's seal, maker and checker for every books reader; its audit rows, and its draft's, for the auditor alone.
+- [F3-31] the browser: May picked in the Journal, the list on May, June again; April picked in Bank → the Journal on April.
+- [F3-32] the browser: an entry's seal, document and invoice from its panel; its history shows to the auditor, not to the finance manager.

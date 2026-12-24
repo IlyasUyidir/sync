@@ -8,6 +8,7 @@ import { initials } from '../session/session';
 export type Line = { account_no: string; account: string; label: string | null; tax_code: string | null; debit: Amount; credit: Amount };
 export type Row = {
   key: string; kind: 'entry' | 'draft'; journal: string; date: IsoDate; number: string | null; piece_ref: string | null;
+  document_id?: string | null;
   label: string; party: string | null; status: string; receipt: boolean; document: string | null; debit: Amount;
   credit: Amount; balanced: boolean; amount: Amount; difference: Amount; maker: string | null; checker: string | null; validated_at: string | null;
   checkers: string[] | null; reversed_by: string | null; reverses: string | null; reverses_id: number | string | null; maker_id: string | null; draft_id: string | null;

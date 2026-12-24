@@ -94,7 +94,7 @@ function jobTile(head: string, j: Job) {
     <Tile head={head} side="last run" figure={j === null ? '—' : STATUS[j.status]}
       foot={j === null ? ['Never run'] : [
         j.finished_at ? { label: '', at: j.finished_at } : '',
-        j.last_ok_at ? { label: 'last ok', at: j.last_ok_at } : 'never ok',
+        ...(j.status === 'ok' ? [] : [j.last_ok_at ? { label: 'last ok', at: j.last_ok_at } : 'never ok']),
       ]} />
   );
 }

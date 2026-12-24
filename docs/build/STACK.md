@@ -29,7 +29,7 @@ One item per line. Versions are exact. Rules: INDEX.md.
 - I.6: `node:26.12.1-alpine@sha256:40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64c74f80497af48797`: stage 2 of `caddy/Dockerfile`, running `npm ci` and `npm run build` in `web/`.
 - I.7: `caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b`: final stage of `caddy/Dockerfile` (service `web`), with the stage 1 binary and the stage 2 `web/dist`.
 - I.8: `ghcr.io/amacneil/dbmate:2.38.0@sha256:3937d2826e8189ed1f8cd58331f1f0711721ee10ac4c3d5d5f754fbe37e851ff`: service `migrate`.
-- I.9: `postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d`: base of `jobs/Dockerfile`, which adds `supercronic` and `jq` with `apk add --no-cache` and copies `/usr/local/bin/dbmate` from I.8.
+- I.9: `postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d`: base of `jobs/Dockerfile`, which adds `age`, `flock`, `jq`, `supercronic` and `tzdata` with `apk add --no-cache`: services `jobs`, `restore` and `test-jobs`.
 - I.10: `mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5`: CI job running the end-to-end tests.
 
 ## W Web packages (`web/package.json`)

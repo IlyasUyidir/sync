@@ -7,7 +7,7 @@ const ILYAS = ['ilyas@sync-demo.ma', 'Ilyas-demo-2025'] as const;
 
 async function openJournal(page: Page, db: string, who: readonly [string, string] = AYA): Promise<Api> {
   await page.context().clearCookies();
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: 'wait' });
   const api = await serveBooks(page, db, ...who);
   await page.goto('/journal');
   await expect(page.getByText('Week of')).toBeVisible();

@@ -41,3 +41,10 @@
   background: var(--c-e7e4f6);
   color: var(--c-violet);
 }
+
+.menu-note {
+  margin: 0;
+  padding: 4px 14px 6px;
+  color: var(--c-muted);
+  font-size: var(--fs-13);
+}

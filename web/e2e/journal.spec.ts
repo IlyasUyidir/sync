@@ -8,7 +8,7 @@ const OMAR = ['omar@sync-demo.ma', 'Omar-demo-2025'] as const;
 
 async function openJournal(page: Page, db: string): Promise<Api> {
   await page.context().clearCookies();
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: 'wait' });
   const api = await serveBooks(page, db, ...ILYAS);
   await page.goto('/journal');
   await expect(page.getByText('Week of')).toBeVisible();
@@ -202,7 +202,7 @@ const lines = (page: Page) => page.getByRole('region', { name: 'Lines' }).locato
 
 async function openAs(page: Page, db: string, who: readonly [string, string]): Promise<Api> {
   await page.context().clearCookies();
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: 'wait' });
   const api = await serveBooks(page, db, ...who);
   await page.goto('/journal');
   await expect(page.getByText('Week of')).toBeVisible();
@@ -353,4 +353,74 @@ test('F3-5 an Auditor\'s session has no write action available, and the API refu
     expect([fn, r.status]).toEqual([fn, 403]);
   }
   expect(status(db, 'INV-000019')).toBe('submitted');
+});
+
+const period = (page: Page) => page.locator('.header .period');
+
+test('F3-31 the month button: another month in the Journal and back, and from Bank to a month of the Journal', async ({ page }) => {
+  const db = freshCopy('sync_june_0', 'f3_31');
+  await openJournal(page, db);
+  await period(page).click();
+  await expect(page.getByRole('menuitemradio')).toHaveText(['June 2025', 'May 2025', 'April 2025', 'March 2025', 'February 2025', 'January 2025']);
+  await expect(page.getByRole('menuitemradio', { checked: true })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(period(page)).toHaveText('May 2025');
+  await expect(page.getByRole('region', { name: 'May 2025' })).toBeVisible();
+  const may = psql(db, "SELECT count(*) FROM core.entry WHERE entry_date BETWEEN '2025-05-01' AND '2025-05-31'");
+  await expect(page.locator('.header')).toContainText(`${may} entries`);
+  // the books' day is in no other month
+  await expect(page.locator('.strip-day.today')).toHaveCount(0);
+  // the live drafts of June stand after May (F3.23)
+  await expect(page.getByTitle('June 2025, 3 drafts')).toBeVisible();
+  await page.getByRole('button', { name: 'List', exact: true }).click();
+  await expect(page.getByLabel('From', { exact: true })).toHaveValue('01/05/2025');
+  await period(page).click();
+  await page.getByRole('menuitemradio', { name: 'June 2025' }).click();
+  await page.getByRole('button', { name: 'Month', exact: true }).click();
+  await expect(page.locator('.header')).toContainText('3 drafts');
+
+  await page.getByRole('link', { name: 'Bank' }).click();
+  await expect(page.getByRole('heading', { name: 'Bank', level: 1 })).toBeVisible();
+  await period(page).click();
+  await expect(page.getByRole('menu')).toContainText('Open in the Journal');
+  await page.getByRole('menuitem', { name: 'April 2025' }).click();
+  await expect(page.getByRole('heading', { name: 'Journal', level: 1 })).toBeVisible();
+  await expect(period(page)).toHaveText('April 2025');
+});
+
+test('F3-32 an entry opens its seal, its invoice and its document in the panel; its history, for the auditor alone', async ({ page }) => {
+  const db = freshCopy('sync_june_0', 'f3_32');
+  await openJournal(page, db);
+  const [id, ref, hash] = psql(db, `SELECT e.id || ' ' || e.ref || ' ' || encode(s.hash, 'hex') FROM core.entry e JOIN core.entry_seal s ON s.entry_id = e.id
+    WHERE e.entry_date >= '2025-06-01' AND e.meta #>> '{inv,invoice_id}' IS NOT NULL ORDER BY e.id LIMIT 1`).split(' ') as [string, string, string];
+  psql(db, `SET session_replication_role = replica; UPDATE core.entry SET document_id = (SELECT id FROM core.document ORDER BY created_at LIMIT 1) WHERE id = ${id}`);
+  await page.reload();
+  const open = async () => {
+    await page.locator('.strip-day').nth(Number(psql(db, `SELECT extract(day FROM entry_date) FROM core.entry WHERE id = ${id}`)) - 1).click();
+    await page.getByRole('button', { name: new RegExp(`^${ref} `) }).click();
+  };
+  await open();
+  await panel(page).getByTitle('Seal and history').click();
+  const story = page.getByRole('article', { name: `Seal and history of ${ref}` });
+  await expect(story.getByTitle(hash)).toBeVisible();
+  await expect(story).toContainText('WrittenAya');
+  await expect(story).toContainText('StampedIlyas');
+  await expect(story.getByRole('heading', { name: 'History' })).toHaveCount(0);
+  await story.getByRole('button', { name: `Back to ${ref}` }).click();
+  await panel(page).getByTitle('See the document').click();
+  await expect(page.getByRole('article', { name: `Document of ${ref}` }).getByRole('img')).toBeVisible();
+  await page.getByRole('button', { name: `Back to ${ref}` }).click();
+  await panel(page).getByTitle('Seal and history').click();
+  await page.getByRole('link', { name: 'Open its invoice' }).click();
+  await expect(page.getByRole('heading', { name: 'Invoices', level: 1 })).toBeVisible();
+
+  await page.context().clearCookies();
+  await page.unrouteAll({ behavior: 'wait' });
+  await serveBooks(page, db, ...OMAR);
+  await page.goto('/journal');
+  await open();
+  await panel(page).getByTitle('Seal and history').click();
+  await expect(story.getByRole('heading', { name: 'History' })).toBeVisible();
+  await expect(story.getByRole('listitem').last()).toContainText('Entry validate');
 });

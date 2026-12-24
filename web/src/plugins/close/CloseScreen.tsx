@@ -116,7 +116,8 @@ export function CloseScreen({ session }: { session: Session }) {
     <>
       <Header title="Close" headline="" period={monthYear(month?.starts_on ?? year.ends_on)} figures={
         <div className="cl-count"><span>{done}</span><span>{`/${page.checks.length}`}</span><span>checks showing =</span></div>
-      } />
+      } periods={{ options: page.months.map((m) => ({ value: String(m.id), label: monthYear(m.starts_on) })), value: String(month?.id ?? ''),
+        onPick: (id) => { const m = page.months.find((x) => String(x.id) === id); if (m) pick({ period_id: m.id, year_id: null }); } }} />
       {page.years.length > 1 ? (
         <div className="cl-years" role="tablist" aria-label="Year">{page.years.map((y) => <button key={y.id} type="button" role="tab" aria-selected={y.id === year.id} onClick={() => { if (y.id !== year.id) pick({ period_id: null, year_id: y.id }); }}>{y.label}</button>)}</div>
       ) : null}

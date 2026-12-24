@@ -15,7 +15,7 @@ const submitted = (db: string) => psql(db, `SELECT d.id || ':' || d.version FROM
 
 async function openHome(page: Page, db: string): Promise<Api> {
   await page.context().clearCookies();
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: 'wait' });
   const api = await serveBooks(page, db, ...ILYAS);
   await page.goto('/home');
   await expect(drafts(page)).toBeVisible();

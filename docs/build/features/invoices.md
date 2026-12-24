@@ -2,7 +2,7 @@
 
 Touches: `core/drafts.md`, `core/ledger.md`, `core/rules-engine.md`, `features/inbox.md`, `features/journal.md`, `features/shell.md`, `features/tva.md`, `features/exports.md`
 
-SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `inv_remind_party`, `inv_advance_whole`, `inv_advance_money`, `inv_screen`, `inv_aged_balance`, `inv_invoice_form`, `inv_settle`, `inv_leaving`, `inv_file`
+SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `inv_remind_party`, `inv_advance_whole`, `inv_advance_money`, `inv_screen`, `inv_aged_balance`, `inv_invoice_form`, `inv_settle`, `inv_leaving`, `inv_file`, `inv_credit_cents`
 
 ## F4 Invoices, payments, matching
 
@@ -18,7 +18,7 @@ SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `in
 - F4.10: A document mixing supplies and an asset gives a purchase invoice plus a `PUR_ASSET` draft; the duplicate-piece warning is expected.
 - F4.11: Writing or changing an invoice regenerates its draft with the engine, dated on the posting date, at the TVA rates of the invoice date (a credit note: of the credited invoice's date): journal `VTE` or `ACH`, base line per (account, code), tax line per code, one TTC line on 3421 or 4411 with the party; `meta.inv`.
 - F4.12: Invoice draft lines (account, party, label, TVA code, amounts), journal or date edited by hand → submit refused (`SYNC-INV-05`).
-- F4.13: Purchases: a code's tax may be the printed amount (`inv.tax_override`, purchase kinds only, C6.38).
+- F4.13: Purchases: a code's tax may be the printed amount (`inv.tax_override`, C6.38), typed for purchase kinds only.
 - F4.14: Supplier without ICE → not deductible, whatever the `deductible` flag: TTC on the expense, no 34552 line, badge.
 - F4.15: A purchase has a `deductible` flag (default true; always true on sales); false → not deductible as F4.14. A purchase credit note gives back a deduction only if its purchase's entry has a deductible tax line (F6.24): its own flag follows, whatever is given.
 - F4.16: An invoice and its items cannot change once its draft is submitted (`SYNC-INV-01`); editable again only after reject or withdraw; never once posted.
@@ -95,6 +95,7 @@ SQL: `inv`, `inv_fixes`, `inv_draft_label`, `inv_piece_ref`, `inv_reminder`, `in
 - F4.87: A purchase's draft in `draft` or `rejected`, opened by its maker, goes as it is or is discarded: it is typed from its paper, which waits in the Inbox again (F2.4).
 - F4.88: `inv.invoice_file(invoice_id)`: caller books readers; what an invoice's PDF prints (F11.8), for a numbered sale or credit note only (any other → not found): seller and customer from the snapshot (F4.21), the items, each TVA code's base, rate (at the date that picked it, F4.11) and tax as posted, the totals, the invoice a credit note credits, and whether it was reversed (printed "Cancelled").
 - F4.89: `inv.papers(invoice_id)`: caller books readers; the numbered papers of a sale: itself and its credit notes. The invoice opened (F4.79) exports each as PDF (F11.18).
+- F4.90: Credited in pieces, an invoice is credited to the cent: per TVA code, a credit note takes the part of the invoice's tax for the base credited so far, itself included, less the tax of the other credit notes that count (F4.22); the one that credits the last of the base takes all the tax left. Kept in `inv.tax_override` when it is not what the rate alone gives; a printed tax stands, and so does the rate's where the difference is above C6.38.
 
 ## Error codes
 
@@ -216,3 +217,4 @@ Code · HTTP · message.
 - [F4-86] a purchase whose reversal waits → no payment (`SYNC-INV-20`), no credit note (`SYNC-INV-15`), neither made nor shown as possible, and it is left out of a payment of another; the reversal discarded → both again.
 - [F4-87] a credit note that leaves 600,00 unapplied beside an open sale of 600,00 → offered as a credit, a payment of the same amount as a payment.
 - [F4-88] an invoice at three TVA codes and its credit note → each code's rate, base and tax and the totals as posted, the customer as sent; a draft → not found and no paper; the administrator → refused.
+- [F4-89] 3 × 33,33 at T20 credited one by one → 40,00, 39,99 and 40,00, the last told before it is made; ten notes of 0,03, 3 × 33,32, a purchase, one not deductible → `cancelled`, nothing open; a tax typed for a sale's credit note → refused.

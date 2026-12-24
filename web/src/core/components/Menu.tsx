@@ -3,17 +3,23 @@ import './menu.css';
 
 export type Item = { value: string; label: string; checked?: boolean };
 
-/** A button and the list it opens: arrows, Enter and Escape, or the mouse. `checked` items are one choice among them. */
-export function Menu({ name, className, children, items, onPick, disabled = false }: { name: string; className: string; children: ReactNode; items: Item[]; onPick: (value: string) => void; disabled?: boolean }) {
+/** A button and the list it opens: arrows, Enter and Escape, or the mouse. `checked` items are one choice among them; `note`: a
+ * word above them; `onOpen`: items asked for only then, which take the focus once they come. */
+export function Menu({ name, className, children, items, onPick, disabled = false, note, onOpen }: {
+  name: string; className: string; children: ReactNode; items: Item[]; onPick: (value: string) => void; disabled?: boolean; note?: string; onOpen?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return undefined;
-    (box.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? box.current?.querySelector<HTMLElement>('.menu-list > button'))?.focus();
     const out = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('mousedown', out);
     return () => { document.removeEventListener('mousedown', out); };
   }, [open]);
+  const count = items.length;
+  useEffect(() => {
+    if (open && count) (box.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? box.current?.querySelector<HTMLElement>('.menu-list > button'))?.focus();
+  }, [open, count]);
   const close = () => { setOpen(false); box.current?.querySelector<HTMLElement>(':scope > button')?.focus(); };
   const key = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { close(); return; }
@@ -26,9 +32,9 @@ export function Menu({ name, className, children, items, onPick, disabled = fals
   };
   return (
     <div className="menu" ref={box} onKeyDown={open ? key : undefined}>
-      <button type="button" className={className} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => { setOpen(!open); }}>{children}</button>
+      <button type="button" className={className} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => { if (!open) onOpen?.(); setOpen(!open); }}>{children}</button>
       {open ? (
-        <div className="menu-list" role="menu" aria-label={name}>{items.map((o) => (
+        <div className="menu-list" role="menu" aria-label={name}>{note ? <p className="menu-note">{note}</p> : null}{items.map((o) => (
           <button key={o.value} type="button" role={o.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={o.checked} tabIndex={-1} onClick={() => { close(); onPick(o.value); }}>{o.label}</button>
         ))}</div>
       ) : null}

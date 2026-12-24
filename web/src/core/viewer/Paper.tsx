@@ -14,13 +14,13 @@ const MOST_PIXELS = 16_000_000;
 type Shown = { url: string; pdf: Pdf | null; pages: number };
 type State = { kind: 'loading' } | { kind: 'open'; file: Shown } | { kind: 'unreadable'; url: string } | { kind: 'missing'; why: Said };
 
-const fit = (s: Size) => Math.min(ROOM.width / s.width, ROOM.height / s.height);
+const fit = (s: Size, room: Size) => Math.min(room.width / s.width, room.height / s.height);
 /** From close, a page is 2.4 times as large; a small one, whose text reads already, less. */
-const scaleOf = (s: Size, near: boolean) => fit(s) * (near ? Math.min(2.4, Math.max(1.5, 1.5 / fit(s))) : 1);
+const scaleOf = (s: Size, near: boolean, room: Size) => fit(s, room) * (near ? Math.min(2.4, Math.max(1.5, 1.5 / fit(s, room))) : 1);
 
 /** F2.14: a document of the books on screen: an image, or a page of a PDF drawn on a canvas. Its bytes stay in the page
- * (F2.15). `foot`: what stands under it beside its tools. */
-export function Paper({ id, name, foot, off = false }: { id: string; name: string; foot: string; off?: boolean }) {
+ * (F2.15). `foot`: what stands under it beside its tools; `room`: the most a whole page takes. */
+export function Paper({ id, name, foot, off = false, room = ROOM }: { id: string; name: string; foot: string; off?: boolean; room?: Size }) {
   const [state, setState] = useState<State>({ kind: 'loading' });
   const [page, setPage] = useState(1);
   // where the page is looked at from close, as parts of its width and height
@@ -59,16 +59,16 @@ export function Paper({ id, name, foot, off = false }: { id: string; name: strin
     if (!pdf) return undefined;
     let left = false;
     pdf.size(page).then(async (s) => {
-      const scale = scaleOf(s, near);
+      const scale = scaleOf(s, near, room);
       const drawn = await pdf.draw(page, Math.min(scale * window.devicePixelRatio, Math.sqrt(MOST_PIXELS / (s.width * s.height))));
       if (left) return;
       setSize(s);
       canvas.current?.replaceChildren(drawn);
     }).catch(() => { if (!left) setState((x) => (x.kind === 'open' ? { kind: 'unreadable', url: x.file.url } : x)); });
     return () => { left = true; };
-  }, [pdf, page, near]);
+  }, [pdf, page, near, room]);
 
-  const scale = size ? scaleOf(size, near) : 0;
+  const scale = size ? scaleOf(size, near, room) : 0;
   const shape = (el: HTMLElement | null) => {
     if (!el || !size) return;
     el.style.setProperty('--w', `${Math.round(size.width * scale)}px`);

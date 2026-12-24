@@ -18,9 +18,13 @@ BEGIN
     ('a@sync.test', '10.0.0.1', 3, now() - interval '2 days', NULL),
     ('b@sync.test', '10.0.0.1', 5, now() - interval '2 days', now() - interval '20 hours'),
     ('c@sync.test', '10.0.0.1', 1, now() - interval '1 hour', NULL);
+  INSERT INTO ops.job_run (job, started_at, finished_at, status) VALUES
+    ('log_ingest', now() - interval '8 days', now() - interval '8 days', 'ok'), ('log_ingest', now() - interval '6 days', now() - interval '6 days', 'ok'),
+    ('backup', now() - interval '400 days', now() - interval '400 days', 'ok');
   audits := (SELECT count(*) FROM core.audit_log);
   r := t.must('sync_ops', 'SELECT ops.purge()');
-  RETURN NEXT is(r, '{"tech_log": 1, "sessions": 2, "login_guard": 1}'::jsonb, 'counts');
+  RETURN NEXT is(r, '{"tech_log": 1, "sessions": 2, "login_guard": 1, "log_ingest": 1}'::jsonb, 'counts');
+  RETURN NEXT is((SELECT string_agg(job, ',' ORDER BY job) FROM ops.job_run), 'backup,log_ingest', 'a week of log ingests, every other run');
   RETURN NEXT is((SELECT string_agg(message, ',') FROM ops.tech_log), 'kept', 'the newer log stays');
   RETURN NEXT is((SELECT string_agg(encode(refresh_hash, 'hex'), ',' ORDER BY created_at) FROM core.session WHERE user_id = u),
                  encode(sha256('c'), 'hex') || ',' || encode(sha256('d'), 'hex'), 'sessions ended within 90 days stay');

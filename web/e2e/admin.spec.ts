@@ -9,7 +9,7 @@ const OMAR = ['omar@sync-demo.ma', 'Omar-demo-2025'] as const;
 
 async function open(page: Page, db: string, who: readonly [string, string], at: string): Promise<Api> {
   await page.context().clearCookies();
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: 'wait' });
   const api = await serveBooks(page, db, ...who);
   await page.goto(at);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -21,6 +21,8 @@ const field = (page: Page, name: string) => page.getByLabel(name, { exact: true 
 test('F1-13 a user is made, given another role, signed out, given a password, deactivated, each with its reason', async ({ page }) => {
   test.setTimeout(120_000);
   const db = freshCopy('sync_june_0', 'f1_13');
+  // C1.20: a checkpoint made over half an hour ago holds idle sessions; the ones of this test are in use
+  psql(db, 'UPDATE core.session SET last_refresh_at = now()');
   await open(page, db, ADMIN, '/users');
   await button(page, 'New user').click();
   await field(page, 'Name').fill('Salma Idrissi');

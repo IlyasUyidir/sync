@@ -1,4 +1,6 @@
-import { Navigate, Outlet, useLocation, useOutletContext } from 'react-router';
+import { useEffect } from 'react';
+import { Navigate, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
+import { onMonth, type ToMonth } from './month';
 import { NotAllowed } from './Pages';
 import { Rail } from './rail/Rail';
 import { allowed, screenOf } from './routes';
@@ -10,6 +12,8 @@ import './shell.css';
 export function Shell() {
   const state = useAuth();
   const { pathname } = useLocation();
+  const go = useNavigate();
+  useEffect(() => { onMonth((month) => { void go('/journal', { state: { month } satisfies ToMonth }); }); }, [go]);
   if (state.kind === 'loading') return null;
   if (state.kind !== 'in') return <Navigate to="/" replace state={{ from: pathname }} />;
   const session = state.session;

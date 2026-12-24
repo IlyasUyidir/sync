@@ -15,6 +15,7 @@ import { DraftEditor } from './DraftEditor';
 import { hasOwn, isBlank, isDirty, newWork, openedWork, templateStep, type Form, type Opened, type TypedTemplate, type Work } from './draft';
 import { JournalList, noFilters, type Filters, type ListAt, type ListLine } from './JournalList';
 import { MonthBeside, MonthsBeside } from './OtherMonths';
+import { PaperCard, StoryCard } from './Story';
 import { barHeight, dayOf, isOpening, Item, LineRows, pendingStrikes, piece, weekday, WEEKDAYS, type Back, type Line, type Month, type Row, type ToInvoice } from './rows';
 import { TemplateStep } from './TemplateStep';
 import './journal.css';
@@ -42,7 +43,6 @@ const waitsReversal = (rows: Row[], r: Row) => r.kind === 'entry'
 
 /** The rows the books show: the month's, and the live drafts of other months (F3.23). */
 const shownRows = (m: Month | undefined): Row[] => (m ? [...m.rows, ...m.others] : []);
-const inBooks = (f: (r: Row) => boolean) => shownRows(peek<Month>('core', 'journal_month')).some(f);
 
 /** F3.18: who made it, and who validates it (a draft: the finance managers who may, R.6). A new draft has only its maker. */
 function who(r: Row | null, by?: Session): string {
@@ -55,10 +55,17 @@ function who(r: Row | null, by?: Session): string {
 /** F3.25: the row another screen opens the Journal on: a draft (`d` and its id) or an entry (`e` and its id), and its date. */
 export type At = { row: string; date: IsoDate };
 
-export function JournalScreen({ session, at = null }: { session: Session; at?: At | null }) {
+export function JournalScreen({ session, at = null, on = null }: { session: Session; at?: At | null; on?: IsoDate | null }) {
   // an entry of another month shows in the List's panel, which reads any entry (F3.22)
   const elsewhere = at !== null && at.row.startsWith('e') && at.date.slice(0, 7) !== session.today.slice(0, 7);
-  const m = useRpc<Month>('core', 'journal_month');
+  // F3.27: the month picked; none, the books' day's
+  const [picks, setPicks] = useState<IsoDate | null>(on);
+  const monthArgs = picks ? { on_date: picks } : undefined;
+  const books = useRpc<Month>('core', 'journal_month', monthArgs);
+  const [last, setLast] = useState(books);
+  if (books && books !== last) setLast(books);
+  const m = books ?? last;
+  const inBooks = (f: (r: Row) => boolean) => shownRows(peek<Month>('core', 'journal_month', monthArgs)).some(f);
   const [journal, setJournal] = useState(ALL);
   const [picked, setPicked] = useState<string | null>(at?.row ?? null);
   const [day, setDay] = useState<number | null>(null);
@@ -77,9 +84,11 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
   // row that takes the focus once the T is left (P9.9): the one it was opened from, or the first on its account
   const [tAccount, setTAccount] = useState<{ no: string; line: number; key: string; date: IsoDate } | null>(null);
   const [back, setBack] = useState<Back>(null);
+  // F3.28: what the panel shows of its row in place of it: its seal and history, or its document
+  const [shows, setShows] = useState<{ what: 'story' | 'paper'; key: string } | null>(null);
   const t = useRpc<AccountMonth>('core', 'account_month', tAccount ? { account_no: tAccount.no, on_date: tAccount.date } : null);
   // P8.7: while the books are read again, what shows may be old: nothing is picked on it
-  const reading = useReading();
+  const reading = useReading() || books === undefined;
   // F3.7: the draft on the desk, what it chooses from, the view it is left for once its maker says so, and why one did not open
   const work = useWork();
   const writes = session.role === 'accountant';
@@ -106,7 +115,7 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
     };
     if (unsaved) setLeaving({ next: go }); else go();
   }, writes && form !== undefined && m !== undefined);
-  const month = monthName(m?.as_of ?? session.today);
+  const month = monthName(m?.from ?? session.today);
   if (!m) return <Header title="Journal" headline="" period={monthYear(session.today)} />;
 
   const rows = m.rows;
@@ -123,10 +132,10 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
   // F3.23: a draft of another month shows its months in place of the week; no day of the strip is then the picked one
   const beside = selected && selected.date < m.from ? 'before' : selected && selected.date > m.to ? 'after' : null;
   const others = { before: m.others.filter((r) => r.date < m.from), after: m.others.filter((r) => r.date > m.to) };
-  const selDay = beside ? 0 : (lost ? null : day) ?? (selected ? dayOf(selected.date) : dayOf(m.as_of));
-  const today = dayOf(m.as_of);
+  const today = m.as_of >= m.from && m.as_of <= m.to ? dayOf(m.as_of) : 0;
+  const selDay = beside ? 0 : (lost ? null : day) ?? (selected ? dayOf(selected.date) : today || 1);
   const days = dayOf(m.to);
-  const leaveT = (to: Back) => { setTAccount(null); setBack(to); };
+  const leaveT = (to: Back) => { setTAccount(null); setShows(null); setBack(to); };
   const pick = (d: number) => {
     if (reading) return;
     const first = rows.find((r) => dayOf(r.date) === d && shown(r));
@@ -165,6 +174,8 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
     && panelRow.lines.some((l) => l.account_no === tAccount.no);
   const loadingRow = view === 'list' && linePick !== null && lineEntry === undefined;
   if (tAccount && !reading && !loadingRow && !tHolds) leaveT(null);
+  const panelShows = shows && panelRow?.key === shows.key && (shows.what === 'story' ? panelRow.kind === 'entry' : panelRow.document_id) ? shows.what : null;
+  const show = (what: 'story' | 'paper') => { if (panelRow && !reading) { close(); leaveT(null); setShows({ what, key: panelRow.key }); } };
   const openT = (no: string, line: number) => {
     if (panelRow && !reading) { close(); setTAccount({ no, line, key: panelRow.key, date: panelRow.date }); }
   };
@@ -192,7 +203,7 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
     void act('validate', [async () => {
       made.push(`e${await rpcId('core', 'draft_approve', { id: r.draft_id, version: r.version })}`);
       willStrike(r);
-    }], () => made.every((k) => peek<Month>('core', 'journal_month')?.rows.some((x) => x.key === k) ?? false), { refusalRereads: true })
+    }], () => made.every((k) => peek<Month>('core', 'journal_month', monthArgs)?.rows.some((x) => x.key === k) ?? false), { refusalRereads: true })
       .then(() => { if (made.length) { setJust(made); setPicked(made[0] ?? null); } });
   };
   // F3.9: Send back, with its reason, at the version the panel shows; the draft stays, sent back (C7.1)
@@ -247,6 +258,11 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
     if (outcome.busy) return;
     if (unsaved) setLeaving({ next });
     else next();
+  };
+  // F3.27: another month, from its opening row; the list's period follows it
+  const toMonth = (to: IsoDate) => {
+    if (reading) return;
+    leave(() => { if (work) shut(null); setPicks(to); setPicked(null); setDay(null); setFilters(null); setListAt(null); setLinePick(null); setSkipped([]); close(); leaveT(null); });
   };
   const backFrom = (w: Work) => { leave(() => { shut(w.id === null ? 'new' : 'edit'); }); };
   // what is typed while a call takes the draft off the desk, or reads it again, would go with it, unsaid: nothing is typed until
@@ -342,7 +358,7 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
 
   return (
     <>
-      <Header title="Journal" headline={m.drafts ? `${plural(m.count, 'row', 'rows')}, ${plural(m.drafts, 'draft', 'drafts')}` : plural(m.count, 'entry', 'entries')} period={monthYear(m.as_of)} figures={
+      <Header title="Journal" headline={m.drafts ? `${plural(m.count, 'row', 'rows')}, ${plural(m.drafts, 'draft', 'drafts')}` : plural(m.count, 'entry', 'entries')} period={monthYear(m.from)} month={{ value: m.from, onPick: toMonth }} figures={
         <Pair left={{ value: formatAmount(m.debit), label: 'Debit' }} right={{ value: formatAmount(m.credit), label: 'Credit' }}
           mark={m.balanced ? <span className="pair-mark" role="img" aria-label="Debit equals credit"><EqualsIcon size={20} stroke="2.4" /></span> : null} />
       } />
@@ -386,7 +402,7 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
               at={listAt} onAt={setListAt} reading={reading} picked={linePick?.entry_key ?? null} onPick={(l) => { if (!reading) { setLinePick(l); close(); leaveT(null); } }} />
           </div>
         ) : (
-        <section className="cal" aria-label={monthYear(m.as_of)}>
+        <section className="cal" aria-label={monthYear(m.from)}>
           <div className="cal-head">
             <span className="cal-month">{month}</span>
             <span className="cal-line">{`${plural(m.count, 'row', 'rows')}, ${plural(m.drafts, 'draft', 'drafts')} waiting`}</span>
@@ -417,7 +433,7 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
             </div>
           </div>
           <div className="cal-rule"></div>
-          {beside ? <MonthsBeside rows={others[beside].filter((r) => shown(r) || r === selected)} year={m.as_of.slice(0, 4)} selected={selected} onPick={choose} /> : <>
+          {beside ? <MonthsBeside rows={others[beside].filter((r) => shown(r) || r === selected)} year={m.from.slice(0, 4)} selected={selected} onPick={choose} /> : <>
           <div className="week-head">
             <span className="week-title">{`Week of ${wStart} ${month}`}</span>
             <span className="week-sub">{`${plural(inWeek.length, 'row', 'rows')}, ${plural(inWeek.filter((r) => r.kind === 'draft').length, 'draft', 'drafts')}`}</span>
@@ -447,13 +463,15 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
         <aside aria-label="Selected entry" className="sel">
           {t && panelRow && tAccount && tHolds ? (
             <AccountT a={t} from={piece(panelRow) || panelRow.label} onBack={() => { if (!reading) leaveT({ no: tAccount.no, line: tAccount.line }); }} onPick={pickMovement} onList={() => { listOf(t); }} />
-          ) : view === 'list' ? (panelRow && lineEntry ? (
-            <Panel r={lineEntry} back={back} onAccount={openT} today={m.as_of} canValidate={false} canReverse={canReverse} stamped={false}
+          ) : panelRow && panelShows === 'story' ? <StoryCard r={panelRow} session={session} onBack={() => { leaveT(null); }} />
+          : panelRow && panelShows === 'paper' ? <PaperCard r={panelRow} onBack={() => { leaveT(null); }} />
+          : view === 'list' ? (panelRow && lineEntry ? (
+            <Panel r={lineEntry} back={back} onAccount={openT} onShow={show} today={m.as_of} canValidate={false} canReverse={canReverse} stamped={false}
               waiting={waitsReversal(all, lineEntry)} asking={asking?.key === lineEntry.key && askable(asking.what, lineEntry) ? asking.what : null}
               reason={reason} busy={busy} onReason={setReason} onAsk={(what) => ask(what, lineEntry)} onCancel={close}
               onValidate={() => undefined} onSendBack={() => undefined} onReverse={() => reverse(lineEntry)} mine={false} focusEdit={false} onEdit={() => undefined} onWithdraw={() => undefined} />
           ) : null) : selected ? (
-            <Panel r={selected} back={back} onAccount={openT} today={m.as_of} canValidate={canValidate} canReverse={canReverse}
+            <Panel r={selected} back={back} onAccount={openT} onShow={show} today={m.as_of} canValidate={canValidate} canReverse={canReverse}
               stamped={stamping && just.includes(selected.key)} waiting={waitsReversal(all, selected)}
               asking={asking?.key === selected.key && askable(asking.what, selected) ? asking.what : null} reason={reason} busy={busy} onReason={setReason}
               onAsk={(what) => ask(what, selected)} onCancel={close} onValidate={() => validate(selected)}
@@ -472,10 +490,10 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
 const mirror = (lines: Line[]): Line[] => lines.map((l) => ({ ...l, debit: l.credit, credit: l.debit }));
 
 /** F3.5, F3.18: the selected entry or draft; Validate and Send back (F3.9), Reverse (F3.12). */
-function Panel({ r, today, canValidate, canReverse, stamped, waiting, asking, reason, busy, back, onAccount, onReason, onAsk, onCancel,
+function Panel({ r, today, canValidate, canReverse, stamped, waiting, asking, reason, busy, back, onAccount, onShow, onReason, onAsk, onCancel,
   onValidate, onSendBack, onReverse, mine, focusEdit, onEdit, onWithdraw }: {
   r: Row; today: IsoDate; canValidate: boolean; canReverse: boolean; stamped: boolean; waiting: boolean;
-  asking: Asking['what'] | null; reason: string; busy: boolean; back: Back; onAccount: (no: string, line: number) => void; onReason: (v: string) => void; onAsk: (what: Asking['what']) => void;
+  asking: Asking['what'] | null; reason: string; busy: boolean; back: Back; onAccount: (no: string, line: number) => void; onShow: (what: 'story' | 'paper') => void; onReason: (v: string) => void; onAsk: (what: Asking['what']) => void;
   onCancel: () => void; onValidate: () => void; onSendBack: () => void; onReverse: () => void;
   mine: boolean; focusEdit: boolean; onEdit: () => void; onWithdraw: () => void;
 }) {
@@ -504,8 +522,8 @@ function Panel({ r, today, canValidate, canReverse, stamped, waiting, asking, re
           : draft && r.date > today ? <><span>{who(r)}</span><span className="no-receipt">{`waits for ${dayOf(r.date)} ${monthName(r.date)}`}</span></>
           : draft || r.validated_at === null
             ? <span>{`${who(r)} `}waiting</span>
-            : <span>{`${who(r)} `}<span data-mask>{formatStamp(r.validated_at)}</span></span>}
-        {r.document ? <span><ClipIcon />{` ${r.document}`}</span> : null}
+            : <button type="button" title="Seal and history" onClick={() => { onShow('story'); }}>{`${who(r)} `}<span data-mask>{formatStamp(r.validated_at)}</span></button>}
+        {r.document ? <button type="button" title="See the document" onClick={() => { onShow('paper'); }}><ClipIcon />{` ${r.document}`}</button> : null}
         {draft && !r.receipt && !isOpening(r) ? <span className="no-receipt">no receipt</span> : null}
       </div>
       {/* F3.18: the reason it was sent back with (P7.12: to approve) */}
