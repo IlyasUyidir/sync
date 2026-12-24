@@ -8,7 +8,7 @@ set -eu
 
 scenario=${1:-june}
 here=$(dirname "$0")
-[ -f "$here/$scenario.sql" ] || { echo "No scenario $scenario (built: june)"; exit 1; }
+case "$scenario" in june | yearend) ;; *) echo "No scenario $scenario (june or yearend)"; exit 1 ;; esac
 case "${SYNC_CHECKPOINT:-}" in
   '' | 1) ;;
   *) echo "Only checkpoint 0 (CHECKPOINT=1) exists until the demo steps are scripted"; exit 1 ;;
@@ -31,7 +31,7 @@ PGUSER=postgres PGPASSWORD=$(cat "$secrets/postgres_password") psql -X -q -At -v
 
 if [ "${SYNC_CHECKPOINT:-}" = 1 ]; then
   PGUSER=postgres PGPASSWORD=$(cat "$secrets/postgres_password") psql -X -q -At -v ON_ERROR_STOP=1 -d postgres \
-    -c "DROP DATABASE IF EXISTS sync_${scenario}_0" -c "CREATE DATABASE sync_${scenario}_0 TEMPLATE $PGDATABASE"
+    -c 'SET client_min_messages = warning' -c "DROP DATABASE IF EXISTS sync_${scenario}_0" -c "CREATE DATABASE sync_${scenario}_0 TEMPLATE $PGDATABASE"
   echo "Checkpoint sync_${scenario}_0 kept"
 fi
 

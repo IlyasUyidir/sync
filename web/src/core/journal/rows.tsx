@@ -63,13 +63,16 @@ export function barHeight(a: Amount): string {
   return `${Math.max(8, Math.round(Math.sqrt(Number(centsForDrawing(a)) / 100) / 1.6))}px`;
 }
 
+/** F3.19: the opening entries carry every party, so they show none and need no receipt. */
+export const isOpening = (r: Row) => r.journal === 'AN';
+
 /** F3.14: a row as the week lists it, picked by its button; `stamp`: its place among the stamps of a validation (P9.6). */
 export function Item({ r, picked, stamp, onPick }: { r: Row; picked: boolean; stamp: number | null; onPick: () => void }) {
   const struck = r.reversed_by !== null;
   return (
     <button type="button" className={r.kind === 'draft' ? 'item draft' : 'item'} aria-pressed={picked} onClick={onPick}>
       <b className={struck ? 'item-piece struck' : 'item-piece'}>{piece(r)}</b>
-      <span className="item-text"><span className="item-party">{r.party ?? ''}</span> <span className="item-label">{r.label}</span></span>
+      <span className="item-text"><span className="item-party">{isOpening(r) ? '' : r.party ?? ''}</span> <span className="item-label">{r.label}</span></span>
       {struck ? <Strike entry={r.key} /> : null}
       <span className={struck ? 'item-amt struck' : 'item-amt'}>
         {stamp !== null ? (

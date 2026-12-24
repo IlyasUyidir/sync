@@ -74,7 +74,8 @@ export function tasks(b: Board, session: Session): Task[] {
     // R.6, P8.4: only a finance manager validates, and never their own drafts, which their list does not hold
     act: session.role === 'finance_manager' ? `Validate ${d.count}` : null, href: '/journal', go: 'Open in Journal', link: false,
     rows: d.rows.map((r) => {
-      const receipt = r.document || r.invoice_id !== null;
+      // F3.19: the opening entries, the only draft the system makes, need no receipt
+      const receipt = r.document || r.invoice_id !== null || r.maker_name === 'System';
       return {
         key: r.draft_id, a: r.piece_ref ?? '', b: r.label, note: receipt ? '' : 'No receipt', tone: receipt ? 'muted' : 'orange',
         amount: formatAmount(r.amount),

@@ -1,4 +1,4 @@
-.PHONY: help reset demo up e2e test test-core admin psql logs secrets docker
+.PHONY: help reset demo switch up e2e test test-core admin psql logs secrets docker
 .DEFAULT_GOAL := help
 
 SECRETS := postgres_password authenticator_password sync_ops_password sync_backup_password jwt_secret
@@ -11,6 +11,7 @@ SYNC_HOST_OF_COMPOSE = h=$$(docker compose config --format json | sed -n 's/.*"S
 help:
 	@echo "make reset   delete the local database and build it again with the june demo data (all its data is lost)"
 	@echo "make demo    load a demo scenario into a fresh database (SCENARIO=june; CHECKPOINT=1 keeps it as sync_june_0)"
+	@echo "make switch  start a demo scenario again in seconds: SCENARIO=june (steps 1 to 8) or SCENARIO=yearend (step 9)"
 	@echo "make up      start the API and the app: https://localhost (rebuilds the app when web/ changed)"
 	@echo "make e2e     run the end-to-end tests against the running stack (needs CHECKPOINT=1 once: make demo CHECKPOINT=1)"
 	@echo "make test    run the database tests, on copies of the database (one file: make test FILE=c08)"
@@ -29,13 +30,21 @@ reset: docker secrets
 # C14.19: on a database that is still in live mode (a fresh `make reset` without it). P2.11: migrate runs first (a fresh
 # volume has no tables yet; it is safe to run again). The API is stopped meanwhile: a checkpoint copies `sync`, which
 # nothing may be connected to then. If the loader fails, an API that was running runs again and make fails with its status.
+WITHOUT_API = api=$$(docker compose ps --quiet --status running api); \
+  docker compose stop api >/dev/null 2>&1 || true; \
+  $(1) && exit 0; \
+  status=$$?; [ -z "$$api" ] || docker compose start api >/dev/null 2>&1 || true; exit $$status
 demo: docker secrets
 	@docker compose up --detach --wait db
 	@docker compose run --rm -T migrate
-	@api=$$(docker compose ps --quiet --status running api); \
-	  docker compose stop api >/dev/null 2>&1 || true; \
-	  docker compose run --rm -T --entrypoint sh -e SYNC_CHECKPOINT=$(CHECKPOINT) migrate /db/demo/load.sh $(or $(SCENARIO),june) && exit 0; \
-	  status=$$?; [ -z "$$api" ] || docker compose start api >/dev/null 2>&1 || true; exit $$status
+	@$(call WITHOUT_API,docker compose run --rm -T --entrypoint sh -e SYNC_CHECKPOINT=$(CHECKPOINT) migrate /db/demo/load.sh $(or $(SCENARIO),june))
+	@$(MAKE) --no-print-directory up
+
+# C14.20: only over demo data; what was done in it since it was loaded is lost
+switch: docker secrets
+	@[ -n "$(SCENARIO)" ] || { echo "Usage: make switch SCENARIO=june, or make switch SCENARIO=yearend"; exit 1; }
+	@docker compose up --detach --wait db
+	@$(call WITHOUT_API,docker compose run --rm -T --entrypoint sh migrate /db/demo/switch.sh $(SCENARIO))
 	@$(MAKE) --no-print-directory up
 
 # P2.11: api once the migrations ran, then web

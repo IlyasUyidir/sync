@@ -224,9 +224,9 @@ BEGIN
 END
 $$;
 
--- A month's TVA return prepared by Aya, validated by Ilyas (unless nil), its filing recorded on the demo date;
--- kept as `tva-<yyyy-mm>`.
-CREATE FUNCTION pg_temp.tva_return(month date) RETURNS SETOF text
+-- A month's TVA return prepared by Aya, validated by Ilyas (unless nil), its filing recorded on the demo date unless
+-- `filed` is false; kept as `tva-<yyyy-mm>`.
+CREATE FUNCTION pg_temp.tva_return(month date, filed boolean DEFAULT true) RETURNS SETOF text
   LANGUAGE plpgsql
 AS $$
 DECLARE
@@ -239,7 +239,9 @@ BEGIN
   RETURN NEXT format('SELECT pg_temp.act(%L, %L) WHERE pg_temp.fill(%L) IS NOT NULL', 'ilyas',
                      format('SELECT core.draft_approve(d.id, d.version) FROM core.draft_entry d WHERE d.id = {%s}', k || '-draft'),
                      format('{%s}', k || '-draft'));
-  RETURN NEXT pg_temp.req('aya', format('SELECT tva.record_filing({%s}, core.today(), %L)', k, 'SIMPL-' || to_char(month, 'YYYYMM')));
+  IF filed THEN
+    RETURN NEXT pg_temp.req('aya', format('SELECT tva.record_filing({%s}, core.today(), %L)', k, 'SIMPL-' || to_char(month, 'YYYYMM')));
+  END IF;
 END
 $$;
 
@@ -255,16 +257,19 @@ BEGIN
 END
 $$;
 
+-- A month's checklist ticked by Aya.
+CREATE FUNCTION pg_temp.tick_month(month date) RETURNS SETOF text
+  LANGUAGE sql
+  RETURN pg_temp.req('aya', format('SELECT close.tick_set(%L, (SELECT id FROM core.period WHERE starts_on = %L), true, NULL)',
+                                   unnest(ARRAY['cash_counted', 'payroll_booked']), month));
+
 -- A month closed by Ilyas once Aya has ticked its checklist.
 CREATE FUNCTION pg_temp.close_month(month date) RETURNS SETOF text
   LANGUAGE plpgsql
 AS $$
-DECLARE
-  p text := format('(SELECT id FROM core.period WHERE starts_on = %L)', month);
 BEGIN
-  RETURN NEXT pg_temp.req('aya', format('SELECT close.tick_set(''cash_counted'', %s, true, NULL)', p));
-  RETURN NEXT pg_temp.req('aya', format('SELECT close.tick_set(''payroll_booked'', %s, true, NULL)', p));
-  RETURN NEXT pg_temp.req('ilyas', format('SELECT core.period_close(%s)', p));
+  RETURN QUERY SELECT * FROM pg_temp.tick_month(month);
+  RETURN NEXT pg_temp.req('ilyas', format('SELECT core.period_close((SELECT id FROM core.period WHERE starts_on = %L))', month));
 END
 $$;
 

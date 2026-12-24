@@ -510,6 +510,14 @@
   border-top: 1px solid var(--c-e4e3de);
 }
 
+.lines.wide .line {
+  grid-template-columns: minmax(0, 1fr) 88px 88px;
+}
+
+.lines.wider .line {
+  grid-template-columns: minmax(0, 1fr) 104px 104px;
+}
+
 .line-head {
   border-top: 0;
   color: var(--c-muted);
@@ -547,6 +555,7 @@ button.line-name:hover {
 
 .line-amt {
   text-align: right;
+  white-space: nowrap;
 }
 
 .difference {
