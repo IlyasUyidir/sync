@@ -8,7 +8,7 @@ const OMAR = ['omar@sync-demo.ma', 'Omar-demo-2025'] as const;
 
 async function open(page: Page, db: string, who: readonly [string, string]): Promise<Api> {
   await page.context().clearCookies();
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: 'wait' });
   const api = await serveBooks(page, db, ...who);
   await page.goto('/invoices');
   await expect(page.getByRole('region', { name: 'Aged balance' })).toBeVisible();

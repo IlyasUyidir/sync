@@ -1,16 +1,20 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useRpc } from '../api/useRpc';
 import { showBar } from '../bar';
 import { Menu } from '../components/Menu';
+import { monthYear, type IsoDate } from '../format';
 import { CalendarIcon, ChevronIcon, SearchIcon } from '../icons';
+import { openMonth } from '../month';
 import './header.css';
 
 type Periods = { options: { value: string; label: string }[]; value: string; onPick: (value: string) => void };
 
 /** Without `period`, no period button: a page that reads no books (F1.23). `figures`: the pair of figures some screens show
- * before the tools (Journal's debit and credit). `periods`: the ones the button chooses from. */
-type Props = { title: string; headline: string; period?: string | undefined; periods?: Periods; figures?: ReactNode };
+ * before the tools (Journal's debit and credit). `periods`: the ones the button chooses from; `month`: any month of the books;
+ * neither: the screen shows today, and a month opens in the Journal (F3.27). */
+type Props = { title: string; headline: string; period?: string | undefined; periods?: Periods; month?: { value: IsoDate; onPick: (month: IsoDate) => void }; figures?: ReactNode };
 
-export function Header({ title, headline, period, periods, figures }: Props) {
+export function Header({ title, headline, period, periods, month, figures }: Props) {
   return (
     <header className="header">
       <h1 className="header-title">{title}</h1>
@@ -20,12 +24,23 @@ export function Header({ title, headline, period, periods, figures }: Props) {
       <div className={figures ? 'header-tools figured' : 'header-tools'}>
         {period === undefined ? null : periods ? (
           <Menu name="Period" className="period" items={periods.options.map((o) => ({ ...o, checked: o.value === periods.value }))} onPick={periods.onPick}><CalendarIcon />{period}<ChevronIcon /></Menu>
-        ) : <button type="button" className="period"><CalendarIcon />{period}<ChevronIcon /></button>}
+        ) : <Months period={period} month={month} />}
         <button type="button" className="search" title="Search or do anything" aria-label="Search or do anything" onClick={() => { showBar(true); }}>
           <SearchIcon /><span className="search-label">Search</span><kbd>⌘K</kbd>
         </button>
       </div>
     </header>
+  );
+}
+
+/** F3.27: the months of the books, asked for as the list opens. */
+function Months({ period, month }: { period: string; month: Props['month'] }) {
+  const [asked, setAsked] = useState(false);
+  const months = useRpc<IsoDate[]>('core', 'months', asked ? undefined : null) ?? [];
+  return (
+    <Menu name="Period" className="period" onOpen={() => { setAsked(true); }} {...(month ? {} : { note: 'Open in the Journal' })}
+      items={months.map((m) => ({ value: m, label: monthYear(m), ...(month ? { checked: m.slice(0, 7) === month.value.slice(0, 7) } : {}) }))}
+      onPick={(m) => { (month?.onPick ?? openMonth)(m as IsoDate); }}><CalendarIcon />{period}<ChevronIcon /></Menu>
   );
 }
 

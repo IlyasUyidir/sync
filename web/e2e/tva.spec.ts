@@ -10,7 +10,7 @@ const OMAR = ['omar@sync-demo.ma', 'Omar-demo-2025'] as const;
 
 async function open(page: Page, db: string, who: readonly [string, string]) {
   await page.context().clearCookies();
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: 'wait' });
   await serveBooks(page, db, ...who);
   await page.goto('/tva');
   await expect(page.getByRole('region', { name: 'What is next' })).toBeVisible();

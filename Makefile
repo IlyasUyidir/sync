@@ -1,4 +1,4 @@
-.PHONY: help reset demo switch up e2e test test-core admin psql logs secrets docker
+.PHONY: help reset demo switch up e2e test test-core admin backup-key backup restore-test restore rotate-jwt psql logs secrets docker
 .DEFAULT_GOAL := help
 
 SECRETS := postgres_password authenticator_password sync_ops_password sync_backup_password jwt_secret
@@ -14,9 +14,14 @@ help:
 	@echo "make switch  start a demo scenario again in seconds: SCENARIO=june (steps 1 to 8) or SCENARIO=yearend (step 9)"
 	@echo "make up      start the API and the app: https://localhost (rebuilds the app when web/ changed)"
 	@echo "make e2e     run the end-to-end tests against the running stack (needs CHECKPOINT=1 once: make demo CHECKPOINT=1)"
-	@echo "make test    run the database tests, on copies of the database (one file: make test FILE=c08)"
+	@echo "make test    run the database tests, on copies of the database (one file: make test FILE=c08; the jobs: FILE=jobs)"
 	@echo "make test-core  run the core tests on a database of the core migrations only (C16-3)"
 	@echo "make admin EMAIL=… NAME='…'  add the first sysadmin of a new installation (asks for a temporary password)"
+	@echo "make backup-key     make the key backups are encrypted to, once; its private half goes to ~/sync-backup-key.txt (KEY=…)"
+	@echo "make backup         back up now, into backups/ (every night by itself)"
+	@echo "make restore-test   back up now and prove the backup restores (every week by itself)"
+	@echo "make restore FILE=backups/….dump.age  put a backup in place of the database (KEY=… its private key, FORCE=1 over books in use)"
+	@echo "make rotate-jwt     change the key that signs sessions (after a leak)"
 	@echo "make psql    open the database as superuser"
 	@echo "make logs    follow the database log"
 
@@ -28,28 +33,28 @@ reset: docker secrets
 	@$(MAKE) --no-print-directory test
 
 # C14.19: on a database that is still in live mode (a fresh `make reset` without it). P2.11: migrate runs first (a fresh
-# volume has no tables yet; it is safe to run again). The API is stopped meanwhile: a checkpoint copies `sync`, which
-# nothing may be connected to then. If the loader fails, an API that was running runs again and make fails with its status.
-WITHOUT_API = api=$$(docker compose ps --quiet --status running api); \
-  docker compose stop api >/dev/null 2>&1 || true; \
+# volume has no tables yet; it is safe to run again). The API and the jobs are stopped meanwhile: a checkpoint copies
+# `sync`, which nothing may be connected to then. If the loader fails, what was running runs again and make fails with its status.
+ALONE = on=$$(docker compose ps --services --status running api jobs); \
+  docker compose stop api jobs >/dev/null 2>&1 || true; \
   $(1) && exit 0; \
-  status=$$?; [ -z "$$api" ] || docker compose start api >/dev/null 2>&1 || true; exit $$status
+  status=$$?; [ -z "$$on" ] || docker compose start $$on >/dev/null 2>&1 || true; exit $$status
 demo: docker secrets
 	@docker compose up --detach --wait db
 	@docker compose run --rm -T migrate
-	@$(call WITHOUT_API,docker compose run --rm -T --entrypoint sh -e SYNC_CHECKPOINT=$(CHECKPOINT) migrate /db/demo/load.sh $(or $(SCENARIO),june))
+	@$(call ALONE,docker compose run --rm -T --entrypoint sh -e SYNC_CHECKPOINT=$(CHECKPOINT) migrate /db/demo/load.sh $(or $(SCENARIO),june))
 	@$(MAKE) --no-print-directory up
 
 # C14.20: only over demo data; what was done in it since it was loaded is lost
 switch: docker secrets
 	@[ -n "$(SCENARIO)" ] || { echo "Usage: make switch SCENARIO=june, or make switch SCENARIO=yearend"; exit 1; }
 	@docker compose up --detach --wait db
-	@$(call WITHOUT_API,docker compose run --rm -T --entrypoint sh migrate /db/demo/switch.sh $(SCENARIO))
+	@$(call ALONE,docker compose run --rm -T --entrypoint sh migrate /db/demo/switch.sh $(SCENARIO))
 	@$(MAKE) --no-print-directory up
 
-# P2.11: api once the migrations ran, then web
+# P2.11: api and jobs once the migrations ran, then web
 up: docker secrets
-	@docker compose up --detach --build --wait api web
+	@docker compose up --detach --build --wait api web jobs
 	@$(SYNC_HOST_OF_COMPOSE); echo "Sync is running: https://$$h"
 
 # P4.3, P1: against the running stack; the identity tests use the checkpoint sync_june_0 (make demo CHECKPOINT=1)
@@ -61,7 +66,8 @@ test: docker secrets
 	@docker compose --progress quiet up --detach --build --wait db
 	@docker compose --progress quiet exec -T -e PGOPTIONS='-c client_min_messages=warning' db dropdb -U postgres --if-exists --force sync_test
 	@docker compose --progress quiet run --rm -T -e PGDATABASE=sync_test migrate > /dev/null
-	@docker compose --progress quiet run --rm -T test $(FILE)
+	@[ "$(FILE)" = jobs ] || docker compose --progress quiet run --rm -T test $(FILE)
+	@[ -n "$(filter-out jobs,$(FILE))" ] || { docker compose --progress quiet build test-jobs && docker compose --progress quiet run --rm -T test-jobs; }
 
 # C16-3: core alone builds a working database
 test-core: docker secrets
@@ -79,6 +85,49 @@ admin: docker secrets
 	  SYNC_ADMIN_EMAIL='$(EMAIL)' SYNC_ADMIN_NAME='$(NAME)' SYNC_ADMIN_PASSWORD="$$pw" \
 	  docker compose run --rm -T --entrypoint sh -e SYNC_ADMIN_EMAIL -e SYNC_ADMIN_NAME -e SYNC_ADMIN_PASSWORD migrate /db/admin.sh
 
+# P5.10: the private half is written once, to KEY, and goes nowhere else. The public file keeps its inode, which the containers hold.
+backup-key: docker secrets
+	@[ ! -s secrets/backup_age.pub ] || [ "$(FORCE)" = 1 ] || { \
+	  echo "There is a backup key already. FORCE=1 makes another; backups written before still need the old one."; exit 1; }
+	@key="$(or $(KEY),$$HOME/sync-backup-key.txt)"; [ ! -e "$$key" ] || { echo "$$key exists: nothing was changed"; exit 1; }; \
+	  docker compose --progress quiet build jobs || exit 1; \
+	  umask 077; docker compose --progress quiet run --rm -T --no-deps --entrypoint age-keygen jobs > "$$key"; \
+	  pub=$$(sed -n 's/^# public key: //p' "$$key"); [ -n "$$pub" ] || { rm -f "$$key"; echo "No key was made"; exit 1; }; \
+	  printf '%s\n' "$$pub" > secrets/backup_age.pub; \
+	  echo "Private key: $$key"; echo "Move it to a USB key or a password manager, then delete it here: without it no backup opens."
+	@docker compose up --detach --build --force-recreate --wait jobs
+	@$(MAKE) --no-print-directory restore-test
+
+# P5.7: SYNC_WAIT: behind the same job already under way
+backup: docker secrets
+	@docker compose up --detach --wait jobs
+	@docker compose exec -T -e SYNC_WAIT=1 jobs sh /jobs/backup.sh
+
+# P5.6: the private key is not here, so what is tested is a backup made now, before its dump is deleted
+restore-test: docker secrets
+	@docker compose up --detach --wait jobs
+	@docker compose exec -T -e SYNC_WAIT=1 jobs sh /jobs/backup.sh test
+
+# P5.2, P5.7, P5.10: migrate runs before (the roles) and after (the JWT key, migrations newer than the backup)
+restore: docker secrets
+	@[ -n "$(FILE)" ] && [ -f "$(FILE)" ] || { echo "Usage: make restore FILE=backups/….dump.age"; exit 1; }
+	@docker compose up --detach --wait db
+	@docker compose run --rm -T migrate
+	@docker compose --progress quiet build restore
+	@key="$(KEY)"; [ -n "$$key" ] || { printf 'File of the private key: '; IFS= read -r key; }; case "$$key" in "~/"*) key="$$HOME/$${key#??}" ;; esac; \
+	  [ -f "$$key" ] || { echo "No such file: $$key"; exit 1; }; folder=$$(cd "$$(dirname "$(FILE)")" && pwd); \
+	  $(call ALONE,docker compose run --rm -T -e FORCE=$(FORCE) -v "$$folder:/from:ro" restore "/from/$(notdir $(FILE))" < "$$key")
+	@$(MAKE) --no-print-directory up
+
+# C1.52: the database first, so a failure leaves both sides on the old key; the file is then replaced whole
+rotate-jwt: docker secrets
+	@docker compose up --detach --wait db
+	@umask 077; new=$$(openssl rand -hex 32) && printf '%s' "$$new" > secrets/jwt_secret.new; \
+	  docker compose run --rm -T --entrypoint sh migrate /db/rotate_jwt.sh < secrets/jwt_secret.new || { rm -f secrets/jwt_secret.new; exit 1; }; \
+	  mv -f secrets/jwt_secret.new secrets/jwt_secret
+	@docker compose up --detach --no-deps --force-recreate --wait api
+	@echo "New key in place: open screens renew their session by themselves"
+
 psql: docker secrets
 	@docker compose up --detach --wait db
 	@docker compose exec db psql -U postgres -d sync
@@ -91,7 +140,7 @@ logs: docker secrets
 secrets:
 	@umask 077; mkdir -p secrets; for s in $(SECRETS); do \
 	  [ -s secrets/$$s ] || { v=$$(openssl rand -hex 32) && printf '%s' "$$v" > secrets/$$s; } || exit 1; \
-	done
+	done; [ -e secrets/backup_age.pub ] || : > secrets/backup_age.pub; mkdir -p backups
 	@[ "$$(wc -l < secrets/jwt_secret)" -eq 0 ] && grep -Eqx '[0-9a-f]{64,}' secrets/jwt_secret || { \
 	  echo "secrets/jwt_secret must be one line of 64 or more hex characters (P2.4). On a new installation delete it and"; \
 	  echo "run make secrets again; the database keeps the key it was given first, so then make reset as well."; exit 1; }

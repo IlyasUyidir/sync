@@ -10,6 +10,7 @@ import { SecurityScreen } from './core/admin/SecurityScreen';
 import { UsersScreen } from './core/admin/UsersScreen';
 import { JournalScreen, type At } from './core/journal/JournalScreen';
 import type { ToInvoice } from './core/journal/rows';
+import type { ToMonth } from './core/month';
 import { Failed, Unbuilt } from './core/Pages';
 import { PAGES, type Screen } from './core/routes';
 import { Accounts } from './core/settings/Accounts';
@@ -41,7 +42,8 @@ function Home() {
 function Journal() {
   const { state, key } = useLocation();
   // F10.19: opened on a row from the page itself, it starts again on that row
-  return <JournalScreen key={state === null ? 'plain' : key} session={useSession()} at={state as At | null} />;
+  const to = state as At | ToMonth | null;
+  return <JournalScreen key={state === null ? 'plain' : key} session={useSession()} at={to && 'row' in to ? to : null} on={to && 'month' in to ? to.month : null} />;
 }
 
 function Inbox() {

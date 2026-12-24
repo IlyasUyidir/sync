@@ -49,7 +49,8 @@ class Services(unittest.TestCase):
 
     def test_P1_12(self):
         # P1.1, P1.2: web alone publishes ports, 80 and 443; every other service, `test` too, on the internal network only
-        self.assertIn("test", self.services)
+        for one in ("jobs", "restore", "test", "test-jobs"):
+            self.assertIn(one, self.services)
         published = {name: sorted(p["published"] for p in s.get("ports", [])) for name, s in self.services.items()}
         self.assertEqual({n: p for n, p in published.items() if p}, {"web": ["443", "80"]})
         self.assertTrue(self.config["networks"]["internal"].get("internal"))
@@ -57,6 +58,8 @@ class Services(unittest.TestCase):
             if name != "web":
                 self.assertEqual(list(service["networks"]), ["internal"], name)
         self.assertEqual(sorted(self.services["web"]["networks"]), ["edge", "internal"])
+        # P5.7: the superuser's password never reaches the scheduled jobs
+        self.assertEqual(sorted(x["source"] for x in self.services["jobs"]["secrets"]), ["backup_age_pub", "sync_backup_password", "sync_ops_password"])
 
     def test_P1_5(self):
         caddyfile = (ROOT / "caddy/Caddyfile").read_text()
@@ -82,6 +85,8 @@ class Services(unittest.TestCase):
         folder = ROOT / "secrets"
         for f in [f for f in folder.iterdir() if f.is_file()] if folder.is_dir() else []:
             value = f.read_text().strip()
+            if not value:  # backup_age.pub, until make backup-key
+                continue
             # the connection string holds the authenticator's password: neither may show
             self.assertNotIn(value, self.text, f.name)
             for part in re.findall(r"[0-9a-f]{32,}", value):

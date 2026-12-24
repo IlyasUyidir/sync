@@ -107,6 +107,12 @@ Areas: invoices
 SQL: `inv_invoice_form`
 Verify: What a sale's fields show while it is typed is what is written when it is made, one invoice opened shows it as F4 holds it, and a draft never counts in what is owed.
 
+### invoices-cents
+Status: next
+Areas: invoices
+SQL: `inv_credit_cents`
+Verify: Whatever the order and number of its credit notes, an invoice credited in full leaves no cent open and none refused, and one credit note alone is taxed as its rate gives it.
+
 ### invoices-settle
 Status: next
 Areas: invoices
@@ -192,7 +198,7 @@ Verify: F3 cannot lead a user to a state the ledger refuses, and shows every ref
 ### journal-screen
 Status: next
 Areas: journal, drafts, frontend
-SQL: `core_draft_editor`, `core_journal_lines`, `core_account_month`, `core_journal_lines_finite`, `core_journal_invoice`
+SQL: `core_draft_editor`, `core_journal_lines`, `core_account_month`, `core_journal_lines_finite`, `core_journal_invoice`, `core_journal_any_month`
 Verify: The Journal screen shows the month exactly as `core.journal_month()` gives it, its drafts as the drafts rules define them, pixel for pixel against the mockup's patched golden.
 
 ### draft-editor

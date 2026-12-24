@@ -9,7 +9,7 @@ const ADMIN = ['admin@sync-demo.ma', 'Admin-demo-2025'] as const;
 
 async function open(page: Page, db: string, who: readonly [string, string], at = '/home'): Promise<Api> {
   await page.context().clearCookies();
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: 'wait' });
   const api = await serveBooks(page, db, ...who);
   await page.goto(at);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -129,7 +129,7 @@ test('F10-25 each role finds what it may open; the administrator only pages, and
   expect(admin.calls).toEqual([]);
 
   await page.context().clearCookies();
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: 'wait' });
   const out = await serveApi(page, db);
   await page.goto('/');
   await expect(page.getByLabel('Email')).toBeVisible();

@@ -1,0 +1,7 @@
+# P6.1, in the time zone of the service (G3.2). What was missed while the machine was off runs from overdue.sh (P6.13).
+* * * * * sh /jobs/ingest_logs.sh
+30 1 * * 1-6 sh /jobs/backup.sh
+30 1 * * 0 sh /jobs/backup.sh test
+0 2 * * * sh /jobs/integrity.sh
+30 2 * * * sh /jobs/purge.sh
+*/15 * * * * sh /jobs/overdue.sh

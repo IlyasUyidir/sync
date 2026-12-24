@@ -1,6 +1,21 @@
 # P1: the edge, the only service with host ports (P1.1). Rules: docs/build/platform/services.md.
 # SYNC_HOST: the site's name; `localhost` on the laptop gets a certificate from Caddy's own CA, a real domain a public one (P1.3).
 
+# P6.3: warnings and errors of the edge, beside its output, into a file the jobs read
+{
+	log errors {
+		output file /var/log/edge/error.json {
+			roll_size 10MiB
+			roll_uncompressed
+			roll_keep 10
+			roll_keep_for 90d
+		}
+		format json
+		level WARN
+		exclude http.log.access
+	}
+}
+
 import /etc/caddy/client_net.caddy
 
 # P1.7, P1.9, P1.3: on every response, the API's and the refusals' (413, 429) too
@@ -28,6 +43,24 @@ http://{$SYNC_HOST:localhost} {
 	import client_net {remote_host}
 
 	import security_headers
+
+	# P6.3, P6.4: every request, without its query string or any header
+	log {
+		output file /var/log/edge/access.json {
+			roll_size 10MiB
+			roll_uncompressed
+			roll_keep 10
+			roll_keep_for 90d
+		}
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers delete
+				request>uri regexp \?.* ""
+			}
+		}
+	}
 
 	# P1.4: `/api` is the API's root, as `/api/` is; rewritten before the rate limits and the body limits, so they count it
 	rewrite /api /api/

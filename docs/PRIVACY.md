@@ -30,4 +30,4 @@ This file is the personal data inventory behind rule G8 (`docs/build/SHARED.md`)
 
 ## Backups
 
-Dumps contain every table above, including password and refresh-token hashes. They sit on their own volume with files in mode 0600. Off-site copies and encryption are the operator's duty in v1 (P5).
+Dumps contain every table above, including password and refresh-token hashes. They are encrypted to a key whose private half is kept off the machine, in files of mode 0600 under `backups/`. Copying them off the machine is the operator's duty in v1 (P5).

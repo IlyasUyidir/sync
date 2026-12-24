@@ -156,7 +156,7 @@ test('P7-3 every state of design/states.json: the app and the golden at 1440×90
       const [width, height] = state.viewport ?? [1440, 900];
       await page.setViewportSize({ width, height });
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      await page.unrouteAll();
+      await page.unrouteAll({ behavior: 'wait' });
       await page.goto(LOGIN);
       await still(page);
       await settle(page);
@@ -188,7 +188,7 @@ test('P7-3 every state of design/states.json: the app and the golden at 1440×90
       const m = state.moment;
       if (!m || !state.user || !state.checkpoint) throw new Error(`${state.id} names no moment, user or checkpoint`);
       expect([state.user, state.checkpoint]).toEqual(['ilyas', 'sync_june_0']);
-      await page.unrouteAll();
+      await page.unrouteAll({ behavior: 'wait' });
       await page.goto(`${GOLDEN}#${state.screen}`);
       await settle(page);
       await click(page, state.clicks);
@@ -223,7 +223,7 @@ test('P7-3 every state of design/states.json: the app and the golden at 1440×90
     await test.step(state.id, async () => {
       // P7.6: the golden shows the june checkpoint as Ilyas sees it; any other view is checked against design/approved/
       expect([state.user, state.checkpoint]).toEqual(['ilyas', 'sync_june_0']);
-      await page.unrouteAll();
+      await page.unrouteAll({ behavior: 'wait' });
       await page.goto(`${GOLDEN}#${state.screen}`);
       await settle(page);
       const goldenMoves = await click(page, state.clicks);
@@ -288,7 +288,7 @@ test('P7-4 the moments with reduced motion: nothing moves from the click, the co
       const m = state.moment;
       if (!m || !state.user || !state.checkpoint) throw new Error(`${state.id} names no moment, user or checkpoint`);
       const last = m.frames.at(-1) ?? 0;
-      await page.unrouteAll();
+      await page.unrouteAll({ behavior: 'wait' });
       await page.goto(`${GOLDEN}#${state.screen}`);
       await settle(page);
       await watchMoves(page);

@@ -2,7 +2,7 @@
 
 Touches: `core/ledger.md`, `core/referentials.md`, `features/tva.md`
 
-SQL: `core_rules`, `core_engine`, `core_engine_dates`, `core_template_tva`, `core_draft_editor`
+SQL: `core_rules`, `core_engine`, `core_engine_dates`, `core_template_tva`, `core_draft_editor`, `core_engine_credit`
 
 ## C6 TVA codes, rates, templates, engine
 
@@ -43,7 +43,7 @@ SQL: `core_rules`, `core_engine`, `core_engine_dates`, `core_template_tva`, `cor
 - C6.35: Engine step 2: per item, HT ≥ 0,01; rate for (code, date) or `SYNC-RULE-01`; the same for the `tva_code` an `amount` line carries.
 - C6.36: Engine step 3: `ht` lines: one line per (resolved account, TVA code), HT summed over items, carrying the code.
 - C6.37: Engine step 4: `tva` lines: one per code with rate > 0: `round(sum_ht × rate, 2)` once per code, carrying the code.
-- C6.38: Purchases may replace a code's computed tax with the supplier's printed amount if within ±0,01 × number of items of that code; else `SYNC-RULE-05`. A 0 % code takes no printed tax other than 0 (`SYNC-RULE-05`).
+- C6.38: Purchases may replace a code's computed tax with the supplier's printed amount, and the credit note of a sale with what is left of its invoice's tax, if within ±0,01 × number of items of that code; else `SYNC-RULE-05`. A 0 % code takes no printed tax other than 0 (`SYNC-RULE-05`).
 - C6.39: Engine step 5, not deductible (supplier without ICE, or `params.deductible = false`, or an item account starting with a prefix of `tva.nondeductible_prefix` in force at the document date, read only while the `tva` plugin is installed; purchase templates only: a template whose `tva` line is under account 3455, as a fixed account or as an allowed prefix): the code's tax goes into its base lines and no `tva` line is made for it.
 - C6.40: Split of non-deductible tax over several base lines: `round(tax × line_ht / code_ht, 2)`, where `tax` is the code's non-deductible tax and `code_ht` the HT of its non-deductible lines; the remaining cent goes to the largest line, the first by line order on a tie.
 - C6.41: Engine step 6: `ttc` = Σ `ht` lines + Σ `tva` lines, never rounded on its own; `amount` = `params.amount`, at least 0,01.
