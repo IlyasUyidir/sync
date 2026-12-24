@@ -64,7 +64,7 @@ DECLARE
   added text[] := ARRAY[
       'inv today sync_inv', 'inv company_ready_for_sales sync_inv', 'inv draft_from_template sync_inv', 'inv draft_regenerate sync_inv',
       'bank is_postable sync_bank', 'bank account_balance sync_bank', 'bank draft_from_template sync_bank',
-      'tva today sync_tva', 'tva is_postable sync_tva', 'tva draft_from_template sync_tva', 'tva draft_discard sync_tva',
+      'tva today sync_tva', 'tva is_postable sync_tva', 'tva draft_from_template sync_tva', 'tva draft_discard sync_tva', 'tva signed sync_tva',
       'close today sync_close', 'bank today sync_bank', 'rep today sync_rep', 'inbox draft_from_template sync_inbox'];
   want text[];
 BEGIN

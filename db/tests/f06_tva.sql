@@ -1877,3 +1877,34 @@ BEGIN
   RETURN NEXT is(t.must('aya', 'SELECT tva.screen(''2025-07-01'')')::jsonb ->> 'status', 'running', 'which can be looked at');
   RETURN NEXT is((t.run('aya', 'SELECT tva.screen(''2025-03-01'')')).code || ' ' || (t.run('admin', q)).code, 'P0002 42501', 'no return of March; none for the administrator');
 END $$;
+
+CREATE FUNCTION test."F6-95 who takes each step of a return, and who took it on which day of the books"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  r uuid;
+  x jsonb;
+  q constant text := 'SELECT tva.signers(''2025-06-01'')';
+  a constant text := (SELECT u.full_name FROM core.app_user u WHERE u.id = t.uid('aya'));
+  i constant text := (SELECT u.full_name FROM core.app_user u WHERE u.id = t.uid('ilyas'));
+BEGIN
+  -- one active user of each role, so each is named
+  UPDATE core.app_user SET active = false WHERE role IN ('accountant', 'finance_manager') AND id NOT IN (t.uid('aya'), t.uid('ilyas'));
+  PERFORM t.pay(t.sale(jsonb_build_array(t.sitem(3000))), '2025-06-20');
+  x := t.must('omar', 'SELECT tva.signers()')::jsonb;
+  RETURN NEXT is(x, jsonb_build_object('accountant', a, 'finance_manager', i, 'prepared', NULL, 'stamped', NULL, 'filed', NULL), 'before it is prepared, only whose turn it will be');
+  PERFORM core.demo_set_today('2025-07-11');
+  r := t.prep('2025-06-01', '2025-06-30');
+  PERFORM core.demo_set_today('2025-07-12');
+  PERFORM t.validate(r);
+  PERFORM core.demo_set_today('2025-07-13');
+  PERFORM t.must('aya', format('SELECT tva.record_filing(%L, ''2025-07-12'', ''R-1'')', r));
+  -- a later day changes nothing of what was done before it
+  PERFORM core.demo_set_today('2025-07-20');
+  x := t.must('ilyas', q)::jsonb;
+  RETURN NEXT is(x -> 'prepared', jsonb_build_object('by', a, 'on', '2025-07-11'), 'prepared');
+  RETURN NEXT is(x -> 'stamped', jsonb_build_object('by', i, 'on', '2025-07-12'), 'validated');
+  RETURN NEXT is(x -> 'filed', jsonb_build_object('by', a, 'on', '2025-07-13'), 'its filing recorded');
+  UPDATE core.app_user SET active = true WHERE role = 'accountant';
+  RETURN NEXT is(t.must('aya', q)::jsonb ->> 'accountant', NULL, 'two accountants: nobody is named for a step to come');
+  RETURN NEXT is((t.run('admin', q)).code, '42501', 'not the administrator''s');
+END $$;
