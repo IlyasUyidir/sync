@@ -140,6 +140,7 @@ Verify: The TVA screen shows a return as F6 holds it, before and after it is val
 ### bank
 Status: done
 Areas: bank
+SQL: `bank`, `bank_close_exempt`, `bank_fixes`, `bank_review`, `bank_openings`, `bank_register_lock`, `bank_settings`
 Verify: Statement import, matching and reconciliation in F5 cannot match one line twice, lose a line, or end in a reconciliation that does not add up.
 
 ### close-screen
@@ -148,10 +149,16 @@ Areas: close, frontend
 SQL: `close_screen`, `close_opening`
 Verify: The Close screen shows each check of F8 as the database decides it, with figures that agree with the books, and offers no role an action it cannot take.
 
+### bank-read
+Status: optional
+Areas: bank
+SQL: `bank_screen`, `bank_offers`, `bank_screen_year`
+Verify: `bank.screen` reads the balances and the waiting lines of the right day, between two fiscal years too, and offers one entry, draft or invoice to one line at most.
+
 ### bank-screen
 Status: next
 Areas: bank, drafts, rules-engine, frontend
-SQL: `bank_screen`, `bank_offers`
+SQL: `bank_screen`, `bank_offers`, `bank_screen_year`
 Verify: The Bank screen offers for each statement line only what F5 lets be matched, a draft it ties is matched to that line alone when validated, and its steps lead exactly from the books' balance to the statement's.
 
 ### reports-screen

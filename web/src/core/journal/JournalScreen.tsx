@@ -15,7 +15,7 @@ import { DraftEditor } from './DraftEditor';
 import { hasOwn, isBlank, isDirty, newWork, openedWork, templateStep, type Form, type Opened, type TypedTemplate, type Work } from './draft';
 import { JournalList, noFilters, type Filters, type ListAt, type ListLine } from './JournalList';
 import { MonthBeside, MonthsBeside } from './OtherMonths';
-import { barHeight, dayOf, Item, LineRows, pendingStrikes, piece, weekday, WEEKDAYS, type Back, type Line, type Month, type Row, type ToInvoice } from './rows';
+import { barHeight, dayOf, isOpening, Item, LineRows, pendingStrikes, piece, weekday, WEEKDAYS, type Back, type Line, type Month, type Row, type ToInvoice } from './rows';
 import { TemplateStep } from './TemplateStep';
 import './journal.css';
 
@@ -342,7 +342,7 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
 
   return (
     <>
-      <Header title="Journal" headline={m.drafts ? `${m.count} rows, ${plural(m.drafts, 'draft', 'drafts')}` : `${m.count} entries`} period={monthYear(m.as_of)} figures={
+      <Header title="Journal" headline={m.drafts ? `${plural(m.count, 'row', 'rows')}, ${plural(m.drafts, 'draft', 'drafts')}` : plural(m.count, 'entry', 'entries')} period={monthYear(m.as_of)} figures={
         <Pair left={{ value: formatAmount(m.debit), label: 'Debit' }} right={{ value: formatAmount(m.credit), label: 'Credit' }}
           mark={m.balanced ? <span className="pair-mark" role="img" aria-label="Debit equals credit"><EqualsIcon size={20} stroke="2.4" /></span> : null} />
       } />
@@ -389,7 +389,7 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
         <section className="cal" aria-label={monthYear(m.as_of)}>
           <div className="cal-head">
             <span className="cal-month">{month}</span>
-            <span className="cal-line">{`${m.count} rows, ${m.drafts} drafts waiting`}</span>
+            <span className="cal-line">{`${plural(m.count, 'row', 'rows')}, ${plural(m.drafts, 'draft', 'drafts')} waiting`}</span>
           </div>
           <div className="cal-scroll">
             <div className={m.others.length ? 'strip-wrap' : 'strip-alone'}>
@@ -420,7 +420,7 @@ export function JournalScreen({ session, at = null }: { session: Session; at?: A
           {beside ? <MonthsBeside rows={others[beside].filter((r) => shown(r) || r === selected)} year={m.as_of.slice(0, 4)} selected={selected} onPick={choose} /> : <>
           <div className="week-head">
             <span className="week-title">{`Week of ${wStart} ${month}`}</span>
-            <span className="week-sub">{`${inWeek.length} rows, ${inWeek.filter((r) => r.kind === 'draft').length} drafts`}</span>
+            <span className="week-sub">{`${plural(inWeek.length, 'row', 'rows')}, ${plural(inWeek.filter((r) => r.kind === 'draft').length, 'draft', 'drafts')}`}</span>
           </div>
           {week.map((d) => {
             const outside = d < 1 || d > days;
@@ -483,11 +483,14 @@ function Panel({ r, today, canValidate, canReverse, stamped, waiting, asking, re
   const struck = r.reversed_by !== null;
   const sentBack = draft && r.status === 'rejected';
   const short = 10 - reasonLength(reason);
+  // room for the largest amount, the total: 100 000,00 and up, then the millions
+  const digits = Math.max(formatAmount(r.debit).length, formatAmount(r.credit).length);
+  const size = digits > 10 ? ' wider' : digits > 9 ? ' wide' : '';
   const reversible = !draft && !struck && r.reverses === null && canReverse;
   return (
     <article className={`sel-card${draft ? ' draft' : ''}${stamped ? ' thunk' : ''}`}>
       <div className="sel-head">
-        <h2 className={struck ? 'sel-party struck' : 'sel-party'}>{r.party ?? ''}</h2>
+        <h2 className={struck ? 'sel-party struck' : 'sel-party'}>{isOpening(r) ? r.label : r.party ?? ''}</h2>
         {draft
           ? <span className="maker" title={`Draft by ${r.maker ? firstName(r.maker) : ''}`}>{r.maker ? initials(r.maker) : ''}</span>
           : <span className={stamped ? 'stamp stampin' : 'stamp'} title={`Validated by ${r.checker ? firstName(r.checker) : ''}`}>{r.checker ? initials(r.checker) : ''}</span>}
@@ -503,11 +506,11 @@ function Panel({ r, today, canValidate, canReverse, stamped, waiting, asking, re
             ? <span>{`${who(r)} `}waiting</span>
             : <span>{`${who(r)} `}<span data-mask>{formatStamp(r.validated_at)}</span></span>}
         {r.document ? <span><ClipIcon />{` ${r.document}`}</span> : null}
-        {draft && !r.receipt ? <span className="no-receipt">no receipt</span> : null}
+        {draft && !r.receipt && !isOpening(r) ? <span className="no-receipt">no receipt</span> : null}
       </div>
       {/* F3.18: the reason it was sent back with (P7.12: to approve) */}
       {sentBack && r.reason !== null ? <p className="sent-back"><b>Sent back</b>{r.reason}</p> : null}
-      <div className="lines mono">
+      <div className={`lines mono${size}`}>
         <div className="line line-head"><span className="line-name">{r.label}</span><span className="line-amt">debit</span><span className="line-amt">credit</span></div>
         <LineRows lines={r.lines} back={back} onAccount={onAccount} />
         <div className="line line-total">
@@ -530,7 +533,7 @@ function Panel({ r, today, canValidate, canReverse, stamped, waiting, asking, re
       {asking === 'reverse' ? (
         <div className="mirror">
           <div className="mirror-head">{`Reversal of ${r.number ?? ''}`}<span>{formatDate(today)}</span></div>
-          <div className="lines mono"><LineRows lines={mirror(r.lines)} /></div>
+          <div className={`lines mono${size}`}><LineRows lines={mirror(r.lines)} /></div>
           <p className="mirror-note">{`Goes to a finance manager to validate. ${r.number ?? ''} stays as it is.`}</p>
         </div>
       ) : null}

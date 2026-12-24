@@ -970,3 +970,16 @@ BEGIN
   PERFORM t.must('aya', format('SELECT inv.credit_note_create(%L, ''{"supplier_number": "AV-1", "items": [{"line_no": 1, "quantity": 1}]}'')', ids[1]));
   RETURN NEXT is(t.offers(t.bank()), 'nothing | nothing | nothing | nothing', 'nor one a credit note waits on');
 END $$;
+
+CREATE FUNCTION test."F5-53 between two years it reads the bank at the latest end"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s jsonb;
+BEGIN
+  UPDATE core.company SET demo_today = '2026-01-05';
+  PERFORM t.bq('2025-12-29', 400);
+  PERFORM t.stmt('2025-12-01', '2025-12-31', 0, 400, jsonb_build_array(t.ln('2025-12-30', 400, 'VIR CLIENT')));
+  s := t.bank();
+  RETURN NEXT is(concat_ws('/', s ->> 'as_of', s ->> 'statement_balance', s ->> 'ledger_balance', s ->> 'open'), '2026-01-05/400.00/400.00/1', 'the balances of 31/12/2025, and its line still waiting');
+  RETURN NEXT is(s #>> '{rows,0,match,kind}', 'entry', 'with the entry it could be');
+END $$;

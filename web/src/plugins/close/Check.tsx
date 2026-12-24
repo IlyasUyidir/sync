@@ -12,10 +12,10 @@ export type Checked = {
 type Words = { title: string; flow: string; done: string; to?: string; act?: string };
 const RETURN: Record<string, string> = { preparing: 'Prepared, not submitted', submitted: 'Waits for a stamp', validated: 'Validated', filed: 'Filed', paid: 'Filed and paid' };
 
-const words = (c: Checked): Words => ({
+const words = (c: Checked, year: boolean): Words => ({
   drafts: { title: 'Validate the drafts', flow: 'written → stamped', done: 'All stamped', to: '/journal', act: 'See the drafts' },
   bank_matched: { title: 'Reconcile the bank', flow: 'statement → books', done: 'Reconciled', to: '/bank', act: 'Open Bank' },
-  tva_filed: { title: 'Validate the TVA return', flow: 'due → declared', done: RETURN[c.note ?? ''] ?? 'Nothing to declare', to: '/tva', act: 'Open TVA' },
+  tva_filed: { title: 'Validate the TVA return', flow: 'due → declared', done: year ? 'All validated' : RETURN[c.note ?? ''] ?? 'Nothing to declare', to: '/tva', act: 'Open TVA' },
   an_posted: { title: 'Stamp the opening entries', flow: '', done: 'Posted', to: '/journal', act: 'See them' },
   bilan: { title: 'Balance the bilan', flow: '', done: 'It balances', to: '/reports', act: 'Open Reports' },
   months_closed: { title: 'Close every month', flow: '', done: 'All closed' },
@@ -28,7 +28,7 @@ const SHOWN = 2;
 export function Check({ c, n, month, open, primary, just, busy, onTick, onEarlier }: {
   c: Checked; n: number; month: IsoDate | null; open: boolean; primary: boolean; just: boolean; busy: boolean; onTick: ((state: boolean) => void) | null; onEarlier: { name: string; go: () => void } | null;
 }) {
-  const w = words(c);
+  const w = words(c, month === null);
   const item = c.kind === 'item';
   const mark = c.ok ? <span className="cl-eq snap" role="img" aria-label="In sync"><SmallEquals /></span> : <span className="cl-eq ne" role="img" aria-label="Out of sync"><SmallUnequal /></span>;
   let said: ReactNode;

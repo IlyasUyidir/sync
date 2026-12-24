@@ -18,13 +18,14 @@ Needs Docker Desktop running.
 - `sh scripts/trace.sh --missing`: lists the test ids that have no test yet.
 - `make admin EMAIL=you@company.ma NAME='Your Name'`: on a new installation, adds the first sysadmin; it asks for a temporary password, to change at the first sign-in.
 - `make demo`: loads the `june` demo data (`make reset` does it too). Demo users: `aya@sync-demo.ma` (accountant, `Aya-demo-2025`), `ilyas@sync-demo.ma` (finance manager, `Ilyas-demo-2025`), `omar@sync-demo.ma` (auditor, `Omar-demo-2025`), `admin@sync-demo.ma` (sysadmin, `Admin-demo-2025`). With demo data loaded, `make admin` is refused: the demo already has its sysadmin.
+- `make switch SCENARIO=yearend`: puts the year-end demo in place of June (demo step 9: December to close, then the year). `make switch SCENARIO=june` starts June again. The first switch to a scenario loads it, the next ones take seconds. What was done in the demo since is lost; a database with no demo data is refused.
 - `make psql`: opens the database. `make logs`: follows its log.
 
 ## Run the app
 
 - `make up`: starts the API (PostgREST) and the app (Caddy), rebuilding the app from `web/`: open https://localhost. `make reset` and `make demo` do it too. Another site name: `SYNC_HOST=…` in `.env` (see `.env.example`) or in the shell; Make and the tests use it as Compose does.
 - The first time, trust Caddy's own certificate authority, so the browser stops warning: `security add-trusted-cert -d -r trustRoot -k ~/Library/Keychains/login.keychain-db secrets/caddy/caddy/pki/authorities/local/root.crt` (it stays across `make reset`).
-- `make e2e`: the end-to-end tests against the running app, the edge tests included (headers, limits, rate limits). Needs the `sync_june_0` checkpoint once: `make reset CHECKPOINT=1`. The first time: `cd web && npx playwright install chromium`.
+- `make e2e`: the end-to-end tests against the running app, the edge tests included (headers, limits, rate limits). Needs the `sync_june_0` checkpoint once: `make reset CHECKPOINT=1`. Demo step 9's test is skipped until `make switch SCENARIO=yearend` has run once. The first time: `cd web && npx playwright install chromium`.
 - `python3 -m unittest scripts/tests/test_services.py`: the services as Compose resolves them (ports, networks, secrets, pinned images, PostgREST settings).
 - `python3 -m unittest scripts/tests/test_make.py`: the Makefile's own steps (secrets, `SYNC_HOST`, `make demo`'s order and its failure), with Docker replaced by a stub.
 

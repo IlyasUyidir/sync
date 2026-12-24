@@ -17,7 +17,7 @@ echo "docker $*" >> "$STUB_LOG"
 case "$*" in
   "compose config"*) exec "$REAL_DOCKER" "$@" ;;
   "compose ps"*api*) [ -z "${STUB_API:-}" ] || echo 3f2a9c ;;
-  *demo/load.sh*) exit "${STUB_LOAD:-0}" ;;
+  *demo/load.sh* | *demo/switch.sh*) exit "${STUB_LOAD:-0}" ;;
 esac
 exit 0
 """
@@ -117,6 +117,23 @@ class Make(unittest.TestCase):
         self.log.unlink()
         self.assertNotEqual(self.make("demo", STUB_LOAD="3").returncode, 0)
         self.assertNotIn("docker compose start api", self.demo_calls())
+
+    def test_C14_5(self):
+        # C14.20: no scenario: refused before anything stops
+        r = self.make("switch", STUB_API="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("make switch SCENARIO=yearend", r.stdout)
+        self.assertEqual(self.demo_calls(), [])
+        self.assertEqual(self.make("switch", "SCENARIO=yearend", STUB_API="1").returncode, 0)
+        calls = self.demo_calls()
+        stop = calls.index("docker compose stop api")
+        switch = calls.index("docker compose run --rm -T --entrypoint sh migrate /db/demo/switch.sh yearend")
+        self.assertLess(stop, switch)
+        self.assertIn("docker compose up --detach --build --wait api web", calls[switch:])
+        # the switch fails (no demo data): the API that ran runs again
+        self.log.unlink()
+        self.assertNotEqual(self.make("switch", "SCENARIO=june", STUB_API="1", STUB_LOAD="1").returncode, 0)
+        self.assertEqual(self.demo_calls()[-1], "docker compose start api")
 
 
 if __name__ == "__main__":
