@@ -1908,3 +1908,17 @@ BEGIN
   RETURN NEXT is(t.must('aya', q)::jsonb ->> 'accountant', NULL, 'two accountants: nobody is named for a step to come');
   RETURN NEXT is((t.run('admin', q)).code, '42501', 'not the administrator''s');
 END $$;
+
+CREATE FUNCTION test."F6-96 the figures of a return being prepared are worked out once a read"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  f constant regprocedure := 'tva.figures(date, date)';
+  n bigint;
+BEGIN
+  PERFORM t.pay(t.sale(jsonb_build_array(t.sitem(3000))), '2025-06-20');
+  PERFORM t.prep('2025-06-01', '2025-06-30');
+  PERFORM set_config('track_functions', 'all', true);
+  n := coalesce(pg_stat_get_xact_function_calls(f), 0);
+  RETURN NEXT is(t.must('aya', 'SELECT string_agg(due::text, '' '') FROM tva.returns()'), '600.00', 'its TVA due');
+  RETURN NEXT is(pg_stat_get_xact_function_calls(f) - n, 1::bigint, 'read once');
+END $$;
