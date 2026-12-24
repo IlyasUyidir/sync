@@ -1,6 +1,5 @@
 -- The demo, end to end in the database (platform/tests-ci.md): the nine steps of P4.4–P4.12, each made of the calls
 -- its users make, in the order the demo shows them. One test, so each step starts from what the steps before it left.
--- The screens of the same steps are Playwright's ([P4-2]).
 
 -- ---------------------------------------------------------------- helpers of this file
 

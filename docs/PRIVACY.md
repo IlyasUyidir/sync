@@ -1,6 +1,6 @@
 # Sync — Personal data inventory (CNDP, loi 09-08)
 
-This file is the personal data inventory behind rule G8 (`docs/build/SHARED.md`). Filing the CNDP declaration is the company's duty; Sync supplies this list.
+This file is the personal data inventory behind rule G8. Filing the CNDP declaration is the company's duty; Sync supplies this list.
 
 ## What is kept
 

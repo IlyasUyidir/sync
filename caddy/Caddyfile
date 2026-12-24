@@ -1,4 +1,4 @@
-# P1: the edge, the only service with host ports (P1.1). Rules: docs/build/platform/services.md.
+# P1: the edge, the only service with host ports (P1.1).
 # SYNC_HOST: the site's name; `localhost` on the laptop gets a certificate from Caddy's own CA, a real domain a public one (P1.3).
 
 # P6.3: warnings and errors of the edge, beside its output, into a file the jobs read

@@ -1,4 +1,4 @@
-# P1.12, STACK.md I.5 to I.7: Caddy with its rate-limit module, and the built UI. Built from the repository root.
+# P1.12: Caddy with its rate-limit module, and the built UI. Built from the repository root.
 
 FROM caddy:2.11.9-builder@sha256:cda07fe9d82728c7ac44d844306d435e98131423dc7b114f05a8a8ecfff94707 AS caddy
 RUN xcaddy build v2.11.9 --with github.com/mholt/caddy-ratelimit@v0.1.0

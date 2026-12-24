@@ -1,7 +1,7 @@
 # Sync — CDC companion
 
 Source: CDC "COMP_2026" v1.0 (13 Oct 2026, Gouvernance des SI).
-Builders read only `docs/build/`. This file is for people: how Sync answers the CDC, where it departs from it, and what is still open.
+This file is for people: how Sync answers the CDC, where it departs from it, and what is still open.
 
 ## Scope
 
@@ -45,7 +45,7 @@ Web accounting for one small Moroccan company: CGNC double entry, maker-checker,
 
 ## CDC traceability
 
-Section ids are those of `docs/build/INDEX.md`.
+Section and rule ids (C3, F4.20): see the README.
 
 | CDC rule | Sync | Enforced by |
 |---|---|---|
@@ -100,7 +100,7 @@ Added
 
 ## Open questions
 
-Confirm with an accountant before the slice. Until answered, the default is what the rule in `docs/build/` says.
+Confirm with an accountant before the slice. Until answered, the default is what the rule says.
 
 | # | Question | Default | Rule | Slice |
 |---|---|---|---|---|
