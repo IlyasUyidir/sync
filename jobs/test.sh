@@ -1,6 +1,6 @@
 #!/bin/sh
 # The tests of the jobs (make test, or make test FILE=jobs), each on a copy of the migrated test database and in folders of
-# its own: the scripts run as the service runs them. scripts/trace.sh reads the test ids off the `run` lines.
+# its own: the scripts run as the service runs them.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 export PGHOST="${PGHOST:-db}" SYNC_SECRETS="${SYNC_SECRETS:-/run/secrets}"

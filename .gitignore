@@ -3,8 +3,6 @@ node_modules/
 dist/
 *.tsbuildinfo
 coverage/
-playwright-report/
-test-results/
 
 # secrets and local data
 .env
@@ -14,9 +12,3 @@ backups/
 
 # macOS
 .DS_Store
-
-# generated from design/Sync.html by scripts/ui.py golden (P7.3)
-design/golden/
-
-# python
-__pycache__/

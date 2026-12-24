@@ -1,4 +1,4 @@
-// Types of ink.js, the mockup's ink drawing copied text for text by `python3 scripts/ui.py signin` (P9.8).
+// Types of ink.js, the mockup's ink drawing (P9.8).
 export type Stage = { frame: (t: number) => void; resize: () => void; reduce: () => boolean };
 export const inkVS: string;
 export const inkFS: string;

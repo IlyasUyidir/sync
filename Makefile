@@ -1,10 +1,10 @@
-.PHONY: help reset demo switch up e2e test test-core admin backup-key backup restore-test restore rotate-jwt psql logs secrets docker
+.PHONY: help reset demo switch up test test-core admin backup-key backup restore-test restore rotate-jwt psql logs secrets docker
 .DEFAULT_GOAL := help
 
 SECRETS := postgres_password authenticator_password sync_ops_password sync_backup_password jwt_secret
 
 # P1.3: the site's name as Compose resolves it (the shell's SYNC_HOST, else .env's, else localhost), into $$h, so the
-# messages and the tests use the name the stack was started with
+# messages use the name the stack was started with
 SYNC_HOST_OF_COMPOSE = h=$$(docker compose config --format json | sed -n 's/.*"SYNC_HOST": *"\([^"]*\)".*/\1/p' | head -n 1); \
   [ -n "$$h" ] || { echo "SYNC_HOST could not be read from docker compose config"; exit 1; }
 
@@ -13,7 +13,6 @@ help:
 	@echo "make demo    load a demo scenario into a fresh database (SCENARIO=june; CHECKPOINT=1 keeps it as sync_june_0)"
 	@echo "make switch  start a demo scenario again in seconds: SCENARIO=june (steps 1 to 8) or SCENARIO=yearend (step 9)"
 	@echo "make up      start the API and the app: https://localhost (rebuilds the app when web/ changed)"
-	@echo "make e2e     run the end-to-end tests against the running stack (needs CHECKPOINT=1 once: make demo CHECKPOINT=1)"
 	@echo "make test    run the database tests, on copies of the database (one file: make test FILE=c08; the jobs: FILE=jobs)"
 	@echo "make test-core  run the core tests on a database of the core migrations only (C16-3)"
 	@echo "make admin EMAIL=… NAME='…'  add the first sysadmin of a new installation (asks for a temporary password)"
@@ -57,12 +56,7 @@ up: docker secrets
 	@docker compose up --detach --build --wait api web jobs
 	@$(SYNC_HOST_OF_COMPOSE); echo "Sync is running: https://$$h"
 
-# P4.3, P1: against the running stack; the identity tests use the checkpoint sync_june_0 (make demo CHECKPOINT=1)
-e2e: up
-	@$(SYNC_HOST_OF_COMPOSE); cd web && SYNC_HOST="$$h" SYNC_URL="https://$$h" SYNC_PSQL='docker compose -f ../compose.yaml exec -T db psql -U postgres' npx playwright test $(FILE)
-
 test: docker secrets
-	@sh scripts/trace.sh
 	@docker compose --progress quiet up --detach --build --wait db
 	@docker compose --progress quiet exec -T -e PGOPTIONS='-c client_min_messages=warning' db dropdb -U postgres --if-exists --force sync_test
 	@docker compose --progress quiet run --rm -T -e PGDATABASE=sync_test migrate > /dev/null

@@ -1,4 +1,4 @@
-/* P9.1: every value the golden uses, by kind. Checked by `python3 scripts/ui.py check`. */
+/* P9.1: every value the golden uses, by kind. */
 :root {
   /* colour */
   --c-fff: #FFF;

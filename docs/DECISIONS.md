@@ -1,6 +1,6 @@
 # Sync — Decision log
 
-"Where" names sections of `docs/build/INDEX.md` (G, R, C, P, F) and changes listed in `docs/CDC.md` (X). A decision changes only with a new entry that names the one it replaces.
+"Where" names sections (G, R, C, P, F; see the README) and changes listed in `docs/CDC.md` (X). A decision changes only with a new entry that names the one it replaces.
 
 | Id | Decision | Why | Where |
 |---|---|---|---|
