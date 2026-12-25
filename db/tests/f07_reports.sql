@@ -493,3 +493,18 @@ BEGIN
   RETURN NEXT is(concat_ws(' ', t.must('aya', format(l, '1', '9', ', upto_seal => 0'))::jsonb ->> 'count', t.must('aya', $q$SELECT json_array_length(rep.journal_lines('OD', '2025-01-01', '2025-12-31', 0))$q$)), '0 1', 'at seal 0: no line, and a total of nothing');
   RETURN NEXT is((t.run('admin', format(l, '1', '9', ''))).code || ' ' || (t.run('admin', $q$SELECT rep.journal_lines('OD', '2025-01-01', '2025-12-31')$q$)).code, '42501 42501', 'not the administrator');
 END $$;
+
+CREATE FUNCTION test."F7-34 one account month by month"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  q constant text := $q$SELECT string_agg(concat_ws(' ', x ->> 'day', x ->> 'debit', x ->> 'credit', x ->> 'balance', x ->> 'lines'), ' | ') FROM json_array_elements(rep.ledger_months('5141', '2025-01-01', %L) -> 'months') x$q$;
+BEGIN
+  PERFORM t.today('2025-03-20');
+  PERFORM t.hand('2025-01-10', '[["5141", 1000, 0], ["7111", 0, 1000]]');
+  PERFORM t.hand('2025-01-20', '[["6147", 100, 0], ["5141", 0, 100]]');
+  PERFORM t.hand('2025-03-05', '[["6147", 1200, 0], ["5141", 0, 1200]]');
+  RETURN NEXT is(t.must('omar', format(q, '2025-03-15')), '2025-01-31 1000.00 100.00 900.00 2 | 2025-02-28 0.00 0.00 900.00 0 | 2025-03-15 0.00 1200.00 -300.00 1', 'each month, up to the day; a still one keeps its balance');
+  RETURN NEXT is(t.must('aya', $q$SELECT concat_ws(' ', x ->> 'debit', x ->> 'credit') FROM rep.ledger_months('5141', '2025-01-01', '2025-03-31') x$q$), '1000.00 1300.00', 'and the whole');
+  RETURN NEXT is(t.must('aya', format(q, '2025-01-05')), '2025-01-05 0.00 0.00 0.00 0', 'nothing yet');
+  RETURN NEXT is((t.run('admin', format(q, '2025-01-05'))).code, '42501', 'the administrator reads none');
+END $$;
