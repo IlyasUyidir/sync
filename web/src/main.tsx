@@ -28,7 +28,7 @@ import { BankScreen } from './plugins/bank/BankScreen';
 import { BankSettings } from './plugins/bank/BankSettings';
 import { CloseScreen } from './plugins/close/CloseScreen';
 import { CloseItems } from './plugins/close/ItemsPart';
-import { RoleHome } from './plugins/home/Summaries';
+import { HomeScreen } from './plugins/home/HomeScreen';
 import { CommandBar } from './plugins/cmd/CommandBar';
 import { InboxScreen } from './plugins/inbox/InboxScreen';
 import { InvoicesScreen } from './plugins/inv/InvoicesScreen';
@@ -38,7 +38,7 @@ import { TvaScreen } from './plugins/tva/TvaScreen';
 import { TvaSettings } from './plugins/tva/TvaSettings';
 
 function Home() {
-  return <RoleHome session={useSession()} />;
+  return <HomeScreen session={useSession()} />;
 }
 
 function Journal() {

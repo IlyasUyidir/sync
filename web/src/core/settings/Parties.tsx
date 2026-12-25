@@ -8,7 +8,8 @@ import { useHand } from '../hand';
 import { changedIn, rebased, useRun } from '../page/parts';
 import type { Session } from '../session/session';
 import { useKept } from './core';
-import { Bar, Changes, Line, Round, Save, useHeadline, Why } from './frame';
+import { Line, Round } from '../page/stage';
+import { Bar, Changes, Save, useHeadline, Why } from './frame';
 
 type Text = 'name' | 'ice' | 'if_number' | 'rc_number' | 'address' | 'city' | 'contact_name' | 'email' | 'phone' | 'sector_decree_ref';
 type Party = Record<Exclude<Text, 'name'>, string | null> & { id: string; name: string; kind: 'customer' | 'supplier' | 'both'; is_professional: boolean; payment_terms_days: number; active: boolean };

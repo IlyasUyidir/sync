@@ -3,7 +3,8 @@ import { rpc } from '../api/client';
 import { formatDate, plural } from '../format';
 import { useRun } from '../page/parts';
 import { useCore, useUse, type Core, type Use } from './core';
-import { Changes, Line, Save, useHeadline, vars, Why } from './frame';
+import { Line, vars } from '../page/stage';
+import { Changes, Save, useHeadline, Why } from './frame';
 
 type Journal = Core['journals'][number] & { entries: number; last: Use['journals'][number] | null };
 const KINDS = [{ value: 'general', label: 'General' }, { value: 'purchases', label: 'Purchases' }, { value: 'sales', label: 'Sales' }, { value: 'bank', label: 'Bank' }, { value: 'cash', label: 'Cash' }];

@@ -1,7 +1,7 @@
 // @vitest-environment node
 // P8.6, F1.6 to F1.10: the rails and the route rights, role by role.
 import { describe, expect, it } from 'vitest';
-import { allowed, rail, SCREENS, screenOf } from './routes';
+import { allowed, landing, rail, SCREENS, screenOf } from './routes';
 import type { Role } from './session/session';
 
 const labels = (r: Role) => rail(r).map((s) => SCREENS[s].label);
@@ -11,12 +11,18 @@ describe('F1.6 to F1.9', () => {
     const books = ['Home', 'Inbox', 'Journal', 'Invoices', 'Bank', 'Reports', 'Close'];
     expect(labels('accountant')).toEqual(books);
     expect(labels('finance_manager')).toEqual(books);
-    expect(labels('auditor')).toEqual(['Home', 'Journal', 'Invoices', 'Bank', 'TVA', 'Reports', 'Close', 'Audit', 'Integrity']);
-    expect(labels('sysadmin')).toEqual(['Home', 'Users', 'Security', 'Technical logs']);
+    expect(labels('auditor')).toEqual(['Journal', 'Invoices', 'Bank', 'TVA', 'Reports', 'Close', 'Audit', 'Integrity']);
+    expect(labels('sysadmin')).toEqual(['Users', 'Security', 'Technical logs']);
   });
 });
 
 describe('F1.10, F1.23', () => {
+  it('each role lands on a page of its own; Home is for who keeps the books', () => {
+    const roles: Role[] = ['accountant', 'finance_manager', 'auditor', 'sysadmin'];
+    expect(roles.map(landing)).toEqual(['/home', '/home', '/audit', '/security']);
+    for (const r of roles) expect(allowed(r, landing(r))).toBe(true);
+    expect(roles.map((r) => allowed(r, '/home'))).toEqual([true, true, false, false]);
+  });
   it('a role opens its rail, TVA and Settings as the rules say, and nothing of another role', () => {
     for (const r of ['accountant', 'finance_manager', 'auditor', 'sysadmin'] as Role[]) {
       for (const s of rail(r)) expect(allowed(r, SCREENS[s].path)).toBe(true);

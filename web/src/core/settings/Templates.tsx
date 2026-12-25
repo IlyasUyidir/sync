@@ -5,7 +5,8 @@ import { formatAmount, plural, type Amount } from '../format';
 import { CrossIcon } from '../icons';
 import { useRun } from '../page/parts';
 import { useCore, type Core, type TemplateLine } from './core';
-import { Bar, Changes, Line, Round, Save, useHeadline, vars, Why } from './frame';
+import { Line, Round, vars } from '../page/stage';
+import { Bar, Changes, Save, useHeadline, Why } from './frame';
 
 type Template = Core['templates'][number];
 type Typed = { key: number; side: string; source: string; account: string; param: string; prefix: string; kind: string; party: boolean };

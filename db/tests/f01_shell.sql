@@ -130,3 +130,50 @@ BEGIN
   RETURN NEXT is(t.must('aya', format('SELECT core.party_sides(%L)', p))::jsonb, '{"they_owe": "0.00", "you_owe": "0.00"}'::jsonb, 'a new party: nothing on either side, as text');
   RETURN NEXT is(concat_ws(' ', (t.run('aya', 'SELECT core.settings_use()')).code, (t.run('omar', 'SELECT core.settings_use()')).code, (t.run('admin', format('SELECT core.party_sides(%L)', p))).code), '42501 42501 42501', 'for those who open these settings alone');
 END $$;
+
+CREATE FUNCTION test."F1-18 what the auditor's and the administrator's screens draw"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s jsonb;
+  e bigint;
+  v_day date := (now() AT TIME ZONE 'Africa/Casablanca')::date;
+BEGIN
+  -- who came from where
+  FOR n IN 1 .. 5 LOOP PERFORM t.run('anon', t.login('ilyas', 'wrong', '192.0.2.66')); END LOOP;
+  PERFORM t.run('anon', t.login('nobody', 'wrong', '192.0.2.67'));
+  s := t.must('admin', 'SELECT core.security_flows()')::jsonb;
+  RETURN NEXT is((SELECT concat_ws(' ', f ->> 'times', f ->> 'let_in', f ->> 'suspicious', f ->> 'user' IS NOT NULL, (f ->> 'locked_until')::timestamptz > now()) FROM jsonb_array_elements(s -> 'flows') f WHERE f ->> 'ip' = '192.0.2.66'),
+                 '5 false true t t', 'one address against one person: how many times, and until when it is locked');
+  RETURN NEXT is((SELECT concat_ws(' ', f ->> 'email', f ->> 'times', coalesce(f ->> 'user', 'nobody')) FROM jsonb_array_elements(s -> 'flows') f WHERE f ->> 'ip' = '192.0.2.67'), 'nobody@sync.test 1 nobody', 'an address nobody has');
+  RETURN NEXT is((s ->> 'turned_away')::bigint, 6::bigint, 'the turned away, added up');
+  RETURN NEXT is(core.log_from('{"hours": 24}'), now() - interval '24 hours', 'the last hours alone');
+  RETURN NEXT is(t.must('admin', $q$SELECT core.security_flows('{"suspicious": true}')$q$)::jsonb #>> '{flows,0,times}', '3', 'the suspicious ones alone: from the third on');
+
+  -- the strip
+  e := t.posted('2025-06-10');
+  s := t.must('omar', 'SELECT core.audit_strip()')::jsonb;
+  RETURN NEXT is((SELECT sum(c.value::bigint) FROM jsonb_each_text(s -> 'counts') c), (SELECT count(*)::numeric FROM core.audit_log), 'every action is counted');
+  RETURN NEXT is(s #>> '{bars,-1,0}', (SELECT max(a.id)::text FROM core.audit_log a), 'the newest last');
+  s := t.must('omar', $q$SELECT core.audit_strip('{"categories": "ledger,period"}')$q$)::jsonb;
+  RETURN NEXT ok((SELECT bool_and(b ->> 1 IN ('ledger', 'period')) FROM jsonb_array_elements(s -> 'bars') b) AND (s -> 'counts') ? 'draft', 'the categories asked for; the counts stay of all');
+  RETURN NEXT is(t.must('omar', $q$SELECT core.audit_page('{"categories": "ledger"}')$q$)::jsonb #>> '{rows,0,category}', 'ledger', 'the list and the file follow');
+  RETURN NEXT is((SELECT string_agg(DISTINCT c.key, ', ' ORDER BY c.key) FROM jsonb_each(t.must('admin', 'SELECT core.audit_strip()')::jsonb -> 'counts') c WHERE c.key NOT IN ('admin', 'security')), NULL, 'the administrator: the rows of the security log alone');
+
+  -- the chains
+  s := t.must('omar', format('SELECT core.chains(%s, NULL)', e))::jsonb;
+  RETURN NEXT is(concat_ws(' ', s #>> '{ledger,links}', s #>> '{ledger,bad_at}', s #>> '{audit,bad_at}'), (SELECT concat_ws(' ', count(*), count(*), 0) FROM core.entry_seal), 'the links, and the place of one entry');
+  RETURN NEXT is(s #>> '{ledger,head_hash}', (SELECT encode(z.hash, 'hex') FROM core.entry_seal z ORDER BY z.id DESC LIMIT 1), 'the last seal');
+  RETURN NEXT is(s ->> 'night', NULL, 'no check at night yet');
+  INSERT INTO ops.job_run (job, status, started_at, finished_at, detail) VALUES ('integrity', 'failed', now(), now(), '{}'), ('backup', 'ok', now() - interval '20 days', now() - interval '20 days', '{"size": 10}'),
+    ('backup', 'ok', now() - interval '30 days', now() - interval '30 days', '{"size": 9}'), ('backup', 'failed', now(), now(), '{"error": "disk full"}');
+  RETURN NEXT is(t.must('omar', 'SELECT core.chains()')::jsonb #>> '{night,ok}', 'false', 'the last check did not hold');
+
+  -- the nights
+  s := t.must('admin', 'SELECT core.job_nights()')::jsonb;
+  RETURN NEXT is((SELECT string_agg(concat_ws(' ', r ->> 'job', v_day - (r ->> 'day')::date, r ->> 'status', r ->> 'size', r ->> 'error'), ', ' ORDER BY o) FROM jsonb_array_elements(s -> 'runs') WITH ORDINALITY x(r, o)),
+                 'backup 20 ok 10, backup 0 failed disk full, integrity 0 failed', 'a run a night, and the last backup before them');
+  INSERT INTO ops.tech_log (at, source, level, message) VALUES (now(), 'jobs', 'error', 'disk full'), (now(), 'jobs', 'info', 'fine');
+  RETURN NEXT is(concat_ws(' ', t.must('admin', 'SELECT core.job_nights()')::jsonb ->> 'errors', jsonb_array_length(t.must('admin', $q$SELECT core.tech_page('{"errors": true}')$q$)::jsonb -> 'rows')), '1 1', 'the errors, counted and listed');
+  RETURN NEXT is(concat_ws(' ', (t.run('omar', 'SELECT core.security_flows()')).code, (t.run('omar', 'SELECT core.job_nights()')).code, (t.run('admin', 'SELECT core.chains()')).code, (t.run('aya', 'SELECT core.audit_strip()')).code),
+                 '42501 42501 42501 42501', 'each to whom it belongs');
+END $$;

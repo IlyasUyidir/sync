@@ -4,6 +4,7 @@ import { Header } from '../header/Header';
 import { SETTINGS } from '../routes';
 import type { Session } from '../session/session';
 import { Slot, type Slots } from './frame';
+import '../page/stage.css';
 import './settings.css';
 
 const NAMES: Record<string, string> = {
