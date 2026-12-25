@@ -111,7 +111,7 @@ export function JournalScreen({ session, at = null, on = null }: { session: Sess
       const step = templateStep(t0, form, { ...w.sheet, date: h.date, party: h.party ?? { id: null, text: '' } });
       setLeaving(null);
       setView('month');
-      putWork(() => ({ ...w, template: { ...step, items: step.items.map((i) => ({ ...i, amount: h.amount, ...(t0.tva ? { tax: { id: null, text: '' } } : {}) })) } }));
+      putWork(() => ({ ...w, template: { ...step, items: step.items.map((i) => ({ ...i, amount: h.amount, ...(t0.tva ? { tax: { id: h.tax ?? null, text: h.tax ?? '' } } : {}) })) } }));
     };
     if (unsaved) setLeaving({ next: go }); else go();
   }, writes && form !== undefined && m !== undefined);

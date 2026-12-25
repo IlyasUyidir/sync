@@ -506,10 +506,10 @@ BEGIN
      GROUP BY p.oid, p.proname$q$,
     ARRAY['propose accountant', 'payment_candidates accountant', 'name_score accountant', 'party_candidates accountant',
           'amount accountant', 'day accountant', 'raise accountant,auditor,finance_manager', 'search accountant,auditor,finance_manager',
-          'key accountant,auditor,finance_manager', 'words accountant', 'open_invoices accountant', 'place accountant,auditor,finance_manager'],
+          'key accountant,auditor,finance_manager', 'words accountant', 'open_invoices accountant', 'slip accountant', 'place accountant,auditor,finance_manager'],
     'each function has exactly its callers');
   RETURN NEXT is((SELECT string_agg(DISTINCT p.proowner::regrole::text || ' ' || CASE WHEN p.prosecdef THEN 'definer' ELSE 'invoker' END || ' ' || p.provolatile::text, ', ')
-                    FROM pg_proc p WHERE p.pronamespace = 'cmd'::regnamespace AND p.proname IN ('propose', 'payment_candidates', 'search', 'party_candidates', 'words', 'open_invoices', 'place')),
+                    FROM pg_proc p WHERE p.pronamespace = 'cmd'::regnamespace AND p.proname IN ('propose', 'payment_candidates', 'search', 'party_candidates', 'words', 'open_invoices', 'slip', 'place')),
                  'sync_cmd invoker s', 'the reads run stable, with the caller''s rights');
   RETURN NEXT ok((SELECT p.prosecdef FROM pg_proc p WHERE p.oid = 'cmd.name_score(text, text)'::regprocedure)
                  AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'cmd'::regnamespace AND p.prosecdef) = 1, 'name_score is the only definer');
@@ -556,4 +556,26 @@ BEGIN
   c := t.must('aya', format('SELECT inv.credit_note_create(%L, ''{"items": [{"line_no": 1, "unit_price": 10}]}'')', s))::uuid;
   RETURN NEXT is(t.must('omar', format(o, 'invoice', c))::jsonb ->> 'row', 'd' || (SELECT draft_id FROM inv.invoice WHERE id = c), 'a credit note not stamped: its draft');
   RETURN NEXT is(concat_ws(' ', (t.run('ilyas', format(q, 'supplier_payment', a))).code, (t.run('aya', format(q, 'bank_fee', a))).code, (t.run('admin', format(o, 'entry', e))).code), '42501 SYNC-CMD-04 42501', 'each to its callers');
+END $$;
+
+CREATE FUNCTION test."F10-23 the slip: the TVA of a fee or a sale, and what a payment could go to"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  v uuid := t.must('aya', $q$SELECT core.party_create('{"kind": "supplier", "name": "Garage Slip"}')$q$)::uuid;
+  a uuid := t.buy(v, 'S-1', 100);
+  b uuid := t.buy(v, 'S-2', 250);
+  j jsonb;
+BEGIN
+  PERFORM t.post(a);
+  PERFORM t.post(b);
+  j := t.must('aya', format('SELECT cmd.slip(''supplier_payment'', %L, ''300'', NULL, NULL)', v))::jsonb;
+  RETURN NEXT is((SELECT string_agg(concat_ws(' ', x ->> 'reference', x ->> 'open_amount', x ->> 'same', x ->> 'pays'), ', ') FROM jsonb_array_elements(j -> 'open') x),
+                 'S-2 300.00 true 300.00, S-1 120.00 false 120.00', 'the one of this amount first; no invoice is paid more than it is open for');
+  RETURN NEXT is(j -> 'tax', 'null'::jsonb, 'a payment has no TVA of its own');
+  j := t.must('aya', $q$SELECT cmd.slip('sale_invoice', NULL, '1 000,50', NULL, 't20')$q$)::jsonb;
+  RETURN NEXT is(j -> 'tax', '{"code": "T20", "rate": "20", "amount": "200.10", "total": "1200.60"}'::jsonb, 'a sale by its code');
+  RETURN NEXT is(t.must('aya', $q$SELECT cmd.slip('sale_invoice', NULL, '1000', NULL, NULL) ->> 'tax'$q$), NULL, 'none without one');
+  RETURN NEXT is(t.must('aya', $q$SELECT cmd.slip('bank_fee', NULL, '100', NULL, NULL) -> 'tax' ->> 'total'$q$), '110.00', 'a fee at the 10 % of bank services');
+  RETURN NEXT is((t.run('ilyas', $q$SELECT cmd.slip('bank_fee', NULL, '100', NULL, NULL)$q$)).code, '42501', 'the accountant''s alone');
+  RETURN NEXT is((t.run('aya', $q$SELECT cmd.slip('supplier_payment', NULL, '100', NULL, NULL)$q$)).code, 'SYNC-CMD-04', 'a payment of no one');
 END $$;

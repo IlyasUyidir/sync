@@ -5,7 +5,7 @@ import { currentEpoch } from './api/client';
 export type Hand =
   | { to: 'payment'; invoice: string; amount: string; date: string; cash: boolean; lines: Record<string, { pay: boolean; amount: string | null }> }
   | { to: 'sale'; party: { id: string; text: string }; amount: string; code: string | null }
-  | { to: 'template'; code: string; date: string; amount: string; party: { id: string; text: string } | null }
+  | { to: 'template'; code: string; date: string; amount: string; party: { id: string; text: string } | null; tax?: string | undefined }
   | { to: 'account'; number: string; label: string }
   | { to: 'party'; id: string; name: string }
   | { to: 'new-party'; kind: 'customer' | 'supplier'; name: string; then: (id: string, name: string) => void };

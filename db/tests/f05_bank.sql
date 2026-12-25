@@ -1002,3 +1002,21 @@ BEGIN
   RETURN NEXT is(t.must('ilyas', q), NULL, 'a voided statement has none');
   RETURN NEXT is(concat_ws(' ', (t.run('aya', 'SELECT bank.settings_lines()')).code, (t.run('omar', 'SELECT bank.settings_lines()')).code), '42501 42501', 'the Finance manager''s alone');
 END $$;
+
+CREATE FUNCTION test."F5-55 the statements before a new one, and whether it adds up before it is sent"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  q constant text := $q$SELECT string_agg(concat_ws(' ', x ->> 'date_from', x ->> 'closing', x ->> 'whole'), ', ') FROM json_array_elements(bank.statements('5141')) x$q$;
+  s bigint;
+BEGIN
+  RETURN NEXT is(t.must('aya', q), NULL, 'none yet');
+  PERFORM t.stmt('2025-05-02', '2025-05-31', 0, 70, jsonb_build_array(t.ln('2025-05-10', 70)));
+  PERFORM t.stmt('2025-06-01', '2025-06-27', 70, 50, jsonb_build_array(t.ln('2025-06-10', -20)));
+  s := t.stmt('2025-06-28', '2025-06-30', 50, 60, jsonb_build_array(t.ln('2025-06-29', 10)));
+  RETURN NEXT is(t.must('aya', q), '2025-05-02 70.00 true, 2025-06-01 50.00 false, 2025-06-28 60.00 false', 'the oldest first; the first of an account may start after the 1st, the rest of a month is not the month');
+  PERFORM t.must('aya', format('SELECT bank.statement_void(%s, %L)', s, 'Wrong file'));
+  RETURN NEXT is(t.must('aya', q), '2025-05-02 70.00 true, 2025-06-01 50.00 false', 'a voided one is gone');
+  RETURN NEXT is(t.must('aya', $q$SELECT bank.statement_check(130857.40, 130157.40, ARRAY[-5160, 4200, 320, -60])$q$)::jsonb, '{"total": "-700.00", "apart": "0.00", "even": true}'::jsonb, 'it adds up');
+  RETURN NEXT is(t.must('aya', $q$SELECT bank.statement_check(100, 50, ARRAY[-20.5])$q$)::jsonb, '{"total": "-20.50", "apart": "29.50", "even": false}'::jsonb, 'or how far it is');
+  RETURN NEXT is(concat_ws(' ', (t.run('ilyas', q)).code, (t.run('omar', 'SELECT bank.statement_check(0, 0, NULL)')).code), '42501 42501', 'the accountant''s alone');
+END $$;

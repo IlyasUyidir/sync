@@ -4,16 +4,19 @@ import { ApiError, currentEpoch, rpc, uuidOf } from '../../core/api/client';
 import { useReading, useRpc } from '../../core/api/useRpc';
 import { formatAmount, formatDate, monthYear, plural, type IsoDate } from '../../core/format';
 import { Header } from '../../core/header/Header';
-import { BankHead, BooksHead, EqualsIcon, NotEqualsIcon, PlusIcon } from '../../core/icons';
-import { useCheck } from '../../core/journal/useCheck';
+import { BankHead, BooksHead, EqualsIcon, NotEqualsIcon } from '../../core/icons';
 import { Refusal } from '../../core/Pages';
 import type { Session } from '../../core/session/session';
+import { EntryDesk } from './EntryDesk';
+import { HandDesk } from './HandDesk';
 import { ImportDesk } from './ImportDesk';
-import { Line, type Acts, type Pick } from './Line';
+import { Line, type Acts } from './Line';
 import type { Group, Page, Row, StatementRow } from './types';
 import { Waterfall } from './Waterfall';
 import '../../core/journal/journal.css';
 import '../../core/journal/editor.css';
+import '../../core/page/page.css';
+import '../../core/page/stage.css';
 import './bank.css';
 
 const MATCH = 'bank-match';
@@ -29,10 +32,8 @@ const ACTIONS = [MATCH, TIE, PAY, ADD, HAND, UNDO, IMPORT, VOID] as const;
 const FOLD = 620;
 const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const keyOf = (r: Row) => `${r.side}${r.id}`;
-const flip = (s: ReadonlySet<number>, id: number) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; };
-
-type Picked = { statement: ReadonlySet<number>; books: ReadonlySet<number> };
-const NONE: Picked = { statement: new Set(), books: new Set() };
+/** The lines after the one being written, or before it at the end of the statement. */
+const beside = (rows: Row[], id: number) => { const at = rows.findIndex((r) => r.side === 'statement' && r.id === id); return [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0)).reverse()].slice(0, 2); };
 
 /** F5.42: one matched group, the bank's line and the entries that explain it. */
 function Matched({ g, asking, busy, onAsk, onUndo }: { g: Group; asking: boolean; busy: boolean; onAsk: ((on: boolean) => void) | null; onUndo: (reason: string) => void }) {
@@ -50,30 +51,12 @@ function Matched({ g, asking, busy, onAsk, onUndo }: { g: Group; asking: boolean
       {onAsk && asking ? (
         <form className="bk-ask" aria-label="Undo a match" onSubmit={(e) => { e.preventDefault(); if (reason.trim() !== '' && !busy) onUndo(reason.trim()); }}>
           <label htmlFor="bk-why">Why undo it</label>
-          <input id="bk-why" className="bk-in" value={reason} autoFocus onChange={(e) => { setReason(e.target.value); }} />
-          <button type="submit" className="j-outv" disabled={reason.trim() === '' || busy}>Undo the match</button>
-          <button type="button" className="j-out" onClick={() => { onAsk(false); }}>Keep it</button>
+          <input id="bk-why" className="bk-line bk-word" value={reason} autoFocus onChange={(e) => { setReason(e.target.value); }} />
+          <button type="button" className="st-o" onClick={() => { onAsk(false); }}>Keep it</button>
+          <button type="submit" className="st-v" disabled={reason.trim() === '' || busy}>Undo the match</button>
         </form>
       ) : null}
     </>
-  );
-}
-
-/** F5.47: what is picked by hand, both sides added up by the database. */
-function Hand({ picked, busy, onMatch, onLeave }: { picked: Picked; busy: boolean; onMatch: (note: string) => void; onLeave: () => void }) {
-  const [note, setNote] = useState('');
-  const ids = { statement_line_ids: [...picked.statement], entry_line_ids: [...picked.books] };
-  const some = ids.statement_line_ids.length + ids.entry_line_ids.length > 0;
-  const check = useCheck<{ statement: Row['amount']; books: Row['amount']; apart: Row['amount']; ready: boolean }>('match_check', some ? JSON.stringify(ids) : null, busy, 'bank');
-  const told = some ? check.answer : null;
-  return (
-    <section className="bk-hand" aria-label="Match by hand">
-      <p>{told ? <><b>{formatAmount(told.statement, true)}</b> on the statement, <b>{formatAmount(told.books, true)}</b> in your books{told.ready ? '' : `, ${formatAmount(told.apart)} apart`}</> : 'Pick one line on one side, and what explains it on the other'}</p>
-      <input className="bk-in" aria-label="Note" placeholder="Note, if it needs one" value={note} onChange={(e) => { setNote(e.target.value); }} />
-      <button type="button" className="j-out" onClick={onLeave}>Cancel</button>
-      <button type="button" className="bk-act" disabled={busy || !check.fresh || told?.ready !== true} onClick={() => { onMatch(note.trim()); }}>Match them</button>
-      {check.refused ? <Refusal sentence={check.refused.sentence} code={check.refused.code} /> : null}
-    </section>
   );
 }
 
@@ -85,7 +68,7 @@ export function BankScreen({ session }: { session: Session }) {
   if (answer && answer !== last) setLast(answer);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState<number | null>(null);
-  const [picked, setPicked] = useState<Picked | null>(null);
+  const [byHand, setByHand] = useState(false);
   const [asking, setAsking] = useState<number | null>(null);
   const [importing, setImporting] = useState(false);
   // P9.6: the line just matched folds over the books as they were; then the new ones show
@@ -144,7 +127,7 @@ export function BankScreen({ session }: { session: Session }) {
         id = uuidOf(await rpc<unknown>('inv', 'payment_draft', { party_id: i.party_id, allocate: [{ invoice_id: i.invoice_id }], method: 'transfer', reference: r.ref ?? r.label, date: r.date, journal }), 'payment_draft');
       }, linkNew(() => id, r), () => rpc('core', 'draft_submit', { id })]);
     },
-    onAdd: (r) => { setPicked(null); setAdding(adding === r.id ? null : r.id); },
+    onAdd: (r) => { setByHand(false); setAdding(r.id); },
     // F5.45
     onEntry: (r, draft) => {
       let id = '';
@@ -157,35 +140,35 @@ export function BankScreen({ session }: { session: Session }) {
   if (importing && page.account_no !== null && page.bank !== null) {
     return <>{header}<ImportDesk key={page.account_no} account={page.account_no} bank={page.bank} outcome={outcome} busy={busy} onRun={run} onBack={() => { setImporting(false); }} /></>;
   }
-  const pick: Pick | null = picked === null ? null : { has: (side, id) => picked[side].has(id), flip: (side, id) => { setPicked({ ...picked, [side]: flip(picked[side], id) }); } };
-  const bar = writes || page.accounts.length > 1;
   // its draft made and tied, a line has no form any more: why the draft was not submitted shows over the lines
-  const form = page.rows.some((r) => r.side === 'statement' && r.id === adding && r.match?.kind !== 'draft') ? adding : null;
-  const said = outcome.refused && (outcome.action !== ADD || form === null) ? <Refusal sentence={outcome.refused.sentence} code={outcome.refused.code} /> : null;
+  const form = acts === null ? undefined : page.rows.find((r): r is StatementRow => r.side === 'statement' && r.id === adding && r.match?.kind !== 'draft');
+  const hand = writes && byHand && page.statement !== null && page.open + page.waits > 0;
+  const bar = !hand && (writes || page.accounts.length > 1);
+  const said = outcome.refused && (outcome.action !== ADD || !form) ? <Refusal sentence={outcome.refused.sentence} code={outcome.refused.code} /> : null;
   const day = (d: IsoDate | null | undefined) => (d ? formatDate(d) : '');
   return (
     <>
       {header}
-      <div className={bar ? 'bk' : 'bk bare'}>
+      <div className={bar || hand ? 'bk' : 'bk bare'}>
         {bar ? (
-          <div className="j-bar">
+          <div className="st-bar bk-bar">
             {page.accounts.length > 1 ? (
-              <div role="tablist" aria-label="Bank account" className="j-tabs">
-                {page.accounts.map((a) => <button key={a.account_no} type="button" className="j-tab" role="tab" aria-selected={a.account_no === page.account_no}
-                  onClick={() => { if (!busy) { setAccount(a.account_no); setAdding(null); setPicked(null); setJust(false); } }}>{`${a.bank} ${a.account_no}`}</button>)}
+              <div role="group" aria-label="Bank account" className="st-tabs">
+                {page.accounts.map((a) => <button key={a.account_no} type="button" aria-pressed={a.account_no === page.account_no}
+                  onClick={() => { if (!busy) { setAccount(a.account_no); setAdding(null); setJust(false); } }}>{`${a.bank} ${a.account_no}`}</button>)}
               </div>
             ) : null}
-            <span className="j-space"></span>
-            {writes && page.statement && page.open + page.waits > 0 ? (
-              <button type="button" className="j-out" aria-pressed={picked !== null} onClick={() => { setAdding(null); setPicked(picked === null ? NONE : null); }}>Match by hand</button>
-            ) : null}
-            {writes && page.account_no !== null ? <button type="button" className="j-all" onClick={() => { setImporting(true); }}><PlusIcon />Add a statement</button> : null}
+            <span className="st-gap"></span>
+            {writes && page.statement && page.open + page.waits > 0 ? <button type="button" className="st-o" onClick={() => { setAdding(null); setByHand(true); }}>Match by hand</button> : null}
+            {writes && page.account_no !== null ? <button type="button" className="st-v" onClick={() => { setAdding(null); setImporting(true); }}>Add a statement</button> : null}
           </div>
         ) : null}
         {said}
-        {picked ? <Hand picked={picked} busy={busy} onLeave={() => { setPicked(null); }}
-          onMatch={(note) => { run(HAND, [() => rpc('bank', 'match', { statement_line_ids: [...picked.statement], entry_line_ids: [...picked.books], note: note || null })], () => { setPicked(null); setJust(true); }); }} /> : null}
-        {page.statement === null ? (
+        {hand ? <HandDesk rows={page.rows} busy={busy} onLeave={() => { setByHand(false); }}
+          onMatch={(lines, entries, note) => { run(HAND, [() => rpc('bank', 'match', { statement_line_ids: lines, entry_line_ids: entries, note: note || null })], () => { setByHand(false); setJust(true); }); }} />
+          : form && acts ? <div className="bk-over"><EntryDesk key={form.id} r={form} near={beside(page.rows, form.id)} bank={page.account_no ?? ''} busy={busy} refused={outcome.action === ADD ? outcome.refused : null}
+            onSend={(draft) => { acts.onEntry(form, draft); }} onLeave={() => { setAdding(null); }} /></div>
+          : page.statement === null ? (
           <section className="bk-card bk-none" aria-label="Statement against your books"><h2>No statement yet</h2><p>{writes ? 'Add the file your bank gives you, and each line finds its entry.' : 'It shows here once the accountant adds one.'}</p></section>
         ) : (
           <>
@@ -209,8 +192,7 @@ export function BankScreen({ session }: { session: Session }) {
                   onUndo={(reason) => { run(UNDO, [() => rpc('bank', 'unmatch', { group_id: g.group_id, reason })], () => { setAsking(null); }); }} />
               ))}</div> : null}
               {page.rows.map((r) => (
-                <Line key={keyOf(r)} r={r} folding={folding?.key === keyOf(r)} busy={busy} acts={picked ? null : acts} adding={form === r.id && r.side === 'statement'}
-                  refused={outcome.action === ADD ? outcome.refused : null} pick={pick} onLeave={() => { setAdding(null); }} />
+                <Line key={keyOf(r)} r={r} folding={folding?.key === keyOf(r)} busy={busy} acts={acts} />
               ))}
               {page.more ? <p className="bk-more">{`${plural(page.more, 'more line', 'more lines')} after these`}</p> : null}
               <div className="bk-3 bk-foot">

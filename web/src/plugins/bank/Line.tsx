@@ -1,10 +1,8 @@
 import { Link } from 'react-router';
-import type { Said } from '../../core/api/action';
 import { formatAmount, formatDate, plural } from '../../core/format';
 import { EqualsIcon, HourglassIcon, MeetIcon, NotEqualsIcon } from '../../core/icons';
 import type { At } from '../../core/journal/JournalScreen';
 import { firstName } from '../../core/session/session';
-import { EntryForm } from './EntryForm';
 import type { Likely, Row, StatementRow } from './types';
 
 type Draft = Extract<Likely, { kind: 'draft' }>;
@@ -13,9 +11,6 @@ export type Acts = {
   onMatch: (r: StatementRow, entry_line_id: number) => void; onTie: (r: StatementRow, d: Draft) => void; onPay: (r: StatementRow, i: Invoice) => void;
   onAdd: (r: StatementRow) => void; onEntry: (r: StatementRow, draft: unknown) => void;
 };
-
-/** F5.47: what is picked by hand, on each side. */
-export type Pick = { has: (side: Row['side'], id: number) => boolean; flip: (side: Row['side'], id: number) => void };
 
 const WAITS: Record<string, string> = { draft: 'Not submitted', submitted: 'Waits for a stamp', rejected: 'Sent back' };
 
@@ -34,16 +29,8 @@ function Chips({ days, folding }: { days: number; folding: boolean }) {
 }
 
 /** F5.43: one line without its match: what the bank says on the left, the books on the right, and what brings them together between the two. */
-export function Line({ r, folding, busy, acts, adding, refused, pick, onLeave }: {
-  r: Row; folding: boolean; busy: boolean; acts: Acts | null; adding: boolean; refused: Said | null; pick: Pick | null; onLeave: () => void;
-}) {
+export function Line({ r, folding, busy, acts }: { r: Row; folding: boolean; busy: boolean; acts: Acts | null }) {
   const amount = formatAmount(r.amount, true);
-  // the entry a statement line seems to match is picked on its own side too
-  const other = r.side === 'statement' && r.match?.kind === 'entry' ? { id: r.match.entry_line_id, name: r.match.ref } : null;
-  const box = (side: Row['side']) => {
-    const x = side === r.side ? { id: r.id, name: r.side === 'books' ? r.ref : r.label } : other;
-    return pick && x ? <input type="checkbox" className="bk-pick" checked={pick.has(side, x.id)} aria-label={`Pick ${x.name}, ${amount}`} onChange={() => { pick.flip(side, x.id); }} /> : null;
-  };
   const act = (text: string, go: () => void) => (acts ? <button type="button" className="bk-act" disabled={busy} onClick={go}><MeetIcon />{text}</button> : null);
   const own = <Side left={r.side === 'statement'} date={formatDate(r.date)} name={r.side === 'books' ? `${r.ref}, ${r.label}` : r.label} amount={amount} />;
   let left = own;
@@ -69,16 +56,13 @@ export function Line({ r, folding, busy, acts, adding, refused, pick, onLeave }:
     right = <Empty>{`${r.amount as unknown as string}`.startsWith('-') ? `Pays ${m.ref} of ${m.party}` : m.named ? `Pays invoice ${m.ref}` : `Pays invoice ${m.ref} of ${m.party}`}</Empty>;
     middle = <>{middle}{act('Match to invoice', () => { acts?.onPay(r, m); })}</>;
   } else {
-    middle = <>{middle}{adding ? null : act('Add entry', () => { acts?.onAdd(r); })}</>;
+    middle = <>{middle}{act('Add entry', () => { acts?.onAdd(r); })}</>;
   }
   return (
-    <>
-      <div className={folding ? 'bk-3 bk-row fold' : 'bk-3 bk-row'}>
-        <div className="bk-side left">{left}{box('statement')}</div>
-        <div className="bk-mid">{middle}</div>
-        <div className="bk-side">{box('books')}{right}</div>
-      </div>
-      {adding && r.side === 'statement' && acts ? <EntryForm key={r.id} r={r} busy={busy} refused={refused} onSend={(draft) => { acts.onEntry(r, draft); }} onLeave={onLeave} /> : null}
-    </>
+    <div className={folding ? 'bk-3 bk-row fold' : 'bk-3 bk-row'}>
+      <div className="bk-side left">{left}</div>
+      <div className="bk-mid">{middle}</div>
+      <div className="bk-side">{right}</div>
+    </div>
   );
 }
