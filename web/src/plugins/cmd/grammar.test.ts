@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parse, type Words } from './grammar';
+import { FORMS, parse, type Words } from './grammar';
 
 const W: Words = {
   words: [['paid', 'supplier_payment'], ['payé', 'supplier_payment'], ['received', 'customer_payment'], ['reçu', 'customer_payment'], ['fee', 'bank_fee'], ['frais', 'bank_fee'], ['invoice', 'sale_invoice'], ['facture', 'sale_invoice']]
@@ -20,6 +20,11 @@ describe('F10.4 the grammar', () => {
     expect(p('paye Atlas 100')).toEqual({ kind: 'search', text: 'paye Atlas 100' });
     expect([p('paid'), p('paid Atlas'), p('paid 2700'), p('fee'), p('fee Atlas 100'), p('invoice Acme T20')].map((x) => x.kind)).toEqual(['part', 'part', 'part', 'part', 'part', 'part']);
     expect(p('  ')).toEqual({ kind: 'empty' });
+  });
+  it('[F10-24] what is written so far is on the slip, and each example is whole', () => {
+    expect(p('paid Atlas 28/06 cash')).toEqual({ kind: 'part', action: 'supplier_payment', party_text: 'Atlas', amount: null, date: '28/06', cash: true, code: null });
+    expect(p('invoice 1 000 t20')).toEqual({ kind: 'part', action: 'sale_invoice', party_text: null, amount: '1 000', date: null, cash: false, code: 'T20' });
+    expect(FORMS.map((f) => { const x = p(f.example); return x.kind === 'command' ? x.action : x.kind; })).toEqual(FORMS.map((f) => f.action));
   });
   it('[F10-18] the longest run that is an amount; what is left names the party', () => {
     expect(p('paid Atlas 2 300 700')).toEqual(command('supplier_payment', 'Atlas', '2 300 700'));

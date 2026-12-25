@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { said, type Said } from '../../core/api/action';
 import { currentEpoch, rpc } from '../../core/api/client';
@@ -11,20 +11,23 @@ import { useCheck } from '../../core/journal/useCheck';
 import { Refusal } from '../../core/Pages';
 import { rail, SCREENS, SETTINGS, type Screen } from '../../core/routes';
 import { useAuth, type Session } from '../../core/session/session';
-import { EXAMPLES, key, parse, type Action, type Words } from './grammar';
+import { FORMS, key, parse, type Action, type Words } from './grammar';
+import { chosenOf, OTHERS, says, type Candidate, type Choice, type Hit, type Reading } from './slip';
 import './cmd.css';
 
-type Candidate = { id: string; name: string; kind: string; ice: string | null; city: string | null; exact: boolean };
-type Proposal = { action: Action; template: string | null; amount: Amount; date: IsoDate; cash: boolean; code: string | null; readings: { party_text: string; amount: Amount; party_candidates: Candidate[] }[] };
-type Hit = { kind: 'entry' | 'invoice' | 'party' | 'account'; id: string; label: string; detail: string | null };
-type Match = { id: string; reference: string; due_date: IsoDate; open_amount: Amount };
+type Proposal = { action: Action; template: string | null; amount: Amount; date: IsoDate; cash: boolean; code: string | null; readings: Reading[] };
+type Open = { id: string; reference: string; due_date: IsoDate; open_amount: Amount; same: boolean; pays: Amount };
+/** F10.20: cmd.slip(). */
+type Told = { bank: { name: string; account_no: string } | null; tax: { code: string; rate: string; amount: Amount; total: Amount } | null; open: Open[] };
 type Party = { id: string; name: string };
-type Option = { key: string; label: string; detail?: string | undefined; group?: string; go: () => void };
-/** F10.11: a payment whose party is chosen, and what is open for it. */
-type Paying = { p: Proposal; party: Party; amount: Amount; matches: Match[]; open: string[] };
+/** One thing the arrows reach and Enter or a click takes. `picks`: a click only picks it, the slip's button takes it. */
+type Option = { key: string; go: () => void; look: string; picks?: boolean; body: ReactNode };
 
-const VERBS: Record<Action, string> = { supplier_payment: 'Pay', customer_payment: 'Received from', bank_fee: 'Bank fee', sale_invoice: 'Invoice' };
-const GROUPS: Record<Hit['kind'], string> = { entry: 'Entries', invoice: 'Invoices', party: 'Customers and suppliers', account: 'Accounts' };
+const VERBS: Record<Action, string> = { supplier_payment: 'Paid', customer_payment: 'Received', bank_fee: 'Bank fee', sale_invoice: 'Invoice' };
+const TAKES: Record<Action, string> = { supplier_payment: 'Open the payment', customer_payment: 'Open the payment', bank_fee: 'Open the entry', sale_invoice: 'Open the sale' };
+/** How long the slip takes to come off the bar, before what it opens shows. */
+const TORN = 420;
+const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** F10.14: the command that waits while its party is added. */
 let waiting: { text: string; party: Party } | null = null;
@@ -55,9 +58,10 @@ function Bar({ session }: { session: Session | null }) {
   // F10.14: its party added, whatever it was named in the end, the command goes on with it
   const [resumed] = useState(waiting);
   const [text, setText] = useState(waiting?.text ?? '');
-  const [at, setAt] = useState(0);
-  const [paying, setPaying] = useState<Paying | null>(null);
+  const [at, setAt] = useState(-1);
+  const [picked, setPicked] = useState<Choice | null>(null);
   const [state, setState] = useState<{ busy: boolean; refused: Said | null }>({ busy: false, refused: null });
+  const [torn, setTorn] = useState(false);
   const role = session?.role;
   const commands = role === 'accountant';
   const books = commands || role === 'finance_manager' || role === 'auditor';
@@ -71,122 +75,180 @@ function Bar({ session }: { session: Session | null }) {
     return () => { if (before instanceof HTMLElement && before.isConnected) before.focus(); };
   }, []);
 
-  const parsed = !books || (commands && !words) ? { kind: 'empty' as const } : commands && words ? parse(text, words) : text.trim() === '' ? { kind: 'empty' as const } : { kind: 'search' as const, text: text.trim() };
+  const parsed = text.trim() === '' || (commands && !words) ? { kind: 'empty' as const } : commands && words ? parse(text, words) : { kind: 'search' as const, text: text.trim() };
   // F10.7; the bar reads, and never writes (F10.2)
   const command = parsed.kind === 'command' ? parsed : null;
+  const written = parsed.kind === 'command' || parsed.kind === 'part' ? parsed : null;
+  const pays = written?.action === 'supplier_payment' || written?.action === 'customer_payment';
+  const fee = written?.action === 'bank_fee';
   const proposed = useCheck<Proposal>('propose', command ? JSON.stringify({ action: command.action, party_text: command.party_text, amount: command.amount, date: command.date, cash: command.cash, code: command.code }) : null, false, 'cmd');
-  const found = useCheck<Hit[]>('search', parsed.kind === 'search' ? JSON.stringify({ text: parsed.text }) : null, false, 'cmd');
+  // whose it is shows before the amount is written
+  const early = useCheck<Candidate[]>('party_candidates', parsed.kind === 'part' && !fee && parsed.party_text !== null ? JSON.stringify({ action: parsed.action, typed: parsed.party_text }) : null, false, 'cmd');
+  const found = useCheck<Hit[]>('search', parsed.kind === 'search' && books ? JSON.stringify({ text: parsed.text }) : null, false, 'cmd');
   const proposal = command && proposed.fresh ? proposed.answer : null;
+  const added = command && resumed?.text === text ? resumed.party : null;
+  const who = chosenOf(proposal?.readings ?? (written?.kind === 'part' && early.fresh ? [{ party_text: written.party_text ?? '', amount: null, party_candidates: early.answer ?? [] }] : null), added, picked);
+  const party = who.kind === 'one' ? who.choice : null;
+  const amount = party?.amount ?? proposal?.amount ?? null;
+  const asks = !written || (pays && (party === null || amount === null)) || (written.action === 'sale_invoice' && amount === null) ? null
+    // the bank of a fee shows before its amount is written
+    : { action: written.action, party_id: pays ? party?.id : null, amount: amount === null ? '1' : String(amount), date: proposal?.date ? formatDate(proposal.date) : null, code: proposal?.code ?? null };
+  const slip = useCheck<Told>('slip', asks ? JSON.stringify(asks) : null, false, 'cmd', 0);
+  const told = asks ? slip.answer : null;
   const hits = parsed.kind === 'search' && found.fresh ? found.answer ?? [] : [];
 
   const leave = (path: string, to?: unknown) => { showBar(false); void navigate(path, to === undefined ? {} : { state: to }); };
-  useEffect(() => drop, []);
-  const ask = (call: (live: () => boolean) => Promise<void>) => {
-    if (state.busy) return;
+  // P9.6: the slip comes off the bar, then what it opens shows, filled in
+  const tear = (path: string, hand: () => void) => {
+    if (torn) return;
     drop();
     const mine = turn;
-    const live = () => mine === turn && epoch === currentEpoch();
-    setState({ busy: true, refused: null });
-    call(live).then(() => { if (live()) setState({ busy: false, refused: null }); }, (e: unknown) => { if (live()) setState({ busy: false, refused: said(e, 'No answer from the server') }); });
+    const go = () => { if (mine === turn && epoch === currentEpoch()) { hand(); leave(path); } };
+    if (still()) go(); else { setTorn(true); setTimeout(go, TORN); }
   };
-
-  // F10.12
-  const toPayment = (x: Paying, chosen: string | null) => {
-    const invoice = chosen ?? x.open[0];
-    if (invoice === undefined) return;
-    const amount = formatAmount(x.amount);
-    give({ to: 'payment', invoice, amount, date: formatDate(x.p.date), cash: x.p.cash, lines: Object.fromEntries(x.open.map((id) => [id, { pay: id === chosen, amount: id === chosen ? amount : null }])) });
-    leave('/invoices');
-  };
-  const choose = (p: Proposal, party: Party, amount: Amount) => {
-    if (p.action === 'sale_invoice') { give({ to: 'sale', party: { id: party.id, text: party.name }, amount: formatAmount(amount), code: p.code }); leave('/invoices'); return; }
-    ask(async (live) => {
-      const [matches, open] = await Promise.all([rpc<Match[]>('cmd', 'payment_candidates', { action: p.action, party_id: party.id, amount: String(amount) }), rpc<string[]>('cmd', 'open_invoices', { action: p.action, party_id: party.id })]);
-      const x = { p, party, amount, matches, open };
-      if (!live()) return;
-      // F10.11: with none of that amount, the form opens with none picked
-      if (open.length && !matches.length) toPayment(x, null); else { setPaying(x); setAt(0); }
-    });
-  };
+  useEffect(() => drop, []);
   const place = (h: Hit) => {
     if (h.kind === 'account') { give({ to: 'account', number: h.id, label: h.label.slice(h.id.length + 1) }); leave('/reports'); return; }
     if (h.kind === 'party') {
       if (role && SETTINGS[role]?.includes('parties')) { give({ to: 'party', id: h.id, name: h.label }); leave('/settings/parties'); } else leave('/invoices');
       return;
     }
-    ask(async (live) => {
-      const to = await rpc<{ row: string; date: IsoDate } | { invoice: string } | null>('cmd', 'place', { kind: h.kind, id: h.id });
-      if (to && live()) leave('invoice' in to ? '/invoices' : '/journal', to);
-    });
+    if (state.busy) return;
+    drop();
+    const mine = turn;
+    const live = () => mine === turn && epoch === currentEpoch();
+    setState({ busy: true, refused: null });
+    rpc<{ row: string; date: IsoDate } | { invoice: string } | null>('cmd', 'place', { kind: h.kind, id: h.id }).then(
+      (to) => { if (!live()) return; setState({ busy: false, refused: null }); if (to) leave('invoice' in to ? '/invoices' : '/journal', to); },
+      (e: unknown) => { if (live()) setState({ busy: false, refused: said(e, 'No answer from the server') }); });
+  };
+  const type = (v: string) => { drop(); setText(v); setAt(-1); setPicked(null); setTorn(false); setState({ busy: false, refused: null }); };
+
+  // F10.12
+  const toPayment = (p: Proposal, x: Choice, chosen: Open | null) => {
+    const invoice = (chosen ?? told?.open[0])?.id;
+    if (invoice === undefined || x.amount === null) return;
+    const total = formatAmount(x.amount);
+    const open = told?.open ?? [];
+    tear('/invoices', () => { give({ to: 'payment', invoice, amount: total, date: formatDate(p.date), cash: p.cash, lines: Object.fromEntries(open.map((o) => [o.id, { pay: o.id === chosen?.id, amount: o.id === chosen?.id ? formatAmount(o.pays) : null }])) }); });
+  };
+  const byHand = (p: Proposal, x: Party | null, sum: Amount, tax?: string) => {
+    tear('/journal', () => { give({ to: 'template', code: p.template ?? '', date: formatDate(p.date), amount: formatAmount(sum), party: x ? { id: x.id, text: x.name } : null, tax }); });
+  };
+  const addCard = (name: string) => {
+    const was = text;
+    const kind = written?.action === 'supplier_payment' ? 'supplier' as const : 'customer' as const;
+    tear('/settings/parties', () => { give({ to: 'new-party', kind, name, then: (id, as) => { waiting = { text: was, party: { id, name: as } }; showBar(true); } }); });
   };
 
   const options: Option[] = [];
-  let line = '';
-  if (paying) {
-    line = `${VERBS[paying.p.action]} ${paying.party.name}, ${formatAmount(paying.amount)}, on ${formatDate(paying.p.date)}${paying.p.cash ? ', in cash' : ''}`;
-    for (const m of paying.matches) options.push({ key: m.id, label: m.reference, detail: `${formatAmount(m.open_amount)} open, due ${formatDate(m.due_date)}`, group: 'It pays', go: () => { toPayment(paying, m.id); } });
-    if (paying.open.length) options.push({ key: 'other', label: 'Another invoice, or several', detail: 'Picked on the next page', group: 'It pays', go: () => { toPayment(paying, null); } });
-    else options.push({ key: 'hand', label: 'Write it by hand in the Journal', detail: `${paying.party.name} has no open invoice`, go: () => {
-      give({ to: 'template', code: paying.p.template ?? '', date: formatDate(paying.p.date), amount: formatAmount(paying.amount), party: { id: paying.party.id, text: paying.party.name } });
-      leave('/journal');
-    } });
-  } else if (proposal) {
-    if (proposal.action === 'bank_fee') options.push({ key: 'fee', label: `Bank fee of ${formatAmount(proposal.amount)} before TVA`, detail: `on ${formatDate(proposal.date)}`, go: () => {
-      give({ to: 'template', code: 'BANK_FEE', date: formatDate(proposal.date), amount: formatAmount(proposal.amount), party: null });
-      leave('/journal');
-    } });
-    for (const [n, r] of proposal.readings.entries()) {
-      const added = n === 0 && resumed?.text === text ? resumed.party : null;
-      const known = added && !r.party_candidates.some((c) => c.id === added.id);
-      const what = `${VERBS[proposal.action]}, ${formatAmount(r.amount)}${proposal.action === 'sale_invoice' ? ` before TVA${proposal.code ? `, ${proposal.code}` : ''}` : `, on ${formatDate(proposal.date)}${proposal.cash ? ', in cash' : ''}`}`;
-      if (known) options.push({ key: `${r.party_text}|${added.id}`, label: added.name, detail: 'Just added', group: what, go: () => { choose(proposal, added, r.amount); } });
-      for (const c of r.party_candidates) options.push({ key: `${r.party_text}|${c.id}`, label: c.name, detail: [c.city, c.ice ? `ICE ${c.ice}` : null].filter(Boolean).join(', ') || undefined, group: what, go: () => { choose(proposal, c, r.amount); } });
-      const kind = proposal.action === 'supplier_payment' ? 'supplier' as const : 'customer' as const;
-      if (r.party_candidates.length === 0 && !known) options.push({ key: `new|${r.party_text}`, label: `Add “${r.party_text}” as a ${kind}`, detail: 'Then the command goes on', group: what, go: () => {
-        const was = text;
-        give({ to: 'new-party', kind, name: r.party_text, then: (id, name) => { waiting = { text: was, party: { id, name } }; showBar(true); } });
-        leave('/settings/parties');
-      } });
+  let action: { label: string; go: (() => void) | null } | null = null;
+  if (written) {
+    action = { label: TAKES[written.action], go: null };
+    if (who.kind === 'none') action = { label: 'Add the card first', go: proposal ? () => { addCard(who.typed); } : null };
+    else if (who.kind === 'several') {
+      const amounts = new Set(who.choices.map((c) => String(c.amount))).size > 1;
+      for (const c of who.choices) {
+        options.push({ key: `${c.typed}|${c.id}`, look: 'cb-pay', picks: true, go: () => { setPicked(c); setAt(-1); },
+          body: <><b>{c.name}</b><span>{c.city ?? ''}</span>{amounts && c.amount !== null ? <strong>{formatAmount(c.amount)}</strong> : null}</> });
+      }
+      action = { label: 'This one', go: null };
+    } else if (proposal && fee) {
+      if (told && slip.fresh) action.go = () => { byHand(proposal, null, proposal.amount, told.tax?.code); };
+    } else if (proposal && party && party.amount !== null) {
+      const { amount: sum } = party;
+      if (written.action === 'sale_invoice') action.go = () => { tear('/invoices', () => { give({ to: 'sale', party: { id: party.id, text: party.name }, amount: formatAmount(sum), code: proposal.code }); }); };
+      else if (told && slip.fresh) {
+        for (const o of told.open.slice(0, OTHERS)) options.push({ key: o.id, look: o.same ? 'cb-pay same' : 'cb-pay', picks: true, go: () => { toPayment(proposal, party, o); },
+          body: <><b>{o.reference}</b><span>{`due ${formatDate(o.due_date)}`}</span><strong>{formatAmount(o.open_amount)}</strong></> });
+        // F10.11
+        if (told.open.length) options.push({ key: 'other', look: 'cb-pay', picks: true, go: () => { toPayment(proposal, party, null); }, body: <b>Another, or several</b> });
+        else action = { label: 'Write it in the Journal', go: () => { byHand(proposal, party, sum); } };
+      }
     }
-  } else if (session && role && parsed.kind !== 'command' && parsed.kind !== 'part') {
-    for (const h of hits) options.push({ key: `${h.kind}|${h.id}`, label: h.label, detail: h.detail ?? undefined, group: GROUPS[h.kind], go: () => { place(h); } });
+  } else if (session && role) {
+    const empty = parsed.kind === 'empty';
+    if (empty && commands) {
+      for (const f of FORMS) options.push({ key: f.word, look: 'cb-form', go: () => { type(f.example); },
+        body: <><b>{f.word}</b>{f.holes.map((h) => <span key={h} className={h.length > 7 ? 'wide' : undefined}>{h}</span>)}</> });
+    }
+    for (const h of hits) {
+      const s = says(h);
+      options.push({ key: `${h.kind}|${h.id}`, look: 'cb-hit', go: () => { place(h); }, body: <><span>{s.kind}</span><b>{h.label}</b><small>{s.more}</small></> });
+    }
     // F10.15, F10.16: the pages, by name; TVA and Settings are off the rail (F1.6)
     const pages: Screen[] = [...rail(role), ...(role === 'accountant' || role === 'finance_manager' ? ['tva', 'settings'] as const : [])];
     const q = key(text);
-    for (const s of pages) if (key(SCREENS[s].label).includes(q)) options.push({ key: s, label: SCREENS[s].label, group: 'Pages', go: () => { leave(SCREENS[s].path); } });
+    for (const s of pages) {
+      if (!key(SCREENS[s].label).includes(q)) continue;
+      const name = SCREENS[s].label;
+      options.push({ key: s, look: empty ? 'cb-page' : 'cb-hit', go: () => { leave(SCREENS[s].path); }, body: empty ? name : <><span>Page</span><b>{name}</b><small></small></> });
+    }
   }
-  const on = Math.min(at, options.length - 1);
-  const refused = state.refused ?? (command && proposed.refused) ?? (parsed.kind === 'search' ? found.refused : null);
-  const waits = state.busy || (command !== null && !proposed.fresh) || (parsed.kind === 'search' && !found.fresh);
-  const type = (v: string) => { drop(); setText(v); setAt(0); setPaying(null); setState({ busy: false, refused: null }); };
+  // nothing is picked under an empty bar until the arrows do
+  const on = parsed.kind === 'empty' ? Math.min(at, options.length - 1) : Math.min(Math.max(at, 0), options.length - 1);
+  const refused = state.refused ?? (command && proposed.refused) ?? (parsed.kind === 'part' ? early.refused : null) ?? (asks ? slip.refused : null) ?? (parsed.kind === 'search' ? found.refused : null);
+  const waits = state.busy || (command !== null && (!proposed.fresh || (asks !== null && !slip.fresh))) || (parsed.kind === 'search' && books && !found.fresh);
+  const take = (o: Option | undefined) => { if (!waits && !torn) o?.go(); };
+  const takeAll = options.length > 0 && written ? options[on]?.go ?? null : action?.go ?? null;
   const press = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { e.preventDefault(); if (paying) setPaying(null); else showBar(false); return; }
-    if (e.key === 'Enter') { e.preventDefault(); if (!waits) options[on]?.go(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); if (picked) { setPicked(null); setAt(-1); } else showBar(false); return; }
+    if (e.key === 'Enter') { e.preventDefault(); if (written) { if (!waits && !torn) takeAll?.(); } else take(options[on]); return; }
     if (e.key === 'Tab') { e.preventDefault(); return; }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
-    if (options.length) setAt((on + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
+    if (options.length) setAt((Math.max(on, e.key === 'ArrowDown' ? -1 : 0) + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
   };
   useEffect(() => { box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [on]);
 
+  const rows = (from: Option[], first = 0) => from.map((o, i) => {
+    const n = first + i;
+    return (
+      <div key={o.key} id={`${list}-${n}`} role="option" aria-selected={n === on} className={`cb-o ${o.look}`} onMouseMove={() => { if (n !== on && !o.picks && parsed.kind !== 'empty') setAt(n); }}
+        onClick={() => { if (o.picks) setAt(n); else take(o); }}>{o.body}</div>
+    );
+  });
+  const forms = options.filter((o) => o.look === 'cb-form');
+  const sum = amount !== null ? formatAmount(amount) : written?.amount ?? null;
+  const off = (e: React.MouseEvent) => { if (e.target instanceof Element && e.target.hasAttribute('data-off')) showBar(false); };
+
+  const listbox = (body: ReactNode, look: string) => <div className={waits ? `${look} old` : look} role="listbox" id={list} aria-label="What it can be" aria-busy={waits}>{body}</div>;
   return (
-    <div className="cb-back" onMouseDown={(e) => { if (e.target === e.currentTarget) showBar(false); }}>
+    <div className="cb-back" data-off="" onMouseDown={off}>
       <div className="cb" role="dialog" aria-modal="true" aria-label="Search or do anything" ref={box} onKeyDown={press}>
         <div className="cb-in"><SearchIcon />
           <input autoFocus value={text} role="combobox" aria-expanded={options.length > 0} aria-controls={list} aria-activedescendant={options[on] ? `${list}-${on}` : undefined} aria-label="Search or do anything" autoComplete="off" spellCheck={false}
             placeholder={commands ? 'Search, or write what happened' : session ? 'Search' : 'Sign in first'} onChange={(e) => { type(e.target.value); }} />
-          <kbd>esc</kbd></div>
-        {line ? <p className="cb-line">{line}</p> : null}
-        {refused && !waits ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
-        {parsed.kind === 'part' ? <p className="cb-line">{`Write it like: ${EXAMPLES[parsed.action]}`}<small>SYNC-CMD-02</small></p> : null}
-        <div className={waits ? 'cb-list old' : 'cb-list'} role="listbox" id={list} aria-label="What it can be" aria-busy={waits}>{options.map((o, n) => (
-          <div key={o.key} role="presentation">
-            {o.group !== undefined && o.group !== options[n - 1]?.group ? <div className="cb-group" role="presentation">{o.group}</div> : null}
-            <div id={`${list}-${n}`} role="option" aria-selected={n === on} className="cb-o" onMouseMove={() => { if (n !== on) setAt(n); }} onClick={() => { if (!waits) o.go(); }}><b>{o.label}</b>{o.detail ? <span>{o.detail}</span> : null}</div>
+          <button type="button" tabIndex={-1} aria-label="Close" onClick={() => { showBar(false); }}>esc</button><i aria-hidden="true"></i></div>
+        {/* the focus stays where the command is typed */}
+        {session ? (
+          <div className="cb-out" data-off="" onMouseDown={(e) => { e.preventDefault(); }}>
+            <div className={torn ? 'cb-paper torn' : `cb-paper ${written ? 'printed' : `is-${parsed.kind}`}`} key={written ? 'printed' : parsed.kind}>
+              {written ? (
+                <>
+                  <div className="cb-top"><h2>{VERBS[written.action]}</h2>
+                    <div><span>{proposal ? formatDate(proposal.date) : written.date ?? formatDate(session.today)}</span>{written.cash ? <span className="cb-cash">Cash</span> : null}</div></div>
+                  <div className={fee || party ? 'cb-who' : 'cb-who asks'}>{fee ? told?.bank?.name ?? 'Your bank' : party ? party.name : who.kind === 'several' ? 'Which one?' : written.party_text ?? 'Who?'}</div>
+                  <div className="cb-city">{fee ? (told?.bank ? `Account ${told.bank.account_no}` : '') : party ? party.city ?? '' : who.kind === 'none' ? 'Not in your cards yet' : ''}</div>
+                  <div className="cb-cut"></div>
+                  <div className="cb-sum"><span>{pays ? 'Amount' : 'Before TVA'}</span><b className={`${sum === null ? 'none' : ''}${(sum ?? '').length > 14 ? ' longest' : (sum ?? '').length > 11 ? ' long' : ''}`}>{sum ?? '0,00'}</b></div>
+                  {told?.tax && proposal ? <dl className={slip.fresh ? 'cb-tax' : 'cb-tax old'}><div><dt>{`TVA ${told.tax.rate} %`}</dt><dd>{formatAmount(told.tax.amount)}</dd></div><div><dt>To pay</dt><dd>{formatAmount(told.tax.total)}</dd></div></dl> : null}
+                  {refused && !waits ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
+                  {parsed.kind === 'part' && fee && parsed.party_text !== null ? <Refusal sentence={`Write it like: ${FORMS.find((f) => f.action === 'bank_fee')?.example ?? ''}`} code="SYNC-CMD-02" /> : null}
+                  {options.length ? <><div className="cb-cut"></div>{listbox(rows(options), 'cb-list')}</> : null}
+                  {action ? <button type="button" tabIndex={-1} className="cb-take" disabled={waits || torn || takeAll === null} onClick={() => { takeAll?.(); }}>{action.label}</button> : null}
+                </>
+              ) : (
+                <>
+                  {refused && !waits ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
+                  {listbox(<>{rows(forms)}{forms.length ? <div className="cb-cut" role="presentation"></div> : null}<div className={parsed.kind === 'empty' ? 'cb-pages' : 'cb-list'} role="presentation">{rows(options.slice(forms.length), forms.length)}</div></>, 'cb-list')}
+                  {parsed.kind === 'search' && !waits && !refused && options.length === 0 ? <p className="cb-none">Nothing by that name</p> : null}
+                </>
+              )}
+              <i className="cb-tear" aria-hidden="true"></i>
+            </div>
           </div>
-        ))}</div>
-        {session && parsed.kind === 'search' && !waits && !refused && options.length === 0 ? <p className="cb-line">Nothing found.</p> : null}
-        {commands && parsed.kind === 'empty' ? <div className="cb-ex" aria-label="Examples">{Object.values(EXAMPLES).map((x) => <button key={x} type="button" tabIndex={-1} onClick={() => { type(x); box.current?.querySelector('input')?.focus(); }}>{x}</button>)}</div> : null}
+        ) : null}
       </div>
     </div>
   );

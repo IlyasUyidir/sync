@@ -5,8 +5,9 @@ export type Parsed =
   | { kind: 'empty' }
   | { kind: 'search'; text: string }
   /** A command with a part missing or unreadable (SYNC-CMD-02). */
-  | { kind: 'part'; action: Action }
-  | { kind: 'command'; action: Action; party_text: string | null; amount: string; date: string | null; cash: boolean; code: string | null };
+  | ({ kind: 'part'; amount: string | null } & Parts)
+  | ({ kind: 'command'; amount: string } & Parts);
+type Parts = { action: Action; party_text: string | null; date: string | null; cash: boolean; code: string | null };
 
 /** The one key of the bar's comparisons: trimmed, spaces collapsed, composed, lowercased, its accents kept. */
 export const key = (s: string) => s.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -39,11 +40,14 @@ export function parse(typed: string, { words, codes }: Words): Parsed {
   if (run === 0 && DIGITS.test(rest.at(-1) ?? '')) run = 1;
   const amount = rest.slice(rest.length - run).join(' ');
   const party = rest.slice(0, rest.length - run).join(' ');
-  if (run === 0 || (action === 'bank_fee') !== (party === '')) return { kind: 'part', action };
-  return { kind: 'command', action, party_text: party || null, amount, date, cash, code };
+  const read = { action, party_text: party || null, date, cash, code };
+  return run === 0 || (action === 'bank_fee') !== (party === '') ? { kind: 'part', ...read, amount: amount || null } : { kind: 'command', ...read, amount };
 }
 
-/** F10.3, shown under an empty bar and with SYNC-CMD-02. */
-export const EXAMPLES: Record<Action, string> = {
-  supplier_payment: 'paid Atlas 2 700 28/06 cash', customer_payment: 'received Acme 1 200,50 yesterday', bank_fee: 'fee 100 28/06', sale_invoice: 'invoice Acme 1 000 T20',
-};
+/** F10.3: what can be written, as the empty slip shows it: the word, then what goes after it. One picked is written as an example. */
+export const FORMS: { action: Action; word: string; holes: string[]; example: string }[] = [
+  { action: 'supplier_payment', word: 'paid', holes: ['supplier', 'amount', 'date'], example: 'paid atlas 2 520 28/06 cash' },
+  { action: 'customer_payment', word: 'received', holes: ['customer', 'amount', 'date'], example: 'received sahara 15 120' },
+  { action: 'bank_fee', word: 'fee', holes: ['amount', 'date'], example: 'fee 100 28/06' },
+  { action: 'sale_invoice', word: 'invoice', holes: ['customer', 'amount', 'TVA'], example: 'invoice acme 1 000 t20' },
+];
