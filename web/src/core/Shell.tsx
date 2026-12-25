@@ -3,7 +3,7 @@ import { Navigate, Outlet, useLocation, useNavigate, useOutletContext } from 're
 import { onMonth, type ToMonth } from './month';
 import { NotAllowed } from './Pages';
 import { Rail } from './rail/Rail';
-import { allowed, screenOf } from './routes';
+import { allowed, landing, screenOf } from './routes';
 import { useAuth, type Session } from './session/session';
 import './shell.css';
 
@@ -18,11 +18,13 @@ export function Shell() {
   if (state.kind !== 'in') return <Navigate to="/" replace state={{ from: pathname }} />;
   const session = state.session;
   const screen = screenOf(pathname);
+  // a page nobody has, and Home for who has none: their own first page
+  if (screen === null || (screen === 'home' && !allowed(session.role, pathname))) return <Navigate to={landing(session.role)} replace />;
   return (
     <div className="shell">
       <Rail session={session} />
       <main className={screen === 'home' ? 'shell-main home' : 'shell-main'}><div className="shell-page">
-        {screen && !allowed(session.role, pathname) ? <NotAllowed session={session} screen={screen} /> : <Outlet context={session} />}
+        {!allowed(session.role, pathname) ? <NotAllowed session={session} screen={screen} /> : <Outlet context={session} />}
       </div></main>
     </div>
   );

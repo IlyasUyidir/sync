@@ -5,7 +5,8 @@ import { asRead } from '../journal/DraftEditor';
 import { amountArg, dateArg } from '../journal/JournalList';
 import { changedIn, Field, Form, rebased, useRun } from '../page/parts';
 import { useCore, useUse, type Core, type Use } from './core';
-import { ChangeList, Line, Save, useHeadline, Why } from './frame';
+import { Line } from '../page/stage';
+import { ChangeList, Save, useHeadline, Why } from './frame';
 
 type Of = Core['company'];
 type Key = Exclude<keyof Of, 'capital'>;

@@ -1,16 +1,21 @@
-import { Fragment, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useRpc } from '../api/useRpc';
 import type { Doc, Stamp } from '../export/doc';
 import { ExportButtons } from '../export/ExportButtons';
-import { formatStamp, type IsoDate } from '../format';
+import { formatAmount, formatStamp, plural, type Amount, type IsoDate } from '../format';
 import { Header } from '../header/Header';
+import { BackIcon, ForwardIcon, NotEqualsIcon } from '../icons';
 import { dateArg } from '../journal/JournalList';
 import type { At } from '../journal/JournalScreen';
-import { Card, Field, Mark } from '../page/parts';
-import { everyRow, useFilters, useLog } from '../page/useLog';
-import type { Session } from '../session/session';
-import { words } from './words';
+import { Field } from '../page/parts';
+import { Pop } from '../page/Pop';
+import { everyRow, useFilters } from '../page/useLog';
+import { firstName, initials, type Session } from '../session/session';
+import { barAt, look, slots, GROUPS, type Bar, type Strip } from './strip';
+import { clock, done, words } from './words';
+import '../page/stage.css';
+import './admin.css';
 
 type Side = Record<string, unknown> | null;
 type Row = {
@@ -18,7 +23,6 @@ type Row = {
   reason: string | null; before: Side; after: Side;
 };
 
-const CATEGORIES = ['admin', 'draft', 'export', 'ledger', 'period', 'plugin', 'referential', 'refusal', 'rule', 'security'];
 /** What a value was, as text: null is nothing, an object its JSON. */
 const say = (v: unknown): string => (v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
@@ -28,77 +32,155 @@ export function changes(before: Side, after: Side): { field: string; was: string
   return keys.map((field) => ({ field, was: say(before?.[field]), is: say(after?.[field]) })).filter((c) => c.was !== c.is);
 }
 
+const SHORT: Record<string, string> = { ice: 'ICE', if_number: 'IF', rc_number: 'RC', tp_number: 'TP', cnss_number: 'CNSS', rib: 'RIB' };
+// what a reader looks for first
+const FIRST = ['name', 'full_name', 'ref', 'label', 'status', 'city', 'address', 'ice', 'capital'];
+/** The changes of a row in the order they are read, amounts as amounts. */
+export function moved(before: Side, after: Side): { field: string; was: string; is: string }[] {
+  const value = (field: string, v: string) => (field === 'capital' && /^\d+(\.\d+)?$/.test(v) ? formatAmount(v as unknown as Amount) : v);
+  const place = (f: string) => (FIRST.includes(f) ? FIRST.indexOf(f) : FIRST.length);
+  return changes(before, after).sort((a, b) => place(a.field) - place(b.field)).map((c) => ({ field: SHORT[c.field] ?? words(c.field), was: value(c.field, c.was), is: value(c.field, c.is) }));
+}
+
 /** F1.28: where the Journal shows it. */
 function Place({ args }: { args: { draft_id: string } | { entry_id: string } }) {
   const place = useRpc<{ row: string; date: IsoDate; ref: string | null } | null>('core', 'entry_place', args);
-  return place ? <Link className="pg-link" to="/journal" state={{ row: place.row, date: place.date } satisfies At}>{`Open ${place.ref ?? 'it'} in the Journal`}</Link> : null;
+  return place ? <Link className="pg-link" to="/journal" state={{ row: place.row, date: place.date } satisfies At}>{`Open ${place.ref ?? 'it'}`}</Link> : null;
 }
 
-/** F1.19, F1.27: what was done, by whom, and what it changed. The administrator sees the `security` and `admin` rows only. */
+const BLANK = { user: '', action: '', object_type: '', object_id: '', from: '', to: '', id: '' };
+
+/** F1.19, F1.27: every action since the first, a bar each in their order; the one under the mark is opened below. The administrator sees the `security` and `admin` rows only. */
 export function AuditScreen({ session }: { session: Session }) {
-  const at = useLocation().state as { id?: string } | null;
-  const { typed, set, filters } = useFilters({ user: '', category: '', action: '', object_type: '', object_id: '', from: '', to: '', id: at?.id ?? '' });
-  const { rows, more, fetching } = useLog<Row>('audit_page', filters);
-  const [open, setOpen] = useState<Row['id'] | null>(null);
+  const asked = (useLocation().state as { id?: string } | null)?.id ?? '';
+  const { typed, set, filters } = useFilters({ ...BLANK, id: asked });
+  const [group, setGroup] = useState('all');
+  const [open, setOpen] = useState<'who' | 'when' | null>(null);
+  const [upto, setUpto] = useState<number | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
+  const groups = GROUPS.filter((g) => session.role !== 'sysadmin' || g.admin);
+  const categories = groups.find((g) => g.key === group)?.categories.join(',') ?? '';
+  const sent = { ...filters, ...(categories ? { categories } : {}) };
+  const answer = useRpc<Strip>('core', 'audit_strip', { filters: sent, upto });
+  const [last, setLast] = useState(answer);
+  if (answer && answer !== last) setLast(answer);
+  const strip = answer ?? last;
+  const count = (g: (typeof GROUPS)[number]) => (g.key === 'all' ? Object.values(strip?.counts ?? {}).reduce((a, b) => a + b, 0) : g.categories.reduce((n, c) => n + (strip?.counts[c] ?? 0), 0));
   const read = async (s: Stamp): Promise<Doc> => {
-    const all = await everyRow<Row>('audit_page', { ...filters, until: s.generated_at });
-    return { title: 'Audit extract', subtitle: Object.entries(filters).map(([k, v]) => `${words(k)}: ${say(v)}`).join(', '), tables: [{ name: 'Audit extract',
+    const all = await everyRow<Row>('audit_page', { ...sent, until: s.generated_at });
+    return { title: 'Audit extract', subtitle: Object.entries(sent).map(([k, v]) => `${words(k)}: ${say(v)}`).join(', '), tables: [{ name: 'Audit extract',
       columns: [{ title: 'No.', kind: 'count', share: 0.8 }, { title: 'Time', kind: 'text', share: 1.7 }, { title: 'Who', kind: 'text', share: 2 }, { title: 'Action', kind: 'text', share: 2 }, { title: 'About', kind: 'text', share: 2.6 },
         { title: 'Reason', kind: 'text', share: 2 }, { title: 'Changes', kind: 'text', share: 5 }],
       rows: all.map((r) => ({ cells: [String(r.id), formatStamp(r.at), r.user ?? r.user_email, words(r.action), [words(r.object_type), r.object_id].filter(Boolean).join(' '), r.reason,
         changes(r.before, r.after).map((c) => `${c.field}: ${c.was === '' ? '' : `${c.was} → `}${c.is === '' ? 'nothing' : c.is}`).join('; ')] })) }] };
   };
   const span = Object.fromEntries((['from', 'to'] as const).flatMap((k) => (typeof filters[k] === 'string' ? [[`date_${k}`, filters[k]]] : [])));
-  const mine = session.role === 'sysadmin' ? ['admin', 'security'] : CATEGORIES;
+  const bars = strip?.bars ?? [];
+  // the one picked, else the last that changed something
+  const at = bars.find((b) => b[0] === picked) ?? bars.findLast((b) => b[3] && b[1] !== 'security') ?? bars.at(-1);
+  const total = groups[0] ? count(groups[0]) : 0;
+  const start = () => { setUpto(null); setPicked(null); };
+  const change = (more: Partial<typeof BLANK>) => { set(more); start(); };
+  const on = { who: [typed.user, typed.action, typed.object_type, typed.object_id].filter(Boolean).join(' '), when: [typed.from, typed.to].filter(Boolean).join(' to ') };
+  const button = (k: keyof typeof on, name: string) => <button type="button" className="st-o" data-pops aria-pressed={on[k] !== ''} title={on[k] || undefined} onClick={() => { setOpen(open === k ? null : k); }}>{name}</button>;
   return (
     <>
-      <Header title="Audit" headline="" />
-      <div className="pg-bar">
-        <Field label="Who" type="search" value={typed.user} onChange={(user) => { set({ user }); }} />
-        <Field label="Kind" size="s" value={typed.category} options={[{ value: '', label: 'Every kind' }, ...mine.map((value) => ({ value, label: words(value) }))]} onChange={(category) => { set({ category }); }} />
-        <Field label="Action" value={typed.action} placeholder="validate" onChange={(action) => { set({ action }); }} />
-        <Field label="About" size="s" value={typed.object_type} placeholder="party" onChange={(object_type) => { set({ object_type }); }} />
-        <Field label="Its id" size="s" value={typed.object_id} onChange={(object_id) => { set({ object_id }); }} />
-        <Field label="From" size="s" placeholder="dd/mm/yyyy" value={typed.from} invalid={dateArg(typed.from) === undefined} onChange={(from) => { set({ from }); }} />
-        <Field label="To" size="s" placeholder="dd/mm/yyyy" value={typed.to} invalid={dateArg(typed.to) === undefined} onChange={(to) => { set({ to }); }} />
-        {/* F11.21 */}
-        {session.role === 'auditor' ? <ExportButtons files={[{ label: 'Audit extract', kind: 'audit_extract', params: { ...span, filters }, exts: ['pdf', 'xlsx'], read }]} /> : null}
+      <Header title="Audit" headline={strip ? plural(total, 'action', 'actions') : ''} />
+      <div className="st-bar">
+        <div className="st-tabs" role="group" aria-label="Which actions">{groups.map((g) => <button key={g.key} type="button" aria-pressed={group === g.key} onClick={() => { setGroup(g.key); start(); }}>{`${g.name} ${count(g)}`}</button>)}</div>
+        <div className="st-acts ad-tools">
+          {typed.id ? <button type="button" className="st-o" aria-pressed="true" title="Show every row" onClick={() => { change({ id: '' }); }}>{`Only row ${typed.id} ×`}</button> : <>{button('who', 'Who')}{button('when', 'When')}</>}
+          {/* F11.21 */}
+          {session.role === 'auditor' ? <ExportButtons files={[{ label: 'Audit extract', kind: 'audit_extract', params: { ...span, filters: sent }, exts: ['pdf', 'xlsx'], read }]} /> : null}
+          {open ? (
+            <Pop label={open === 'who' ? 'Who' : 'When'} className="ad-ask" title={open === 'who' ? 'Who did what' : 'When'} onClose={() => { setOpen(null); }}>
+              <div className="pg-fields">
+                {open === 'who' ? (
+                  <>
+                    <Field label="Name or email" type="search" size="w" value={typed.user} onChange={(user) => { change({ user }); }} />
+                    <Field label="Action" size="w" value={typed.action} placeholder="validate" onChange={(action) => { change({ action }); }} />
+                    <Field label="About" size="s" value={typed.object_type} placeholder="party" onChange={(object_type) => { change({ object_type }); }} />
+                    <Field label="Its id" size="s" value={typed.object_id} onChange={(object_id) => { change({ object_id }); }} />
+                  </>
+                ) : (
+                  <>
+                    <Field label="From" size="s" placeholder="dd/mm/yyyy" value={typed.from} invalid={dateArg(typed.from) === undefined} onChange={(from) => { change({ from }); }} />
+                    <Field label="To" size="s" placeholder="dd/mm/yyyy" value={typed.to} invalid={dateArg(typed.to) === undefined} onChange={(to) => { change({ to }); }} />
+                  </>
+                )}
+              </div>
+              {on[open] ? <div className="pg-acts"><button type="button" className="j-out" onClick={() => { change(open === 'who' ? { user: '', action: '', object_type: '', object_id: '' } : { from: '', to: '' }); }}>Clear</button></div> : null}
+            </Pop>
+          ) : null}
+        </div>
       </div>
-      {typed.id ? <div className="pg-bar"><button type="button" className="j-out" onClick={() => { set({ id: '' }); }}>{`Only row ${typed.id}: show every row`}</button></div> : null}
-      <div className="pg">
-        <Card label="Audit log">
-          <div className="pg-scroll"><table className="pg-t" aria-busy={fetching}>
-            <thead><tr><th scope="col">Time</th><th scope="col">Action</th><th scope="col">Who</th><th scope="col">About</th><th scope="col">Reason</th></tr></thead>
-            <tbody>{rows.map((r) => {
-              const on = open === r.id;
-              return (
-                <Fragment key={r.id}>
-                  <tr className={on ? 'on' : undefined}><td className="nw"><span data-mask>{formatStamp(r.at)}</span></td>
-                    <td><button type="button" className="pg-open" aria-expanded={on} onClick={() => { setOpen(on ? null : r.id); }}>{words(r.action)}</button><small>{words(r.category)}</small></td>
-                    <td>{r.user ?? r.user_email ?? 'The system'}</td><td>{words(r.object_type)}<small className="pg-mono">{r.object_id}</small></td><td>{r.reason}</td></tr>
-                  {on ? <tr className="on"><td colSpan={5}><Detail r={r} books={session.role !== 'sysadmin'} /></td></tr> : null}
-                </Fragment>
-              );
-            })}</tbody>
-          </table></div>
-          {rows.length === 0 && !fetching ? <p className="pg-soft">Nothing matches.</p> : null}
-          {more ? <div className="pg-more"><button type="button" className="j-out" onClick={more}>Show older ones</button></div> : null}
-        </Card>
-      </div>
+      <section className="st-card ad-strip" aria-label="Every action" aria-busy={answer === undefined}>
+        {bars.length && at ? <Bars bars={bars} at={at} onPick={(b) => { setPicked(b[0]); }} /> : strip ? <p className="pg-soft">Nothing matches.</p> : null}
+        {strip?.before ? <button type="button" className="ad-turn" aria-label="Older actions" onClick={() => { setUpto(strip.before); setPicked(strip.before); }}><BackIcon /></button> : null}
+        {strip?.after && upto !== null ? <button type="button" className="ad-turn next" aria-label="Newer actions" onClick={() => { setUpto(strip.after); setPicked(null); }}><ForwardIcon /></button> : null}
+      </section>
+      {at ? <Opened id={at[0]} books={session.role !== 'sysadmin'} /> : null}
     </>
   );
 }
 
-function Detail({ r, books }: { r: Row; books: boolean }) {
-  const list = changes(r.before, r.after);
-  const place = !books || r.object_id === null ? null : r.object_type === 'entry' && /^\d+$/.test(r.object_id) ? { entry_id: r.object_id } : r.object_type === 'draft_entry' ? { draft_id: r.object_id } : null;
+const [WIDE, TALL] = [1128, 152];
+
+/** The strip: click it, drag along it, or use the arrows. */
+function Bars({ bars, at, onPick }: { bars: Bar[]; at: Bar; onPick: (b: Bar) => void }) {
+  const drag = useRef(false);
+  const n = bars.indexOf(at);
+  const { pitch, wide } = slots(bars.length, WIDE);
+  const near = (e: React.PointerEvent<SVGSVGElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const b = bars[barAt(((e.clientX - box.left) / box.width) * WIDE, bars.length, WIDE)];
+    if (b && b !== at) onPick(b);
+  };
+  const go = (k: number) => { const b = bars[Math.min(bars.length - 1, Math.max(0, k))]; if (b) onPick(b); };
+  const mark = Math.max(8.1, wide + 4);
+  const x = n * pitch + wide / 2;
   return (
-    <div className="pg-detail">
-      <p className="pg-soft">{[`Row ${r.id}`, r.role ? words(r.role) : null, r.ip].filter(Boolean).join(', ')} {place ? <Place args={place} /> : null}</p>
-      {list.length ? (
-        <table className="pg-t"><thead><tr><th scope="col">Field</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
-          <tbody>{list.map((c) => <tr key={c.field}><td>{words(c.field)}</td><td className="pg-mono">{c.was}</td><td className="pg-mono">{c.is}</td></tr>)}</tbody></table>
-      ) : <p>{r.category === 'refusal' ? <Mark tone="warn">Nothing was changed</Mark> : 'It changed no field.'}</p>}
-    </div>
+    <svg viewBox={`0 0 ${WIDE} ${TALL}`} preserveAspectRatio="none" tabIndex={0} role="slider" aria-label="Actions, in their order" aria-valuemin={1} aria-valuemax={bars.length} aria-valuenow={n + 1} aria-valuetext={`Row ${at[0]}, ${done(at[2])}`}
+      onPointerDown={(e) => { drag.current = true; e.currentTarget.setPointerCapture(e.pointerId); near(e); }} onPointerMove={(e) => { if (drag.current) near(e); }} onPointerUp={() => { drag.current = false; }} onPointerCancel={() => { drag.current = false; }}
+      onKeyDown={(e) => {
+        const to = { ArrowLeft: n - 1, ArrowRight: n + 1, Home: 0, End: bars.length - 1, PageUp: n - 10, PageDown: n + 10 }[e.key];
+        if (to !== undefined) { e.preventDefault(); go(to); }
+      }}>
+      {bars.map((b, i) => { const { tall, tone } = look(b); return <rect key={b[0]} className={tone} x={i * pitch} y={118 - tall} width={wide} height={tall} />; })}
+      <rect className="mark" x={Math.min(WIDE - mark, Math.max(0, x - mark / 2))} y="2" width={mark} height="120" rx="3" />
+      <path className="mark" d={`M${Math.min(WIDE - 1, Math.max(1, x))} 122V150`} />
+    </svg>
+  );
+}
+
+/** The two sides stay on the same field. */
+function follow(other: HTMLElement | null, one: HTMLElement): void {
+  if (other && other.scrollTop !== one.scrollTop) other.scrollTop = one.scrollTop;
+}
+
+function Opened({ id, books }: { id: number; books: boolean }) {
+  const page = useRpc<{ rows: Row[] }>('core', 'audit_page', { filters: { id: String(id) } });
+  const [last, setLast] = useState(page);
+  if (page && page !== last) setLast(page);
+  const r = (page ?? last)?.rows[0];
+  const [was, is] = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
+  if (!r) return <section className="st-card ad-open" aria-busy={page === undefined}></section>;
+  const list = moved(r.before, r.after);
+  const place = !books || r.object_id === null ? null : r.object_type === 'entry' && /^\d+$/.test(r.object_id) ? { entry_id: r.object_id } : r.object_type === 'draft_entry' ? { draft_id: r.object_id } : null;
+  const { day, time } = clock(r.at);
+  const who = r.user ?? r.user_email;
+  const side = (k: 'was' | 'is') => list.map((c) => <div key={c.field}><dt>{c.field}</dt><dd className={c[k].length > 26 ? 'long' : undefined}>{c[k] === '' ? 'Nothing' : c[k]}</dd></div>);
+  return (
+    <section className="st-card ad-open" aria-label={`Row ${r.id}`} aria-busy={page === undefined}>
+      <div className="ad-side before"><h2>Before</h2><div className="ad-fields" ref={was} tabIndex={list.length > 5 ? 0 : undefined} onScroll={(e) => { follow(is.current, e.currentTarget); }}><dl>{side('was')}</dl>{list.length ? null : <p>{r.category === 'refusal' ? 'It was refused' : 'No field changed'}</p>}</div></div>
+      <div className="ad-between">
+        <i className={r.category === 'refusal' ? 'ad-node bad' : 'ad-node'}><NotEqualsIcon size={30} /></i><b>{done(r.action)}</b>
+        <span className="ad-by" aria-hidden="true">{who ? initials(who) : 'S'}</span><strong>{r.user ? firstName(r.user) : who ?? 'The system'}</strong>
+        <span data-mask>{`${day.slice(0, 5)} at ${time}`}</span><span className="pg-mono">{`Row ${r.id}`}</span>
+        {r.reason ? <q>{r.reason}</q> : null}{place ? <Place args={place} /> : null}
+      </div>
+      <div className="ad-side after"><h2>After</h2><div className="ad-fields" ref={is} onScroll={(e) => { follow(was.current, e.currentTarget); }}><dl>{list.length ? side('is') : ([['As', words(r.role)], ['From', r.ip], ['About', words(r.object_type)], ['Its id', r.object_id]] as const).map(([k, v]) => (v ? <div key={k}><dt>{k}</dt><dd className={v.length > 26 ? 'long' : undefined}>{v}</dd></div> : null))}</dl></div>
+        {list.length ? <p className="ad-about">{[words(r.role), r.ip, [words(r.object_type), r.object_id].filter(Boolean).join(' ')].filter(Boolean).join(', ')}</p> : null}</div>
+    </section>
   );
 }

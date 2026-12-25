@@ -12,7 +12,7 @@ const READERS: Role[] = ['accountant', 'finance_manager', 'auditor'];
 /** Who may open each screen. TVA opens from Close and the command bar for the book roles (F1.6, F1.7); the audit viewer
  * is the auditor's, and the sysadmin's for `security` and `admin` rows (F1.19). */
 export const SCREENS: Record<Screen, { path: string; label: string; roles: Role[] }> = {
-  home: { path: '/home', label: 'Home', roles: ['accountant', 'finance_manager', 'auditor', 'sysadmin'] },
+  home: { path: '/home', label: 'Home', roles: BOOKS },
   inbox: { path: '/inbox', label: 'Inbox', roles: BOOKS },
   journal: { path: '/journal', label: 'Journal', roles: READERS },
   invoices: { path: '/invoices', label: 'Invoices', roles: READERS },
@@ -31,8 +31,8 @@ export const SCREENS: Record<Screen, { path: string; label: string; roles: Role[
 const RAILS: Record<Role, Screen[]> = {
   accountant: ['home', 'inbox', 'journal', 'invoices', 'bank', 'reports', 'close'], // F1.6
   finance_manager: ['home', 'inbox', 'journal', 'invoices', 'bank', 'reports', 'close'], // F1.7
-  auditor: ['home', 'journal', 'invoices', 'bank', 'tva', 'reports', 'close', 'audit', 'integrity'], // F1.8
-  sysadmin: ['home', 'users', 'security', 'logs'], // F1.9
+  auditor: ['journal', 'invoices', 'bank', 'tva', 'reports', 'close', 'audit', 'integrity'], // F1.8
+  sysadmin: ['users', 'security', 'logs'], // F1.9
 };
 
 /** F1.14, F1.15: the parts of Settings each role may open. */
@@ -43,6 +43,11 @@ export const SETTINGS: Partial<Record<Role, string[]>> = {
 
 export function rail(role: Role): Screen[] {
   return RAILS[role];
+}
+
+/** Where each role lands: who keeps the books on Home, the auditor on Audit, the administrator on Security. */
+export function landing(role: Role): string {
+  return SCREENS[role === 'auditor' ? 'audit' : role === 'sysadmin' ? 'security' : 'home'].path;
 }
 
 /** P8.6: the pages, as the router has them; the guard and the sign-in page match paths through the same list, so all

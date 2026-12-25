@@ -5,7 +5,8 @@ import { formatAmount, plural } from '../../core/format';
 import { Check, Field, Form, rebased, useRun } from '../../core/page/parts';
 import { Pop } from '../../core/page/Pop';
 import { useCore, useKept, type Core } from '../../core/settings/core';
-import { Bar, Changes, Line, Round, Save, useHeadline, vars, Why } from '../../core/settings/frame';
+import { Line, Round, vars } from '../../core/page/stage';
+import { Bar, Changes, Save, useHeadline, Why } from '../../core/settings/frame';
 import { columns, sample, type Profile, type Read } from './reading';
 
 type Account = { account_no: string; journal_code: string; bank_name: string; rib: string; active: boolean };

@@ -25,15 +25,17 @@ export function useLog<R, X extends Page<R> = Page<R>>(name: string, filters: Re
   return { page, rows: [...(page?.rows ?? []), ...(mine ? rest.rows : [])], more, fetching: fetching || first === undefined };
 }
 
-/** What is typed in a filter, once typing pauses. A day not whole yet is left out. */
-export function useFilters<T extends Record<string, string | boolean>>(blank: T): { typed: T; set: (more: Partial<T>) => void; filters: Record<string, unknown> } {
+type Typed = Record<string, string | boolean>;
+/** What typed filters send: a day not whole yet is left out. */
+const sent = (typed: Typed): Record<string, unknown> => Object.fromEntries(Object.entries(typed)
+  .map(([k, v]): [string, unknown] => [k, k === 'from' || k === 'to' ? dateArg(String(v)) ?? '' : typeof v === 'string' ? v.trim() : v]).filter(([, v]) => v !== '' && v !== false));
+
+/** What is typed in a filter, once typing pauses. */
+export function useFilters<T extends Typed>(blank: T): { typed: T; set: (more: Partial<T>) => void; filters: Record<string, unknown> } {
   const [typed, setTyped] = useState(blank);
-  const [filters, setFilters] = useState<Record<string, unknown>>({});
+  const [filters, setFilters] = useState(() => sent(blank));
   useEffect(() => {
-    const t = setTimeout(() => {
-      const sent = Object.entries(typed).map(([k, v]): [string, unknown] => [k, k === 'from' || k === 'to' ? dateArg(String(v)) ?? '' : typeof v === 'string' ? v.trim() : v]).filter(([, v]) => v !== '' && v !== false);
-      setFilters((f) => { const n = Object.fromEntries(sent); return JSON.stringify(n) === JSON.stringify(f) ? f : n; });
-    }, 300);
+    const t = setTimeout(() => { setFilters((f) => { const n = sent(typed); return JSON.stringify(n) === JSON.stringify(f) ? f : n; }); }, 300);
     return () => { clearTimeout(t); };
   }, [typed]);
   return { typed, set: (more) => { setTyped((t) => ({ ...t, ...more })); }, filters };

@@ -7,7 +7,8 @@ import { useRun } from '../page/parts';
 import type { Session } from '../session/session';
 import { follow, groupName, under, type Account } from './chart';
 import { useCore, useKept } from './core';
-import { Bar, Changes, Line, Save, useHeadline, Why } from './frame';
+import { Line } from '../page/stage';
+import { Bar, Changes, Save, useHeadline, Why } from './frame';
 
 const ADD = 'account-add';
 const SAVE = 'account-save';

@@ -43,6 +43,7 @@ DECLARE
       'change_password ' || signed, 'whoami ' || signed, 'export_log ' || signed,
       'user_create sysadmin', 'user_set_role sysadmin', 'user_set_active sysadmin', 'user_reset_password sysadmin', 'session_list sysadmin', 'session_revoke sysadmin',
       'company_update finance_manager', 'company_ready_for_sales ' || readers, 'company_card ' || readers, 'entry_place ' || readers, 'users_screen sysadmin', 'security_page sysadmin', 'tech_page sysadmin', 'audit_page auditor,sysadmin',
+      'security_flows sysadmin', 'audit_strip auditor,sysadmin', 'chains auditor', 'job_nights sysadmin',
       'log_from auditor,sysadmin', 'log_to auditor,sysadmin', 'log_has auditor,sysadmin', 'party_list ' || readers, 'account_list ' || readers,
       'party_update accountant,finance_manager', 'account_create accountant,finance_manager', 'account_update accountant,finance_manager', 'setting_changes accountant,finance_manager', 'settings finance_manager', 'settings_use finance_manager', 'party_sides accountant,finance_manager', 'journal_create finance_manager', 'journal_update finance_manager',
       'fiscal_year_open finance_manager', 'ice_ok accountant,finance_manager', 'party_create accountant,finance_manager',
