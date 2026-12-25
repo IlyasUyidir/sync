@@ -983,3 +983,22 @@ BEGIN
   RETURN NEXT is(concat_ws('/', s ->> 'as_of', s ->> 'statement_balance', s ->> 'ledger_balance', s ->> 'open'), '2026-01-05/400.00/400.00/1', 'the balances of 31/12/2025, and its line still waiting');
   RETURN NEXT is(s #>> '{rows,0,match,kind}', 'entry', 'with the entry it could be');
 END $$;
+
+CREATE FUNCTION test."F5-54 Settings reads the last lines of the statements, and which have their entry"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s bigint := t.stmt('2025-05-01', '2025-05-31', 0, 70, jsonb_build_array(t.ln('2025-05-10', 100, 'VIR'), t.ln('2025-05-12', -30, 'FRAIS CARTE')));
+  e bigint;
+  g bigint;
+  q constant text := $q$SELECT string_agg(concat_ws(' ', x ->> 'label', x ->> 'amount', x ->> 'matched'), ', ') FROM json_array_elements(bank.settings_lines()) x$q$;
+BEGIN
+  RETURN NEXT is(t.must('ilyas', q), 'FRAIS CARTE -30.00 false, VIR 100.00 false', 'the latest first, as text');
+  e := t.bq('2025-05-10', 100);
+  g := t.must('aya', format('SELECT bank.match(ARRAY[%s], ARRAY[%s], NULL)', t.sl(s), t.bl(e)))::bigint;
+  RETURN NEXT is(t.must('ilyas', q), 'FRAIS CARTE -30.00 false, VIR 100.00 true', 'matched');
+  PERFORM t.must('aya', format('SELECT bank.unmatch(%s, %L)', g, 'Wrong entry'));
+  RETURN NEXT is(t.must('ilyas', q), 'FRAIS CARTE -30.00 false, VIR 100.00 false', 'and not any more');
+  PERFORM t.must('aya', format('SELECT bank.statement_void(%s, %L)', s, 'Wrong file'));
+  RETURN NEXT is(t.must('ilyas', q), NULL, 'a voided statement has none');
+  RETURN NEXT is(concat_ws(' ', (t.run('aya', 'SELECT bank.settings_lines()')).code, (t.run('omar', 'SELECT bank.settings_lines()')).code), '42501 42501', 'the Finance manager''s alone');
+END $$;

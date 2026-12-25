@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { rpc } from '../../core/api/client';
 import { useRpc } from '../../core/api/useRpc';
-import { Card, Field, Form, Mark, useRun } from '../../core/page/parts';
-import { History } from '../../core/settings/SettingsScreen';
+import { monthName, monthYear } from '../../core/format';
+import { EqualsIcon, NotEqualsIcon } from '../../core/icons';
+import { useRun } from '../../core/page/parts';
+import { useKept } from '../../core/settings/core';
+import { Changes, useHeadline, Why } from '../../core/settings/frame';
+import { headline, synced, syncRows, ticked, waiting, yearly, type Cell, type Grid, type Item } from './checklist';
 
-type Item = { code: string; label: string; scope: 'month' | 'year'; active: boolean };
 const SET = 'close-item';
-const SCOPES = [{ value: 'month', label: 'Every month' }, { value: 'year', label: 'Every year' }];
+const SCOPES = [{ value: 'month', label: 'Every month' }, { value: 'year', label: 'Every year' }] as const;
 /** F8.2: a code made once from the name, in letters; the ticks keep it. A name in other letters is an item all the same. */
 export function codeOf(label: string, taken: string[]): string {
   const base = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 36);
@@ -15,31 +18,49 @@ export function codeOf(label: string, taken: string[]): string {
   return code;
 }
 
-/** F1.15, F8.32: what someone ticks before a month or a year closes. */
+const SAID: Record<Cell, string> = { yes: 'held', no: 'missing', open: 'not yet', none: 'not asked' };
+function Box({ is, when }: { is: Cell; when: string }) {
+  return <td><span className={`st-box ${is}`} role="img" aria-label={`${when}: ${SAID[is]}`}>{is === 'yes' ? <EqualsIcon size={18} stroke="3" /> : is === 'no' ? <NotEqualsIcon size={18} /> : null}</span></td>;
+}
+
+/** F1.15, F8.32: what is checked before a month or the year closes, over its months: by Sync, then by someone who ticks. */
 export function CloseItems() {
-  const list = useRpc<Item[]>('close', 'settings');
-  const [last, setLast] = useState(list);
-  if (list && list !== last) setLast(list);
+  const items = useKept(useRpc<Item[]>('close', 'settings'));
+  const grid = useKept(useRpc<Grid>('close', 'checklist'));
   const { busy, run, refused } = useRun([SET]);
-  const [t, setT] = useState({ label: '', scope: 'month' });
-  const items = list ?? last ?? [];
+  const [t, setT] = useState<{ label: string; scope: Item['scope'] }>({ label: '', scope: 'month' });
+  useHeadline(grid && items ? headline(grid, items) : '');
+  if (!items || !grid) return null;
   const name = t.label.trim();
   const taken = items.some((i) => i.label.toLowerCase() === name.toLowerCase());
-  const set = (i: Item) => { run(SET, [() => rpc('close', 'item_set', i)]); };
+  const now = waiting(grid);
   return (
-    <div className="pg pg-two">
-      <Card label="Close checklist" title="Close checklist">
-        <p className="pg-soft">Sync checks the drafts, the bank and the TVA by itself. These are for someone to tick.</p>
-        <table className="pg-t"><tbody>{items.map((i) => (
-          <tr key={i.code} className={i.active ? undefined : 'off'}><td>{i.label} {i.active ? null : <Mark>Off</Mark>}</td><td>{SCOPES.find((s) => s.value === i.scope)?.label}</td>
-            <td className="r"><button type="button" className="j-out" disabled={busy} aria-label={`${i.active ? 'Stop asking' : 'Ask again'}: ${i.label}`} onClick={() => { set({ ...i, active: !i.active }); }}>{i.active ? 'Stop asking' : 'Ask again'}</button></td></tr>
-        ))}</tbody></table>
-        <Form label="New item" submit="Add the item" busy={busy} refused={refused(SET)} ready={name !== '' && !taken} onSubmit={() => { run(SET, [() => rpc('close', 'item_set', { code: codeOf(name, items.map((i) => i.code)), label: name, scope: t.scope, active: true })], () => { setT({ ...t, label: '' }); }); }}>
-          <Field label="What is ticked" size="w" value={t.label} placeholder="Rent paid" invalid={taken} hint={taken ? 'There is one by that name' : undefined} onChange={(label) => { setT({ ...t, label }); }} />
-          <Field label="When" value={t.scope} options={SCOPES} onChange={(scope) => { setT({ ...t, scope }); }} />
-        </Form>
-      </Card>
-      <History types={['checklist_item']} />
-    </div>
+    <section className="st-card st-list" aria-label="Close checklist">
+      <Changes types={['checklist_item']} />
+      <Why refused={refused(SET)} />
+      <div className="st-list-body">
+        <table>
+          <thead><tr><td></td>{grid.months.map((m) => <th key={m.starts_on} scope="col" className={m === now ? 'now' : undefined}><abbr title={monthYear(m.starts_on)}>{monthName(m.starts_on).slice(0, 3)}</abbr></th>)}<th scope="col" className="year">{grid.year?.label}</th><td></td></tr></thead>
+          <tbody>{syncRows(grid).map((r) => <tr key={r.code}><th scope="row">{r.label}<small>Sync checks it</small></th>{grid.months.map((m) => <Box key={m.starts_on} is={synced(m, r.code)} when={monthName(m.starts_on)} />)}<td></td><td></td></tr>)}</tbody>
+          <tbody><tr className="rule" aria-hidden="true"><td colSpan={grid.months.length + 3}><i></i></td></tr>{items.map((i) => (
+            <tr key={i.code} className={i.active ? undefined : 'off'}>
+              <th scope="row">{i.label}</th>
+              {i.scope === 'month' ? grid.months.map((m) => { const is = ticked(m, i.code); return <Box key={m.starts_on} is={i.active || is === 'yes' ? is : 'none'} when={monthName(m.starts_on)} />; }) : grid.months.length ? <td colSpan={grid.months.length}></td> : null}
+              {i.scope === 'year' && grid.year ? <Box is={i.active || yearly(grid, i.code) === 'yes' ? yearly(grid, i.code) : 'none'} when={grid.year.label} /> : <td></td>}
+              <td><button type="button" role="switch" className="st-switch" aria-checked={i.active} aria-label={`Ask for ${i.label}`} disabled={busy} onClick={() => { run(SET, [() => rpc('close', 'item_set', { ...i, active: !i.active })]); }}><i></i></button></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <form className="st-tick" aria-label="New item" onSubmit={(e) => {
+        e.preventDefault();
+        if (name !== '' && !taken) run(SET, [() => rpc('close', 'item_set', { code: codeOf(name, items.map((i) => i.code)), label: name, scope: t.scope, active: true })], () => { setT({ ...t, label: '' }); });
+      }}>
+        <input aria-label="What to tick" placeholder="Rent paid" value={t.label} aria-invalid={taken} onChange={(e) => { setT({ ...t, label: e.target.value }); }} />
+        {taken ? <small>There is one by that name</small> : null}
+        {SCOPES.map((s) => <button key={s.value} type="button" aria-pressed={t.scope === s.value} onClick={() => { setT({ ...t, scope: s.value }); }}>{s.label}</button>)}
+        <button type="submit" className="st-v" disabled={name === '' || taken || busy}>Add</button>
+      </form>
+    </section>
   );
 }

@@ -111,3 +111,22 @@ BEGIN
   RETURN NEXT is(concat_ws(' ', (t.run('aya', 'SELECT core.settings()')).code, (t.run('aya', 'SELECT bank.settings()')).code, (t.run('omar', 'SELECT tva.settings()')).code, (t.run('admin', 'SELECT close.settings()')).code), '42501 42501 42501 42501', 'the Finance manager''s alone');
   RETURN NEXT is(concat_ws(' ', jsonb_array_length(t.must('ilyas', 'SELECT tva.settings()')::jsonb -> 'limits'), jsonb_array_length(t.must('ilyas', 'SELECT close.settings()')::jsonb), jsonb_array_length(t.must('ilyas', 'SELECT bank.settings()')::jsonb -> 'journals')), '1 5 2', 'each plugin gives its own');
 END $$;
+
+CREATE FUNCTION test."F1-17 what Settings draws: the months, what each journal holds, what a party owes"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  s jsonb;
+  p uuid;
+BEGIN
+  PERFORM t.posted('2025-05-10');
+  PERFORM t.posted('2025-06-10');
+  s := t.must('ilyas', 'SELECT core.settings_use()')::jsonb;
+  RETURN NEXT is(concat_ws(' ', jsonb_array_length(s -> 'months'), s #>> '{months,0,starts_on}', s #>> '{months,0,status}'), '12 2025-01-01 open', 'the months of the year, in order');
+  RETURN NEXT is((SELECT string_agg(concat_ws(' ', j ->> 'entries', j ->> 'last_on'), ', ') FROM jsonb_array_elements(s -> 'journals') j WHERE j ->> 'last_ref' LIKE '%-0002'), '2 2025-06-10', 'a journal, its entries and its last one');
+  RETURN NEXT is((SELECT count(*) FROM jsonb_array_elements(s -> 'journals') j WHERE j ->> 'code' = 'AN'), 0::bigint, 'one that holds nothing is not listed');
+  PERFORM t.purchased();
+  RETURN NEXT is(t.must('aya', format('SELECT core.party_sides(%L)', t.party('Atlas')))::jsonb, '{"they_owe": "0.00", "you_owe": "120.00"}'::jsonb, 'a supplier not paid yet: you owe them');
+  p := t.must('aya', $q$SELECT core.party_create('{"kind": "customer", "name": "Nobody yet"}')$q$)::uuid;
+  RETURN NEXT is(t.must('aya', format('SELECT core.party_sides(%L)', p))::jsonb, '{"they_owe": "0.00", "you_owe": "0.00"}'::jsonb, 'a new party: nothing on either side, as text');
+  RETURN NEXT is(concat_ws(' ', (t.run('aya', 'SELECT core.settings_use()')).code, (t.run('omar', 'SELECT core.settings_use()')).code, (t.run('admin', format('SELECT core.party_sides(%L)', p))).code), '42501 42501 42501', 'for those who open these settings alone');
+END $$;

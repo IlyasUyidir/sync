@@ -1,43 +1,33 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { rpc } from '../api/client';
-import { useRpc } from '../api/useRpc';
-import type { Company as Card_ } from '../export/exportFile';
 import { formatAmount, formatDate, type Amount, type IsoDate } from '../format';
 import { asRead } from '../journal/DraftEditor';
 import { amountArg, dateArg } from '../journal/JournalList';
-import { Card, changedIn, Field, Form, Mark, rebased, useRun } from '../page/parts';
-import { History } from './SettingsScreen';
+import { changedIn, Field, Form, rebased, useRun } from '../page/parts';
+import { useCore, useUse, type Core, type Use } from './core';
+import { ChangeList, Line, Save, useHeadline, Why } from './frame';
 
-export type Rate = { rate: string; valid_from: IsoDate; label: string };
-export type TemplateLine = { side: 'D' | 'C'; account_source: 'fixed' | 'journal' | 'param'; account_no: string | null; account_param: string | null; allowed_prefix: string | null; amount_kind: 'ht' | 'tva' | 'ttc' | 'amount'; with_party: boolean };
-/** F1.30: core.settings(). */
-export type Core = {
-  as_of: IsoDate; company: Card_; missing: string[]; years: { id: number; label: string; starts_on: IsoDate; ends_on: IsoDate; status: string }[];
-  journals: { code: string; label: string; kind: string; account_no: string | null; active: boolean; system: boolean }[];
-  codes: { code: string; label: string; treatment: string; active: boolean; rates: Rate[] }[];
-  templates: { code: string; version: number; label: string; journal: string; active: boolean; lines: TemplateLine[] }[];
-};
-export function useCore(): Core | undefined {
-  const now = useRpc<Core>('core', 'settings');
-  const [last, setLast] = useState(now);
-  if (now && now !== last) setLast(now);
-  return now ?? last;
-}
-
-type Key = Exclude<keyof Card_, 'capital'>;
-const FIELDS: [Key, string, 's' | 'm' | 'w'][] = [['name', 'Name', 'w'], ['legal_form', 'Legal form', 's'], ['address', 'Address', 'w'], ['city', 'City', 's'], ['ice', 'ICE', 'm'], ['if_number', 'IF', 's'], ['rc_number', 'RC', 's'],
-  ['tp_number', 'TP', 's'], ['cnss_number', 'CNSS', 's'], ['phone', 'Phone', 's'], ['email', 'Email', 'w']];
-const typedOf = (c: Card_) => ({ ...Object.fromEntries(FIELDS.map(([k]) => [k, c[k] ?? ''])) as Record<Key, string>, capital: c.capital === null ? '' : formatAmount(c.capital as unknown as Amount) });
+type Of = Core['company'];
+type Key = Exclude<keyof Of, 'capital'>;
+const KEYS: Key[] = ['name', 'legal_form', 'address', 'city', 'ice', 'if_number', 'rc_number', 'tp_number', 'cnss_number', 'phone', 'email'];
+const typedOf = (c: Of) => ({ ...Object.fromEntries(KEYS.map((k) => [k, c[k] ?? ''])) as Record<Key, string>, capital: c.capital === null ? '' : formatAmount(c.capital as unknown as Amount) });
 const SAVE = 'company-save';
 const YEAR = 'year-open';
 
-/** F1.15, C5: who the company is, as its invoices say; and its first year. */
-export function Company() {
+/** F1.15, C5: who the company is, on the paper its customers get; its year, and who filled it in. `sample`: the last invoice, under the head. */
+export function Company({ sample }: { sample: ReactNode }) {
   const core = useCore();
-  return core ? <div className="pg pg-two"><Profile core={core} /><div className="pg-side"><Years core={core} /><History types={['company']} /></div></div> : null;
+  const use = useUse();
+  useHeadline(core ? (core.missing.length ? `Missing to invoice: ${core.missing.join(', ')}` : 'Ready to invoice') : '');
+  return core && use ? (
+    <div className="st-company">
+      <Head core={core} sample={sample} />
+      <div className="st-beside"><Years core={core} months={use.months} /><section className="st-card st-last" aria-label="Changes"><ChangeList types={['company']} alone /></section></div>
+    </div>
+  ) : null;
 }
 
-function Profile({ core }: { core: Core }) {
+function Head({ core, sample }: { core: Core; sample: ReactNode }) {
   const { busy, run, refused } = useRun([SAVE]);
   const [t, setT] = useState(() => typedOf(core.company));
   const [read, setRead] = useState(core.company);
@@ -45,26 +35,51 @@ function Profile({ core }: { core: Core }) {
   const clean = { ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.trim()])) as typeof t, ice: t.ice.replace(/\s/g, '') };
   const changed = changedIn(clean, typedOf(core.company));
   const capital = amountArg(t.capital);
+  const line = (k: Key, label: string, look = '') => <Line label={label} look={look} value={t[k]} invalid={core.missing.includes(label) && t[k].trim() === ''} onChange={(v) => { setT((x) => ({ ...x, [k]: v })); }} />;
   return (
-    <Card label="Company" title="Company" side={core.missing.length ? <Mark tone="warn">{`Missing to invoice: ${core.missing.join(', ')}`}</Mark> : <Mark tone="good">Ready to invoice</Mark>}>
-      <Form label="Company" submit="Save the changes" busy={busy} ready={t.name.trim() !== '' && capital !== undefined && changed.length > 0} refused={refused(SAVE)}
-        onSubmit={() => { run(SAVE, [() => rpc('core', 'company_update', { fields: Object.fromEntries(changed.map((k) => [k, k === 'capital' ? capital : clean[k] || null])) })]); }}>
-        {FIELDS.map(([k, label, size]) => <Field key={k} label={label} size={size} value={t[k]} onChange={(v) => { setT((x) => ({ ...x, [k]: v })); }} />)}
-        <Field label="Capital" size="s" numeric value={t.capital} invalid={capital === undefined} onChange={(v) => { setT((x) => ({ ...x, capital: v })); }} onBlur={() => { setT((x) => ({ ...x, capital: asRead(x.capital) })); }} />
-      </Form>
-      <p className="pg-soft">Invoices already sent keep what they said.</p>
-    </Card>
+    <form id="company" className="st-paper" aria-label="Company" onSubmit={(e) => {
+      e.preventDefault();
+      if (!busy) run(SAVE, [() => rpc('core', 'company_update', { fields: Object.fromEntries(changed.map((k) => [k, k === 'capital' ? capital : clean[k] || null])) })]);
+    }}>
+      <Save form="company" busy={busy} ready={t.name.trim() !== '' && capital !== undefined && changed.length > 0}>Save the changes</Save>
+      <Why refused={refused(SAVE)} />
+      <div className="st-head">
+        <div className="st-id">
+          {line('name', 'Name', 'giant')}
+          <div className="st-place"><Line label="Address" value={t.address} invalid={core.missing.includes('address') && t.address.trim() === ''} onChange={(address) => { setT((x) => ({ ...x, address })); }} />{line('city', 'City')}{line('legal_form', 'Legal form')}</div>
+        </div>
+        <div className="st-reach">{line('phone', 'Phone')}{line('email', 'Email', 'small')}</div>
+      </div>
+      {sample}
+      <div className="st-foot">
+        {line('ice', 'ICE')}{line('if_number', 'IF')}{line('rc_number', 'RC')}{line('tp_number', 'TP')}{line('cnss_number', 'CNSS')}
+        <Line label="Capital" numeric value={t.capital} invalid={capital === undefined} onChange={(v) => { setT((x) => ({ ...x, capital: v })); }} onBlur={() => { setT((x) => ({ ...x, capital: asRead(x.capital) })); }} />
+      </div>
+    </form>
   );
 }
 
-function Years({ core }: { core: Core }) {
+const day = (d: IsoDate) => formatDate(d).slice(0, 5);
+
+function Years({ core, months }: { core: Core; months: Use['months'] }) {
   const { busy, run, refused } = useRun([YEAR]);
   const y = core.as_of.slice(0, 4);
   const [t, setT] = useState({ label: y, from: `01/01/${y}`, to: `31/12/${y}` });
   const [from, to] = [dateArg(t.from), dateArg(t.to)];
+  const year = core.years.find((x) => x.status === 'open') ?? core.years.at(-1);
+  const mine = months.filter((m) => m.year_id === year?.id);
+  // the month to close: the oldest one open, once it is over
+  const next = mine.find((m) => m.status === 'open' && m.starts_on.slice(0, 7) < core.as_of.slice(0, 7));
+  const others = core.years.filter((x) => x !== year);
   return (
-    <Card label="Fiscal years" title="Fiscal years">
-      {core.years.length ? <table className="pg-t"><tbody>{core.years.map((x) => <tr key={x.id}><td>{x.label}</td><td>{`${formatDate(x.starts_on)} to ${formatDate(x.ends_on)}`}</td><td className="r"><Mark tone={x.status === 'open' ? 'good' : 'plain'}>{x.status === 'open' ? 'Open' : 'Closed'}</Mark></td></tr>)}</tbody></table> : (
+    <section className="st-card st-year" aria-label="Fiscal year">
+      {year ? (
+        <>
+          <div className="st-year-head"><h2>{year.label}</h2><b>{year.status === 'open' ? 'Open' : 'Closed'}</b></div>
+          <div className="st-months" role="img" aria-label={`${mine.filter((m) => m.status !== 'open').length} of ${mine.length} months closed`}>{mine.map((m) => <i key={m.starts_on} className={m.status !== 'open' ? 'done' : m === next ? 'now' : undefined}></i>)}</div>
+          <div className="st-year-foot"><span>{day(year.starts_on)}</span>{others.length ? <span>{others.map((x) => `${x.label} ${x.status}`).join(', ')}</span> : null}<span>{day(year.ends_on)}</span></div>
+        </>
+      ) : (
         // C5.13
         <Form label="First year" submit="Open the first year" busy={busy} ready={t.label.trim() !== '' && typeof from === 'string' && typeof to === 'string'} refused={refused(YEAR)}
           onSubmit={() => { run(YEAR, [() => rpc('core', 'fiscal_year_open', { label: t.label.trim(), starts_on: from, ends_on: to })]); }}>
@@ -73,7 +88,6 @@ function Years({ core }: { core: Core }) {
           <Field label="To" size="s" value={t.to} invalid={typeof to !== 'string'} onChange={(v) => { setT({ ...t, to: v }); }} />
         </Form>
       )}
-      <p className="pg-soft">{core.years.length ? 'The next year opens when this one closes.' : 'The later ones open when the one before closes.'}</p>
-    </Card>
+    </section>
   );
 }

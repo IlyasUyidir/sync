@@ -2,15 +2,18 @@ import { useEffect, useState } from 'react';
 import { rpc, uuidOf } from '../api/client';
 import { useRpc } from '../api/useRpc';
 import type { Doc } from '../export/doc';
-import { ExportButtons } from '../export/ExportButtons';
+import { useExport } from '../export/exportFile';
+import { formatAmount, plural, type Amount } from '../format';
 import { useHand } from '../hand';
-import { Card, changedIn, Check, Field, Form, Mark, rebased, useRun } from '../page/parts';
+import { changedIn, rebased, useRun } from '../page/parts';
 import type { Session } from '../session/session';
-import { History } from './SettingsScreen';
+import { useKept } from './core';
+import { Bar, Changes, Line, Round, Save, useHeadline, Why } from './frame';
 
 type Text = 'name' | 'ice' | 'if_number' | 'rc_number' | 'address' | 'city' | 'contact_name' | 'email' | 'phone' | 'sector_decree_ref';
 type Party = Record<Exclude<Text, 'name'>, string | null> & { id: string; name: string; kind: 'customer' | 'supplier' | 'both'; is_professional: boolean; payment_terms_days: number; active: boolean };
 type Typed = Record<Text, string> & { kind: string; days: string };
+type Side = 'customer' | 'supplier';
 
 const KINDS = [{ value: 'customer', label: 'Customer' }, { value: 'supplier', label: 'Supplier' }, { value: 'both', label: 'Both' }];
 const kindOf = (k: string) => KINDS.find((x) => x.value === k)?.label ?? k;
@@ -19,6 +22,8 @@ const typedOf = (p: Party | null): Typed => ({ ...Object.fromEntries(TEXTS.map((
 const SAVE = 'party-save';
 const ACTIVE = 'party-active';
 const digits = (s: string) => s.replace(/\s/g, '');
+// past two rows the dashed card goes first, so a long list never hides it
+const FEW = 5;
 
 /** What is typed in a search, once typing pauses. */
 export function useSettled(text: string): string {
@@ -27,50 +32,58 @@ export function useSettled(text: string): string {
   return sent;
 }
 
-/** F1.14, C4: customers and suppliers: who they are, how they pay, and what was changed. */
+type New = { kind: Side; name: string; then?: (id: string, name: string) => void };
+
+/** F1.14, C4: a card for each customer and supplier, on the side the money goes; the one picked is read and corrected below. */
 export function Parties({ session }: { session: Session }) {
   const [search, setSearch] = useState('');
   const [all, setAll] = useState(false);
   const found = useRpc<{ count: number; rows: Party[] }>('core', 'party_list', { search: useSettled(search), all_of_them: all });
-  const [last, setLast] = useState(found);
-  if (found && found !== last) setLast(found);
-  const list = found ?? last;
+  const list = useKept(found);
   const [picked, setPicked] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
   // kept while another search hides it
   const [party, setParty] = useState<Party | null>(null);
-  const [asked, setAsked] = useState<{ kind: 'customer' | 'supplier'; name: string; then: (id: string, name: string) => void } | null>(null);
-  useHand('party', (h) => { setSearch(h.name); setAll(true); setPicked(h.id); setAdding(false); });
-  useHand('new-party', (h) => { setAsked(h); setAdding(true); setPicked(null); setParty(null); });
-  const fresh = list?.rows.find((p) => p.id === picked);
+  const [adding, setAdding] = useState<New | null>(null);
+  useHand('party', (h) => { setSearch(h.name); setAll(true); setPicked(h.id); setAdding(null); });
+  useHand('new-party', (h) => { setAdding(h); });
+  const rows = list?.rows ?? [];
+  const sides = { customer: rows.filter((p) => p.kind !== 'supplier'), supplier: rows.filter((p) => p.kind !== 'customer') };
+  const fresh = picked === null ? sides.customer[0] ?? sides.supplier[0] : rows.find((p) => p.id === picked);
   if (fresh && fresh !== party) setParty(fresh);
+  useHeadline(list ? (search.trim() === '' ? plural(list.count, 'card', 'cards') : `${list.count} found`) : '');
+  const pick = (p: Party) => { setPicked(p.id); setParty(p); setAdding(null); };
+  const side = (of: Side) => {
+    const add = <button key="new" type="button" className="st-new" aria-pressed={adding?.kind === of} onClick={() => { setAdding({ kind: of, name: '' }); }}>{of === 'customer' ? 'New customer' : 'New supplier'}</button>;
+    const cards = sides[of].map((p) => (
+      <button key={p.id} type="button" className={`st-party${p.active ? '' : ' off'}`} aria-pressed={adding === null && p.id === party?.id} onClick={() => { pick(p); }}>
+        <b title={p.name}>{p.name}</b><span>{p.active ? p.city ?? '\u00a0' : 'Inactive'}</span>
+        {/* C4.6: a supplier with none gives no deduction */}
+        <span className="st-party-foot">{p.ice ? <span className="pg-mono">{p.ice}</span> : <span className={of === 'supplier' ? 'wrong' : undefined}>No ICE</span>}<small>{`${p.payment_terms_days} days`}</small></span>
+      </button>
+    ));
+    return <div className="st-cards">{cards.length > FEW ? [add, ...cards] : [...cards, add]}</div>;
+  };
   return (
-    <div className="pg pg-two">
-      <Card label="Customers and suppliers" title="Customers and suppliers" side={<button type="button" className="j-outv" onClick={() => { setAdding(true); setPicked(null); setParty(null); }}>New one</button>}>
-        <div className="pg-fields"><Field label="Search" type="search" size="w" value={search} placeholder="Name, city or ICE" onChange={setSearch} /><Check label="Inactive too" checked={all} onChange={setAll} /></div>
-        <div className="pg-scroll"><table className="pg-t" aria-busy={found === undefined}>
-          <thead><tr><th scope="col">Name</th><th scope="col">ICE</th><th scope="col" className="r">Pays after</th></tr></thead>
-          <tbody>{(list?.rows ?? []).map((p) => (
-            <tr key={p.id} className={p.id === picked ? 'on' : p.active ? undefined : 'off'}>
-              <td><button type="button" className="pg-open" aria-pressed={p.id === picked} onClick={() => { setPicked(p.id); setAdding(false); }}>{p.name}</button>{p.active ? null : <> <Mark>Inactive</Mark></>}<small>{[kindOf(p.kind), p.city].filter(Boolean).join(', ')}</small></td>
-              {/* C4.6 */}
-              <td>{p.ice ? <span className="pg-mono">{p.ice}</span> : <Mark tone={p.kind === 'customer' ? 'plain' : 'warn'}>No ICE</Mark>}</td><td className="r">{`${p.payment_terms_days} days`}</td>
-            </tr>
-          ))}</tbody>
-        </table></div>
-        {list && list.count > list.rows.length ? <p className="pg-soft">{`The first ${list.rows.length} of ${list.count}: search for the others.`}</p> : null}
-        {list?.count === 0 ? <p className="pg-soft">Nobody by that name.</p> : null}
-      </Card>
-      <div className="pg-side">
-        {adding ? <One key={`new${asked?.name ?? ''}`} p={null} asked={asked} session={session} onDone={(id, name) => { setAdding(false); setAsked(null); if (id !== undefined) asked?.then(id, name ?? ''); }} /> : party ? <One key={party.id} p={party} asked={null} session={session} onDone={null} /> : <Card label="A party" title="Pick one"><p className="pg-soft">Its details show here, to read and to correct.</p></Card>}
-        {party && !adding ? <History types={['party']} id={party.id} /> : null}
-      </div>
-    </div>
+    <>
+      <Bar><div className="st-line st-search"><div className="st-write"><input type="search" aria-label="Name, city or ICE" placeholder="Name, city or ICE" value={search} onChange={(e) => { setSearch(e.target.value); }} /></div></div></Bar>
+      <Changes types={['party']} id={adding ? null : party?.id ?? null} />
+      <section className="st-card st-parties" aria-label="Customers and suppliers" aria-busy={found === undefined}>
+        <h2>They pay you</h2>
+        <h2 className="right">You pay them<label><input type="checkbox" checked={all} onChange={(e) => { setAll(e.target.checked); }} />Inactive too</label></h2>
+        {side('customer')}
+        <div className="st-spine" aria-hidden="true"><span>{sides.customer.length}</span><span>{sides.supplier.length}</span></div>
+        {side('supplier')}
+        {list && list.count > rows.length ? <p className="st-rest">{`The first ${rows.length} of ${list.count}: search for the others.`}</p> : null}
+      </section>
+      {adding ? <One key={`new-${adding.kind}-${adding.name}`} p={null} asked={adding} session={session} onDone={(id, name) => { setAdding(null); if (id !== undefined) { setPicked(id); adding.then?.(id, name ?? ''); } }} />
+        : party ? <One key={party.id} p={party} asked={null} session={session} onDone={null} /> : null}
+    </>
   );
 }
 
-function One({ p, asked, session, onDone }: { p: Party | null; asked: { kind: string; name: string } | null; session: Session; onDone: ((id?: string, name?: string) => void) | null }) {
+function One({ p, asked, session, onDone }: { p: Party | null; asked: New | null; session: Session; onDone: ((id?: string, name?: string) => void) | null }) {
   const { busy, run, refused } = useRun([SAVE, ACTIVE]);
+  const sides = useRpc<{ they_owe: Amount; you_owe: Amount }>('core', 'party_sides', p ? { party_id: p.id } : null);
   // what is typed stays over what is read again
   const [t, setT] = useState(() => ({ ...typedOf(p), ...(asked ? { kind: asked.kind, name: asked.name } : {}) }));
   const [read, setRead] = useState(p);
@@ -81,38 +94,55 @@ function One({ p, asked, session, onDone }: { p: Party | null; asked: { kind: st
   const days = Number(t.days);
   const long = days > 120;
   const badDays = !/^\d{1,3}$/.test(t.days.trim()) || days > 180;
-  const text = (k: Text, label: string, size: 's' | 'm' | 'w' = 'm') => <Field label={label} size={size} value={t[k]} onChange={(v) => { set({ [k]: v }); }} />;
+  const text = (k: Text, label: string) => <Line label={label} value={t[k]} onChange={(v) => { set({ [k]: v }); }} />;
   // C4.13: a field left as it was read is not sent: a colleague may have changed it since
   const clean = { ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.trim()])) as Typed, ice };
   const changed = changedIn(clean, typedOf(p));
   const party = Object.fromEntries((p ? changed : Object.keys(clean) as (keyof Typed)[]).map((k) => (k === 'days' ? ['payment_terms_days', clean.days] : [k, clean[k] || null])));
-  const same = p !== null && changed.length === 0;
-  const title = p?.name ?? 'New customer or supplier';
+  const ready = t.name.trim() !== '' && !short && !badDays && (p === null || changed.length > 0);
+  const title = p?.name ?? (asked?.kind === 'supplier' ? 'New supplier' : 'New customer');
   return (
-    <Card label={title} title={title} side={p ? (
-      <div className="pg-side-acts">
-        {/* F11.21 */}
-        {session.role === 'finance_manager' ? <ExportButtons files={[{ label: 'What we hold on them', kind: 'party_data', params: { party_id: p.id }, exts: ['pdf'], of: p.name.normalize('NFD').replace(/[^\w-]+/g, '-'), read: () => Promise.resolve(sheetOf(p)) }]} /> : null}
-        <button type="button" className="j-out" disabled={busy} onClick={() => { run(ACTIVE, [() => rpc('core', 'party_update', { id: p.id, party: { active: !p.active } })]); }}>{p.active ? 'Set inactive' : 'Set active'}</button>
+    <form id="party" className="st-card st-one" aria-label={title} onSubmit={(e) => {
+      e.preventDefault();
+      if (!ready || busy) return;
+      let made = '';
+      run(SAVE, [async () => { if (p) await rpc('core', 'party_update', { id: p.id, party }); else made = uuidOf(await rpc<unknown>('core', 'party_create', { party }), 'party_create'); }], () => { if (made) onDone?.(made, t.name.trim()); });
+    }}>
+      <Save form="party" busy={busy} ready={ready}>{p ? 'Save' : 'Add'}</Save>
+      <Why refused={refused(SAVE) ?? refused(ACTIVE)} />
+      <div className="st-one-id">
+        <Line label="Name" hidden look={`name${t.name.length > 26 ? ' longer' : t.name.length > 15 ? ' long' : ''}`} value={t.name} placeholder={title} autoFocus={p === null} onChange={(name) => { set({ name }); }} />
+        {sides ? <div className="st-owed"><span title="They owe you">{formatAmount(sides.they_owe)}</span><Round even={String(sides.they_owe) === String(sides.you_owe)} look="s" /><span title="You owe them">{formatAmount(sides.you_owe)}</span></div> : p ? <div className="st-owed">&nbsp;</div> : null}
       </div>
-    ) : undefined}>
-      {(() => { const r = refused(ACTIVE); return r ? <p className="refusal" role="alert">{r.sentence}<small>{r.code}</small></p> : null; })()}
-      <Form label={title} submit={p ? 'Save the changes' : 'Add them'} busy={busy} ready={t.name.trim() !== '' && !short && !badDays && !same} refused={refused(SAVE)} {...(onDone ? { onCancel: () => { onDone(); } } : {})}
-        onSubmit={() => {
-          let made = '';
-          run(SAVE, [async () => { if (p) await rpc('core', 'party_update', { id: p.id, party }); else made = uuidOf(await rpc<unknown>('core', 'party_create', { party }), 'party_create'); }], () => { if (made) onDone?.(made, t.name.trim()); });
-        }}>
-        {text('name', 'Name', 'w')}
-        <Field label="They are" size="s" value={t.kind} options={KINDS} onChange={(kind) => { set({ kind }); }} />
-        <Field label="ICE" size="w" value={t.ice} invalid={short} hint={ice === '' ? (t.kind === 'customer' ? 'None: a person, not a company' : 'None: the TVA they bill is not deducted') : `${ice.length} of 15 digits`} onChange={(v) => { set({ ice: v }); }} />
-        {text('if_number', 'IF', 's')}{text('rc_number', 'RC', 's')}
-        {text('address', 'Address', 'w')}{text('city', 'City', 's')}
-        {text('contact_name', 'Contact', 'm')}{text('phone', 'Phone', 's')}{text('email', 'Email', 'w')}
-        <Field label="Pays after (days)" size="s" numeric value={t.days} invalid={badDays} hint={badDays ? '0 to 180' : undefined} onChange={(v) => { set({ days: v }); }} />
+      <div className="st-one-lines">
+        {text('address', 'Address')}{text('city', 'City')}
+        <Line label="ICE" value={t.ice} invalid={short} hint={short ? `${ice.length} of 15 digits` : undefined} onChange={(v) => { set({ ice: v }); }} />
+        <Line label="Pays after" numeric look="days" after="days" value={t.days} invalid={badDays} hint={badDays ? '0 to 180' : undefined} onChange={(v) => { set({ days: v }); }} />
+        <Line label="They are" value={t.kind} options={KINDS} onChange={(kind) => { set({ kind }); }} />
+        {text('contact_name', 'Contact')}{text('email', 'Email')}{text('phone', 'Phone')}{text('if_number', 'IF')}{text('rc_number', 'RC')}
         {/* C4.7 */}
-        {long || t.sector_decree_ref ? <Field label="Sector decree" value={t.sector_decree_ref} hint={long ? 'Over 120 days, a sector decree allows it' : undefined} onChange={(v) => { set({ sector_decree_ref: v }); }} /> : null}
-      </Form>
-    </Card>
+        {long || t.sector_decree_ref ? <Line label="Sector decree" look="whole" value={t.sector_decree_ref} hint={long ? 'Over 120 days, a sector decree allows it' : undefined} onChange={(v) => { set({ sector_decree_ref: v }); }} /> : null}
+      </div>
+      <div className="st-one-acts">
+        {p ? (
+          <>
+            <button type="button" className="st-o" disabled={busy} onClick={() => { run(ACTIVE, [() => rpc('core', 'party_update', { id: p.id, party: { active: !p.active } })]); }}>{p.active ? 'Set inactive' : 'Set active'}</button>
+            {/* F11.21 */}
+            {session.role === 'finance_manager' ? <DataSheet p={p} /> : null}
+          </>
+        ) : <button type="button" className="st-o" onClick={() => { onDone?.(); }}>Cancel</button>}
+      </div>
+    </form>
+  );
+}
+
+function DataSheet({ p }: { p: Party }) {
+  const { busy, refused, run } = useExport();
+  return (
+    <>
+      <Why refused={refused} />
+      <button type="button" className="st-o" disabled={busy !== null} onClick={() => { run({ label: 'What we hold on them', kind: 'party_data', params: { party_id: p.id }, exts: ['pdf'], of: p.name.normalize('NFD').replace(/[^\w-]+/g, '-'), read: () => Promise.resolve(sheetOf(p)) }, 'pdf'); }}>{busy === null ? 'Data sheet' : 'Making it'}</button>
+    </>
   );
 }
 

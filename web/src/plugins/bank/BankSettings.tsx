@@ -1,24 +1,18 @@
 import { useState } from 'react';
 import { rpc } from '../../core/api/client';
 import { useRpc } from '../../core/api/useRpc';
-import { Card, Check, Field, Form, Mark, rebased, useRun } from '../../core/page/parts';
-import { History } from '../../core/settings/SettingsScreen';
+import { formatAmount, plural } from '../../core/format';
+import { Check, Field, Form, rebased, useRun } from '../../core/page/parts';
+import { Pop } from '../../core/page/Pop';
+import { useCore, useKept, type Core } from '../../core/settings/core';
+import { Bar, Changes, Line, Round, Save, useHeadline, vars, Why } from '../../core/settings/frame';
+import { columns, sample, type Profile, type Read } from './reading';
 
 type Account = { account_no: string; journal_code: string; bank_name: string; rib: string; active: boolean };
-type Profile = {
-  id: number; account_no: string; name: string; delimiter: string; encoding: string; date_format: string; decimal_sep: string; header_rows: number; col_date: number; col_label: number; col_ref: number | null; col_amount: number | null;
-  col_debit: number | null; col_credit: number | null;
-};
 type Rule = { id: number; pattern: string; template_code: string; account_no: string | null; priority: number; active: boolean; template: string | null };
 /** F5.49: bank.settings(). */
 type Settings = { accounts: Account[]; profiles: Profile[]; rules: Rule[]; journals: { code: string; label: string; account_no: string }[]; templates: { code: string; label: string }[] };
 
-function useSettings(): Settings | undefined {
-  const now = useRpc<Settings>('bank', 'settings');
-  const [last, setLast] = useState(now);
-  if (now && now !== last) setLast(now);
-  return now ?? last;
-}
 const ACCOUNT = 'bank-account';
 const PROFILE = 'bank-profile';
 const RULE = 'bank-rule';
@@ -34,37 +28,76 @@ const accountOf = (a: Account) => ({ journal: a.journal_code, bank: a.bank_name,
 const ruleOf = (r: Rule) => ({ pattern: r.pattern, template: r.template_code, account: r.account_no ?? '', priority: String(r.priority), active: r.active });
 const digits = (s: string) => s.replace(/\s/g, '');
 
-/** F1.15, F5.1 to F5.4: the accounts at the bank, and how the file of each is read. */
-export function BankAccounts() {
-  const s = useSettings();
-  const [at, setAt] = useState<{ what: 'account'; no: string | null } | { what: 'profile'; id: number | null } | null>(null);
-  if (!s) return null;
-  const account = at?.what === 'account' ? s.accounts.find((a) => a.account_no === at.no) ?? null : null;
-  const profile = at?.what === 'profile' ? s.profiles.find((p) => p.id === at.id) ?? null : null;
+/** F1.15, F5.1 to F5.4, F5.22: an account at the bank as its RIB, how its file is read, and what a line is by the words in it. */
+export function BankSettings() {
+  const s = useKept(useRpc<Settings>('bank', 'settings'));
+  const lines = useKept(useRpc<Read[]>('bank', 'settings_lines'));
+  const [no, setNo] = useState<string | null>(null);
+  const [writing, setWriting] = useState<'new' | 'change' | null>(null);
+  const [file, setFile] = useState<{ id: number | null } | null>(null);
+  const [shown, setShown] = useState<number | null>(null);
+  useHeadline(s ? `${plural(s.accounts.length, 'account', 'accounts')}, ${s.profiles.length ? plural(s.profiles.length, 'file', 'files') : 'no file yet'}, ${s.rules.length ? plural(s.rules.length, 'rule', 'rules') : 'no rule yet'}` : '');
+  if (!s || !lines) return null;
+  const account = s.accounts.find((a) => a.account_no === no) ?? s.accounts.find((a) => a.active) ?? s.accounts[0] ?? null;
+  const profiles = s.profiles.filter((p) => p.account_no === account?.account_no);
+  const profile = profiles.find((p) => p.id === shown) ?? profiles.at(-1) ?? null;
+  const mine = lines.filter((l) => l.account_no === account?.account_no);
   return (
-    <div className="pg pg-two">
-      <div className="pg-side">
-        <Card label="Bank accounts" title="Bank accounts" side={<button type="button" className="j-outv" onClick={() => { setAt({ what: 'account', no: null }); }}>New bank account</button>}>
-          <table className="pg-t"><tbody>{s.accounts.map((a) => (
-            <tr key={a.account_no} className={a.active ? undefined : 'off'}><td><button type="button" className="pg-open" onClick={() => { setAt({ what: 'account', no: a.account_no }); }}>{a.bank_name}</button> {a.active ? null : <Mark>Inactive</Mark>}<small>{`${a.account_no}, journal ${a.journal_code}`}</small></td>
-              <td className="pg-mono">{spaced(a.rib)}</td></tr>
-          ))}</tbody></table>
-        </Card>
-        <Card label="Statement files" title="Statement files" side={s.accounts.length ? <button type="button" className="j-out" onClick={() => { setAt({ what: 'profile', id: null }); }}>New file format</button> : undefined}>
-          {s.profiles.length ? <table className="pg-t"><tbody>{s.profiles.map((p) => (
-            <tr key={p.id}><td><button type="button" className="pg-open" onClick={() => { setAt({ what: 'profile', id: p.id }); }}>{p.name}</button></td><td>{p.account_no}</td></tr>
-          ))}</tbody></table> : <p className="pg-soft">How each bank writes its CSV file: the Bank screen reads it by this.</p>}
-        </Card>
+    <div className="st-bank">
+      {writing ? null : (
+        <Bar>
+          <button type="button" className="st-o" data-pops disabled={!account} onClick={() => { setFile({ id: null }); }}>New file format</button>
+          <button type="button" className="st-v" onClick={() => { setWriting('new'); }}>New bank account</button>
+        </Bar>
+      )}
+      <Changes types={['bank_account', 'bank_import_profile', 'bank_rule']} />
+      {writing || !account ? <AccountForm key={writing ?? 'new'} a={writing === 'change' ? account : null} s={s} onDone={(made) => { setWriting(null); if (made) setNo(made); }} /> : (
+        <section className="st-card st-rib" aria-label={account.bank_name}>
+          <div className="st-rib-head">
+            <div className="st-banks">{s.accounts.length > 1 ? s.accounts.map((a) => <button key={a.account_no} type="button" aria-pressed={a === account} className={a.active ? undefined : 'off'} onClick={() => { setNo(a.account_no); setShown(null); }}>{a.bank_name}</button>) : <h2>{account.bank_name}</h2>}{account.active ? null : <span>Inactive</span>}</div>
+            <p>Journal <b>{account.journal_code}</b> Account <b>{account.account_no}</b></p>
+          </div>
+          <button type="button" className="st-rib-no" aria-label={`Change ${account.bank_name}, RIB ${spaced(account.rib)}`} title="Change it" onClick={() => { setWriting('change'); }}>{parts(account.rib).map(([name, digits]) => <span key={name} className={name === 'Account' ? 'long' : undefined}><b>{digits}</b><small>{name}</small></span>)}</button>
+        </section>
+      )}
+      <div className="st-stand">
+        <section className="st-card st-file" aria-label="Statement file">
+          <div className="st-file-head"><h2>Their file</h2>{profiles.length > 1 ? profiles.map((p) => <button key={p.id} type="button" aria-pressed={p === profile} onClick={() => { setShown(p.id); }}>{p.name}</button>) : null}</div>
+          {profile ? <Reading p={profile} lines={sample(mine)} onChange={() => { setFile({ id: profile.id }); }} /> : <button type="button" className="st-new" data-pops disabled={!account} onClick={() => { setFile({ id: null }); }}>{account ? `How ${account.bank_name} writes its CSV file` : 'A bank account first'}</button>}
+        </section>
+        {file ? <ProfileCard key={file.id ?? 'new'} p={s.profiles.find((p) => p.id === file.id) ?? null} on={account?.account_no ?? ''} s={s} onDone={(id) => { setFile(null); if (id !== undefined) setShown(id); }} /> : null}
       </div>
-      <div className="pg-side">
-        {at?.what === 'account' ? <AccountCard key={at.no ?? 'new'} a={account} s={s} onDone={() => { setAt(null); }} /> : at ? <ProfileCard key={at.id ?? 'new'} p={profile} s={s} onDone={() => { setAt(null); }} /> : null}
-        <History types={['bank_account', 'bank_import_profile']} />
-      </div>
+      <Rules s={s} lines={mine} />
     </div>
   );
 }
 
-function AccountCard({ a, s, onDone }: { a: Account | null; s: Settings; onDone: () => void }) {
+/** The four parts of a RIB, as they are read. */
+const parts = (rib: string): [string, string][] => [['Bank', rib.slice(0, 3)], ['City', rib.slice(3, 6)], ['Account', rib.slice(6, 22).replace(/(\d{4})(?=\d)/g, '$1 ')], ['Key', rib.slice(22)]];
+
+/** Each column of the file, and what Sync reads in it. */
+function Reading({ p, lines, onChange }: { p: Profile; lines: Read[]; onChange: () => void }) {
+  const cols = columns(p);
+  const [first] = lines;
+  return (
+    <>
+      <div className="st-cols" ref={vars({ '--cols': cols.map((c) => `${c.width}fr`).join(' ') })}>{cols.map((c) => (
+        <div key={c.name}>
+          {p.header_rows > 0 ? <span className="st-cell head">{c.head}</span> : null}
+          {[0, 1, 2].map((n) => { const l = lines[n]; return <span key={n} className="st-cell">{l ? c.raw(l) : ''}</span>; })}
+          <span className="st-link"><Round even look="b" /></span>
+          <span className="st-read"><small>{c.name}</small><b>{first ? c.read(first) : '\u00a0'}</b></span>
+        </div>
+      ))}</div>
+      <div className="st-chips">{[DELIMITERS.find((d) => d.value === p.delimiter)?.label ?? p.delimiter, p.date_format, `12${p.decimal_sep}50`, p.encoding === 'utf-8' ? 'UTF-8' : 'Windows', p.header_rows === 0 ? 'No title row' : plural(p.header_rows, 'title row', 'title rows')].map((x) => (
+        <button key={x} type="button" data-pops title="Change the format" onClick={onChange}>{x}</button>
+      ))}</div>
+    </>
+  );
+}
+const DELIMITERS = [{ value: ';', label: 'Semicolon ;' }, { value: ',', label: 'Comma ,' }, { value: '\t', label: 'Tab' }];
+
+function AccountForm({ a, s, onDone }: { a: Account | null; s: Settings; onDone: (made: string | null) => void }) {
   const { busy, run, refused } = useRun([ACCOUNT]);
   // F5.1: one bank account a journal
   const free = s.journals.filter((j) => j.code === a?.journal_code || !s.accounts.some((x) => x.journal_code === j.code));
@@ -72,30 +105,41 @@ function AccountCard({ a, s, onDone }: { a: Account | null; s: Settings; onDone:
   const [was] = useState(a);
   const journal = s.journals.find((j) => j.code === t.journal);
   const rib = digits(t.rib);
+  const wrong = rib !== '' && !/^\d{24}$/.test(rib);
+  const ready = journal !== undefined && t.bank.trim() !== '' && /^\d{24}$/.test(rib);
+  const none = a === null && free.length === 0;
   return (
-    <Card label="Bank account" title={a ? a.bank_name : 'New bank account'}>
-      {!a && free.length === 0 ? <p>Each bank account has its own journal: add one of the kind Bank in Journals first.</p> : (
-        <Form label="Bank account" submit="Save" busy={busy} refused={refused(ACCOUNT)} onCancel={onDone} ready={journal !== undefined && t.bank.trim() !== '' && /^\d{24}$/.test(rib)}
-          onSubmit={() => { run(ACCOUNT, [async () => {
-            const x = await overNow(t, was, accountOf, (y) => y.accounts.find((z) => z.account_no === was?.account_no));
-            await rpc('bank', 'account_set', { account_no: a?.account_no ?? journal?.account_no, journal_code: x.journal, bank_name: x.bank.trim(), rib: digits(x.rib), active: x.active });
-          }], onDone); }}>
-          <Field label="Journal" value={t.journal} options={free.map((j) => ({ value: j.code, label: `${j.code} ${j.label}, ${j.account_no}` }))} onChange={(v) => { setT({ ...t, journal: v }); }} />
-          <Field label="Bank" value={t.bank} onChange={(bank) => { setT({ ...t, bank }); }} />
-          <Field label="RIB" size="w" numeric value={t.rib} invalid={rib !== '' && !/^\d{24}$/.test(rib)} hint={rib === '' ? undefined : `${rib.length} of 24 digits`} onChange={(v) => { setT({ ...t, rib: v }); }} />
-          {a ? <Check label="Active" checked={t.active} onChange={(active) => { setT({ ...t, active }); }} /> : null}
-        </Form>
+    <form id="bank-account" className="st-card st-rib" aria-label={a ? a.bank_name : 'New bank account'} onSubmit={(e) => {
+      e.preventDefault();
+      const no = a?.account_no ?? journal?.account_no ?? null;
+      if (ready) run(ACCOUNT, [async () => {
+        const x = await overNow(t, was, accountOf, (y) => y.accounts.find((z) => z.account_no === was?.account_no));
+        await rpc('bank', 'account_set', { account_no: no, journal_code: x.journal, bank_name: x.bank.trim(), rib: digits(x.rib), active: x.active });
+      }], () => { onDone(no); });
+    }}>
+      {a || s.accounts.length ? <Bar><button type="button" className="st-o" onClick={() => { onDone(null); }}>Cancel</button></Bar> : null}
+      {none ? <p>Each bank account has its own journal: add one of the kind Bank in Journals first.</p> : (
+        <>
+          <Save form="bank-account" busy={busy} ready={ready}>{a ? 'Save' : 'Add the account'}</Save>
+          <Why refused={refused(ACCOUNT)} />
+          <div className="st-rib-head">
+            <Line label="Bank" look="label" autoFocus value={t.bank} onChange={(bank) => { setT({ ...t, bank }); }} />
+            <Line label="Journal" look="journal" value={t.journal} options={free.map((j) => ({ value: j.code, label: `${j.code} ${j.label}, ${j.account_no}` }))} onChange={(v) => { setT({ ...t, journal: v }); }} />
+            {a ? <label className="st-tie"><input type="checkbox" checked={t.active} onChange={(e) => { setT({ ...t, active: e.target.checked }); }} />Active</label> : null}
+          </div>
+          <Line label="RIB" look="rib" numeric value={t.rib} invalid={wrong} placeholder="011 780 0000000000000000 00" hint={rib === '' ? '24 digits' : `${rib.length} of 24 digits`} onChange={(v) => { setT({ ...t, rib: v }); }} />
+        </>
       )}
-    </Card>
+    </form>
   );
 }
 
 const COLUMNS = [['col_date', 'Date'], ['col_label', 'Label'], ['col_ref', 'Reference'], ['col_amount', 'Amount'], ['col_debit', 'Debit'], ['col_credit', 'Credit']] as const;
 
-function ProfileCard({ p, s, onDone }: { p: Profile | null; s: Settings; onDone: () => void }) {
+function ProfileCard({ p, on, s, onDone }: { p: Profile | null; on: string; s: Settings; onDone: (id?: number) => void }) {
   const { busy, run, refused } = useRun([PROFILE]);
   const [t, setT] = useState(() => ({
-    account_no: p?.account_no ?? s.accounts[0]?.account_no ?? '', name: p?.name ?? '', delimiter: p?.delimiter ?? ';', encoding: p?.encoding ?? 'utf-8', date_format: p?.date_format ?? 'dd/mm/yyyy', decimal_sep: p?.decimal_sep ?? ',',
+    account_no: p?.account_no ?? on, name: p?.name ?? '', delimiter: p?.delimiter ?? ';', encoding: p?.encoding ?? 'utf-8', date_format: p?.date_format ?? 'dd/mm/yyyy', decimal_sep: p?.decimal_sep ?? ',',
     header_rows: String(p?.header_rows ?? 1), two: p?.col_debit != null, ...Object.fromEntries(COLUMNS.map(([k], n) => [k, p ? String(p[k] ?? '') : n < 2 ? String(n + 1) : k === 'col_amount' ? '3' : ''])) as Record<(typeof COLUMNS)[number][0], string>,
   }));
   const [was] = useState(p);
@@ -103,18 +147,19 @@ function ProfileCard({ p, s, onDone }: { p: Profile | null; s: Settings; onDone:
   const used = COLUMNS.filter(([k]) => (t.two ? k !== 'col_amount' : k !== 'col_debit' && k !== 'col_credit'));
   const ok = used.every(([k]) => (k === 'col_ref' && t[k] === '') || /^[1-9]\d?$/.test(t[k])) && /^\d$/.test(t.header_rows);
   return (
-    <Card label="File format" title={p ? p.name : 'New file format'}>
-      <Form label="File format" submit="Save" busy={busy} refused={refused(PROFILE)} onCancel={onDone} ready={ok && t.name.trim() !== ''}
+    <Pop label="File format" className="st-over-file" title={p ? p.name : 'New file format'} onClose={() => { onDone(); }}>
+      <Form label="File format" submit="Save" busy={busy} refused={refused(PROFILE)} ready={ok && t.name.trim() !== ''}
         onSubmit={() => {
           const typed: Record<string, unknown> = { account_no: t.account_no, name: t.name.trim(), delimiter: t.delimiter, encoding: t.encoding, date_format: t.date_format, decimal_sep: t.decimal_sep,
             header_rows: Number(t.header_rows), ...Object.fromEntries(COLUMNS.map(([k]) => [k, used.some(([u]) => u === k) && t[k] !== '' ? Number(t[k]) : null])) };
           // F5.37: only what was changed is sent, so what a colleague saved since stays
           const profile = was === null ? typed : Object.fromEntries(Object.entries(typed).filter(([k, v]) => v !== was[k as keyof Profile]));
-          run(PROFILE, [() => rpc('bank', 'profile_set', { id: p?.id ?? null, profile })], onDone);
+          let made: number | undefined;
+          run(PROFILE, [async () => { made = Number(await rpc('bank', 'profile_set', { id: p?.id ?? null, profile })); }], () => { onDone(made); });
         }}>
         <Field label="Name" size="w" value={t.name} placeholder="Al Amal, CSV" onChange={(name) => { set({ name }); }} />
         <Field label="Bank account" value={t.account_no} options={s.accounts.map((a) => ({ value: a.account_no, label: `${a.account_no} ${a.bank_name}` }))} onChange={(account_no) => { set({ account_no }); }} />
-        <Field label="Between columns" size="s" value={t.delimiter} options={[{ value: ';', label: 'Semicolon ;' }, { value: ',', label: 'Comma ,' }, { value: '\t', label: 'Tab' }]} onChange={(delimiter) => { set({ delimiter }); }} />
+        <Field label="Between columns" size="s" value={t.delimiter} options={DELIMITERS} onChange={(delimiter) => { set({ delimiter }); }} />
         <Field label="Letters" size="s" value={t.encoding} options={[{ value: 'utf-8', label: 'UTF-8' }, { value: 'windows-1252', label: 'Windows' }]} onChange={(encoding) => { set({ encoding }); }} />
         <Field label="Dates" size="s" value={t.date_format} options={['dd/mm/yyyy', 'dd-mm-yyyy', 'yyyy-mm-dd'].map((value) => ({ value, label: value }))} onChange={(date_format) => { set({ date_format }); }} />
         <Field label="Decimals" size="s" value={t.decimal_sep} options={[{ value: ',', label: '12,50' }, { value: '.', label: '12.50' }]} onChange={(decimal_sep) => { set({ decimal_sep }); }} />
@@ -122,46 +167,62 @@ function ProfileCard({ p, s, onDone }: { p: Profile | null; s: Settings; onDone:
         <Check label="Debit and credit in two columns" checked={t.two} onChange={(two) => { set({ two }); }} />
         {used.map(([k, label]) => <Field key={k} label={`${label}, column`} size="s" numeric value={t[k]} hint={k === 'col_ref' ? 'If there is one' : undefined} onChange={(v) => { set({ [k]: v.trim() }); }} />)}
       </Form>
-    </Card>
+    </Pop>
   );
 }
 
 /** F1.15, F5.22: what a line of a statement is, by the words in it. */
-export function BankRules() {
-  const s = useSettings();
+function Rules({ s, lines }: { s: Settings; lines: Read[] }) {
+  const core = useCore();
   const [at, setAt] = useState<number | 'new' | null>(null);
-  if (!s) return null;
   const r = s.rules.find((x) => x.id === at) ?? null;
-  return (
-    <div className="pg pg-two">
-      <Card label="Bank rules" title="Bank rules" side={<button type="button" className="j-outv" onClick={() => { setAt('new'); }}>New rule</button>}>
-        {s.rules.length ? <table className="pg-t"><thead><tr><th scope="col">A line that says</th><th scope="col">Is</th><th scope="col">Tried</th></tr></thead><tbody>{s.rules.map((x) => (
-          <tr key={x.id} className={x.id === at ? 'on' : x.active ? undefined : 'off'}><td><button type="button" className="pg-open" onClick={() => { setAt(x.id); }}>{x.pattern}</button> {x.active ? null : <Mark>Off</Mark>}</td><td>{x.template ?? x.template_code}<small>{x.account_no}</small></td><td>{x.priority}</td></tr>
-        ))}</tbody></table> : <p className="pg-soft">No rule yet. A line that says “FRAIS” can always be a bank fee, for example: the Bank screen proposes it.</p>}
-      </Card>
-      <div className="pg-side">{at === null ? null : <RuleCard key={at} r={r} s={s} onDone={() => { setAt(null); }} />}<History types={['bank_rule']} /></div>
-    </div>
+  if (r === null && at !== 'new' && s.rules.length) return (
+    <section className="st-card st-says" aria-label="Rules">
+      <h2>When a line says</h2>
+      <ul>{s.rules.map((x) => (
+        <li key={x.id}><button type="button" className={x.active ? undefined : 'off'} onClick={() => { setAt(x.id); }}><b>{x.pattern}</b><span><Round even look="s" />{x.template ?? x.template_code}</span><small>{x.active ? x.account_no ?? main(core, x.template_code) : 'Off'}</small></button></li>
+      ))}</ul>
+      <button type="button" className="st-o" onClick={() => { setAt('new'); }}>New rule</button>
+    </section>
   );
+  return <RuleForm key={r?.id ?? `new${s.rules.length}`} r={r} s={s} core={core} lines={lines} onDone={() => { setAt(null); }} />;
 }
 
-function RuleCard({ r, s, onDone }: { r: Rule | null; s: Settings; onDone: () => void }) {
+/** The account a template always writes, beside the bank. */
+function main(core: Core | undefined, code: string): string {
+  return core?.templates.find((t) => t.code === code)?.lines.find((l) => l.account_source === 'fixed' && (l.amount_kind === 'ht' || l.amount_kind === 'amount'))?.account_no ?? '';
+}
+
+function RuleForm({ r, s, core, lines, onDone }: { r: Rule | null; s: Settings; core: Core | undefined; lines: Read[]; onDone: () => void }) {
   const { busy, run, refused } = useRun([RULE]);
-  const [t, setT] = useState(() => (r ? ruleOf(r) : { pattern: '', template: s.templates[0]?.code ?? '', account: '', priority: '100', active: true }));
+  const first = s.rules.length === 0;
+  const [t, setT] = useState(() => (r ? ruleOf(r) : { pattern: first ? 'FRAIS' : '', template: s.templates[0]?.code ?? '', account: '', priority: '100', active: true }));
   const [was] = useState(r);
   const known = s.templates.some((x) => x.code === t.template) ? s.templates : [...s.templates, { code: t.template, label: r?.template ?? t.template }];
+  const says = t.pattern.trim().toLowerCase();
+  // F5.22, as bank.rule_for() reads it
+  const caught = says === '' ? [] : lines.filter((l) => l.label.toLowerCase().includes(says));
+  const seen = [...caught.filter((l) => !l.matched), ...caught.filter((l) => l.matched)].slice(0, first ? 3 : 2);
+  const ready = says !== '' && /^\d{1,4}$/.test(t.priority) && (t.account === '' || /^\d{4,8}$/.test(t.account));
   return (
-    <Card label="Bank rule" title={r ? r.pattern : 'New rule'}>
-      <Form label="Bank rule" submit="Save" busy={busy} refused={refused(RULE)} onCancel={onDone} ready={t.pattern.trim() !== '' && /^\d{1,4}$/.test(t.priority) && (t.account === '' || /^\d{4,8}$/.test(t.account))}
-        onSubmit={() => { run(RULE, [async () => {
-          const x = await overNow(t, was, ruleOf, (y) => y.rules.find((z) => z.id === was?.id));
-          await rpc('bank', 'rule_set', { id: r?.id ?? null, pattern: x.pattern.trim(), template_code: x.template, account_no: x.account || null, priority: Number(x.priority), active: x.active });
-        }], onDone); }}>
-        <Field label="A line that says" size="w" value={t.pattern} placeholder="FRAIS" onChange={(pattern) => { setT({ ...t, pattern }); }} />
-        <Field label="Is" value={t.template} options={known.map((x) => ({ value: x.code, label: x.label }))} onChange={(template) => { setT({ ...t, template }); }} />
-        <Field label="Account" size="s" numeric value={t.account} hint="If it is always the same" onChange={(v) => { setT({ ...t, account: v.trim() }); }} />
-        <Field label="Tried" size="s" numeric value={t.priority} hint="The lowest first" onChange={(v) => { setT({ ...t, priority: v.trim() }); }} />
-        <Check label="On" checked={t.active} onChange={(active) => { setT({ ...t, active }); }} />
-      </Form>
-    </Card>
+    <form className="st-card st-says" aria-label={r ? r.pattern : 'New rule'} onSubmit={(e) => {
+      e.preventDefault();
+      if (ready) run(RULE, [async () => {
+        const x = await overNow(t, was, ruleOf, (y) => y.rules.find((z) => z.id === was?.id));
+        await rpc('bank', 'rule_set', { id: r?.id ?? null, pattern: x.pattern.trim(), template_code: x.template, account_no: x.account || null, priority: Number(x.priority), active: x.active });
+      }], onDone);
+    }}>
+      <Why refused={refused(RULE)} />
+      <h2>When a line says</h2>
+      <div className="st-rule">
+        <Line label="A line that says" hidden look="says" value={t.pattern} placeholder="FRAIS" onChange={(pattern) => { setT({ ...t, pattern }); }} />
+        <div className="st-rule-is"><Round even look="r" /><Line label="Is" hidden look="is" value={t.template} options={known.map((x) => ({ value: x.code, label: x.label }))} onChange={(template) => { setT({ ...t, template }); }} />
+          <Line label="Account, if it is always the same" hidden look="acc" numeric value={t.account} placeholder={main(core, t.template) || 'Account'} onChange={(v) => { setT({ ...t, account: v.trim() }); }} /></div>
+        {first ? null : <div className="st-rule-more"><Line label="Tried" look="tried" numeric value={t.priority} hint="The lowest first" onChange={(v) => { setT({ ...t, priority: v.trim() }); }} /><label className="st-tie"><input type="checkbox" checked={t.active} onChange={(e) => { setT({ ...t, active: e.target.checked }); }} />On</label></div>}
+      </div>
+      <ul className="st-caught">{seen.map((l) => <li key={l.id}><span className="pg-mono">{l.label}</span><b>{formatAmount(l.amount)}</b></li>)}</ul>
+      <span className="st-gap"></span>
+      <div className="st-rule-acts">{first ? null : <button type="button" className="st-o" onClick={onDone}>Cancel</button>}<button type="submit" className="st-v" disabled={!ready || busy}>{r ? 'Save the rule' : 'Add the rule'}</button></div>
+    </form>
   );
 }

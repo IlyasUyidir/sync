@@ -552,3 +552,36 @@ BEGIN
   s := t.must('aya', format('SELECT close.screen(%s)', t.month('2025-12-01')))::jsonb -> 'opening';
   RETURN NEXT is(concat_ws(' ', s ->> 'status', s ->> 'entry_id'), 'posted ' || (SELECT id FROM core.entry WHERE draft_id = d), 'posted: the entry');
 END $$;
+
+CREATE FUNCTION test."F8-32 the checklist over the months: what held, what was ticked, what waits"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  c jsonb;
+  m constant text := '{months,%s,checks,%s}';
+BEGIN
+  PERFORM t.today('2025-01-20');
+  PERFORM t.must('ilyas', $q$SELECT close.item_set('safe_counted', 'Safe counted', 'month', true)$q$);
+  c := t.must('ilyas', 'SELECT close.checklist()')::jsonb;
+  RETURN NEXT is(concat_ws(' ', c #>> '{year,label}', jsonb_array_length(c -> 'months'), c #>> '{months,0,over}', c #> '{months,0,checks}'), '2025 12 false null', 'a month not over yet has nothing');
+  PERFORM t.today('2025-02-10');
+  c := t.must('ilyas', 'SELECT close.checklist()')::jsonb;
+  RETURN NEXT is(concat_ws(' ', c #>> '{months,0,over}', c #>> format(m, 0, 'drafts')::text[], c #>> format(m, 0, 'safe_counted')::text[]), 'true true false', 'over: each check, and the ticks it waits for');
+  RETURN NEXT ok(NOT (c #> '{months,0,checks}') ?| ARRAY['month_ended', 'earlier_months'], 'what the drawing says by itself is left out');
+  PERFORM t.must('aya', format('SELECT close.tick_set(%L, %s, true)', x.code, t.month('2025-01-01'))) FROM close.checklist_item x WHERE x.scope = 'month' AND x.active;
+  PERFORM t.must('ilyas', format('SELECT core.period_close(%s)', t.month('2025-01-01')));
+  PERFORM t.must('ilyas', $q$SELECT close.item_set('rent_paid', 'Rent paid', 'month', true)$q$);
+  c := t.must('ilyas', 'SELECT close.checklist()')::jsonb;
+  RETURN NEXT is(concat_ws(' ', c #>> '{months,0,status}', c #>> format(m, 0, 'safe_counted')::text[], coalesce(c #>> format(m, 0, 'rent_paid')::text[], 'not asked')), 'closed true not asked', 'closed: the ticks it was given, and no item added since');
+  RETURN NEXT is(c -> 'given', '[]'::jsonb, 'nothing ticked for the year');
+  PERFORM t.must('ilyas', $q$SELECT close.item_set('annual_review', 'Annual review', 'year', true)$q$);
+  PERFORM t.must('aya', format('SELECT close.tick_set(%L, %s, true)', 'annual_review', t.y('2025')));
+  RETURN NEXT is(t.must('ilyas', 'SELECT close.checklist()')::jsonb -> 'given', '["annual_review"]'::jsonb, 'then its tick');
+  RETURN NEXT is(concat_ws(' ', (t.run('aya', 'SELECT close.checklist()')).code, (t.run('omar', 'SELECT close.checklist()')).code), '42501 42501', 'the Finance manager''s alone');
+END $$;
+
+CREATE FUNCTION test."F8-33 a company with no year yet has an empty checklist"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM t.no_year();
+  RETURN NEXT is(t.must('ilyas', 'SELECT close.checklist()')::jsonb, '{"year": null, "months": [], "given": []}'::jsonb, 'nothing to draw');
+END $$;

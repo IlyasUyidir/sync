@@ -32,6 +32,8 @@ describe('F1.10, F1.23', () => {
     expect(allowed('accountant', '/settings/accounts')).toBe(true);
     expect(allowed('accountant', '/settings/company')).toBe(false); // F1.14
     expect(allowed('finance_manager', '/settings/company')).toBe(true); // F1.15
+    expect(allowed('finance_manager', '/settings/bank')).toBe(true);
+    expect(allowed('accountant', '/settings/bank')).toBe(false);
     expect(allowed('finance_manager', '/nowhere')).toBe(false);
   });
 });
