@@ -18,19 +18,21 @@ import { Company } from './core/settings/Company';
 import { Journals } from './core/settings/Journals';
 import { Parties } from './core/settings/Parties';
 import { Rates } from './core/settings/Rates';
-import { History, SettingsScreen } from './core/settings/SettingsScreen';
+import { SettingsScreen } from './core/settings/SettingsScreen';
+import { Changes } from './core/settings/frame';
 import { Templates } from './core/settings/Templates';
 import { Shell, useSession } from './core/Shell';
 import { auth } from './core/session/session';
 import { SignIn } from './core/signin/SignIn';
 import { BankScreen } from './plugins/bank/BankScreen';
-import { BankAccounts, BankRules } from './plugins/bank/BankSettings';
+import { BankSettings } from './plugins/bank/BankSettings';
 import { CloseScreen } from './plugins/close/CloseScreen';
 import { CloseItems } from './plugins/close/ItemsPart';
 import { RoleHome } from './plugins/home/Summaries';
 import { CommandBar } from './plugins/cmd/CommandBar';
 import { InboxScreen } from './plugins/inbox/InboxScreen';
 import { InvoicesScreen } from './plugins/inv/InvoicesScreen';
+import { Sample } from './plugins/inv/Sample';
 import { ReportsScreen } from './plugins/rep/ReportsScreen';
 import { TvaScreen } from './plugins/tva/TvaScreen';
 import { TvaSettings } from './plugins/tva/TvaSettings';
@@ -80,8 +82,8 @@ function Settings() {
   const session = useSession();
   return (
     <SettingsScreen session={session} parts={{
-      parties: <Parties session={session} />, accounts: <Accounts />, company: <Company />, journals: <Journals />, templates: <Templates />, 'bank-accounts': <BankAccounts />, 'bank-rules': <BankRules />, checklist: <CloseItems />,
-      tva: <div className="pg pg-two"><div className="pg-side"><TvaSettings /></div><div className="pg-side"><Rates /><History types={['tva_setting', 'tva_deadline_rule', 'tva_cash_limit', 'tva_nondeductible_prefix', 'tva_rate']} /></div></div>,
+      company: <Company sample={<Sample />} />, parties: <Parties session={session} />, accounts: <Accounts session={session} />, journals: <Journals />, bank: <BankSettings />, templates: <Templates />, checklist: <CloseItems />,
+      tva: <><Changes types={['tva_rate', 'tva_setting', 'tva_deadline_rule', 'tva_cash_limit', 'tva_nondeductible_prefix']} /><Rates /><TvaSettings /></>,
     }} />
   );
 }

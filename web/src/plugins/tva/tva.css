@@ -723,97 +723,32 @@ button.tv-m.picked::before {
 }
 
 /* what opens over the climb */
-.tv-pop {
-  position: absolute;
-  z-index: 5;
-  box-sizing: border-box;
-  padding: 16px 20px 20px;
-  border-radius: var(--r-24);
-  background: var(--c-card);
-  box-shadow: var(--sh-22);
-  font-size: var(--fs-15);
-}
-
-.tv-pop:focus {
-  outline: none;
-}
-
-.tv-pop.tv-at-ask {
+.pg-pop.tv-at-ask {
   left: 59.75%;
   top: 236px;
   width: 300px;
   transform: translateX(-50%);
 }
 
-.tv-pop.tv-at-step {
+.pg-pop.tv-at-step {
   left: 36px;
   top: 122px;
   width: 400px;
 }
 
-.tv-pop.tv-at-stage {
+.pg-pop.tv-at-stage {
   right: 36px;
   top: 122px;
   width: 320px;
 }
 
-.tv-pop.tv-at-wide {
+.pg-pop.tv-at-wide {
   left: 24px;
   right: 24px;
   top: 16px;
   max-height: 424px;
   display: flex;
   flex-direction: column;
-}
-
-.tv-pop-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap-12);
-}
-
-.tv-pop h3 {
-  margin: 0;
-  font-size: var(--fs-18);
-  font-weight: var(--fw-600);
-  overflow-wrap: anywhere;
-}
-
-.tv-pop p {
-  margin: 0;
-}
-
-.tv-pop > .pg-big,
-.tv-pop > .pg-dl,
-.tv-pop > p {
-  margin-top: 12px;
-}
-
-.tv-pop > .tv-pop-head + .pg-form {
-  margin-top: 10px;
-}
-
-.tv-pop .refusal {
-  margin: 12px 0 0;
-}
-
-.tv-x {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  margin-right: -8px;
-  border: 0;
-  border-radius: var(--r-50);
-  background: transparent;
-  color: var(--c-muted);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-
-.tv-x:hover {
-  background: var(--c-paper);
 }
 
 .tv-rows {
@@ -865,7 +800,7 @@ button.tv-m.picked::before {
     min-width: 1080px;
   }
 
-  .tv-pop.tv-at-ask {
+  .pg-pop.tv-at-ask {
     top: 120px;
   }
 

@@ -38,9 +38,7 @@ const RAILS: Record<Role, Screen[]> = {
 /** F1.14, F1.15: the parts of Settings each role may open. */
 export const SETTINGS: Partial<Record<Role, string[]>> = {
   accountant: ['parties', 'accounts'],
-  finance_manager: [
-    'parties', 'accounts', 'company', 'journals', 'bank-accounts', 'tva', 'templates', 'bank-rules', 'checklist',
-  ],
+  finance_manager: ['company', 'parties', 'accounts', 'journals', 'bank', 'tva', 'templates', 'checklist'],
 };
 
 export function rail(role: Role): Screen[] {

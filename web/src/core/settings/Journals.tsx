@@ -1,48 +1,96 @@
 import { useState } from 'react';
 import { rpc } from '../api/client';
-import { Card, Field, Form, Mark, useRun } from '../page/parts';
-import { useCore } from './Company';
-import { History } from './SettingsScreen';
+import { formatDate, plural } from '../format';
+import { useRun } from '../page/parts';
+import { useCore, useUse, type Core, type Use } from './core';
+import { Changes, Line, Save, useHeadline, vars, Why } from './frame';
 
+type Journal = Core['journals'][number] & { entries: number; last: Use['journals'][number] | null };
 const KINDS = [{ value: 'general', label: 'General' }, { value: 'purchases', label: 'Purchases' }, { value: 'sales', label: 'Sales' }, { value: 'bank', label: 'Bank' }, { value: 'cash', label: 'Cash' }];
 const ADD = 'journal-add';
 const SAVE = 'journal-save';
+const [THIN, WIDE, SHELF, PLUS] = [60, 174, 729, 70];
 
-/** F1.15, C5.9, C5.10: the journals; a code never changes. */
+/** The books on the shelf: as thick as what each holds, the thickest first, thinner all together when there are many. */
+export function shelf(journals: { code: string; entries: number }[]): { code: string; width: number }[] {
+  const most = Math.max(1, ...journals.map((j) => j.entries));
+  const room = SHELF - PLUS - journals.length * (THIN + 6);
+  const extra = journals.map((j) => ((WIDE - THIN) * j.entries) / most);
+  const fits = Math.max(0, Math.min(1, room / Math.max(1, extra.reduce((a, b) => a + b, 0))));
+  return journals.map((j, n) => ({ code: j.code, width: Math.round(THIN + (extra[n] ?? 0) * fits) })).sort((a, b) => b.width - a.width);
+}
+
+/** F1.15, C5.9, C5.10: the journals, as the books they are; a code never changes. */
 export function Journals() {
   const core = useCore();
-  const { busy, run, refused } = useRun([ADD, SAVE]);
+  const use = useUse();
+  const journals: Journal[] = core && use ? core.journals.map((j) => { const last = use.journals.find((u) => u.code === j.code) ?? null; return { ...j, last, entries: last?.entries ?? 0 }; }) : [];
+  const books = shelf(journals);
   const [picked, setPicked] = useState<string | null>(null);
-  const [t, setT] = useState({ code: '', label: '', kind: 'general', account: '' });
-  if (!core) return null;
-  const j = core.journals.find((x) => x.code === picked);
-  const money = t.kind === 'bank' || t.kind === 'cash';
+  const { refused } = useRun([ADD, SAVE]);
+  useHeadline(journals.length ? `${plural(journals.reduce((n, j) => n + j.entries, 0), 'entry', 'entries')} in ${plural(journals.length, 'journal', 'journals')}` : '');
+  if (!core || !use) return null;
+  const at = picked ?? books[0]?.code ?? 'new';
+  const j = journals.find((x) => x.code === at);
   return (
-    <div className="pg pg-two">
-      <Card label="Journals" title="Journals" side={<button type="button" className="j-outv" onClick={() => { setPicked(null); setT({ code: '', label: '', kind: 'general', account: '' }); }}>New journal</button>}>
-        <table className="pg-t"><thead><tr><th scope="col">Code</th><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Account</th></tr></thead>
-          <tbody>{core.journals.map((x) => (
-            <tr key={x.code} className={x.code === picked ? 'on' : x.active ? undefined : 'off'}>
-              <td>{x.system ? x.code : <button type="button" className="pg-open" aria-pressed={x.code === picked} onClick={() => { setPicked(x.code); setT({ code: x.code, label: x.label, kind: x.kind, account: x.account_no ?? '' }); }}>{x.code}</button>}</td>
-              <td>{x.label} {x.active ? null : <Mark>Inactive</Mark>}</td><td>{x.system ? 'Opening, written by Sync' : KINDS.find((k) => k.value === x.kind)?.label}</td><td>{x.account_no}</td></tr>
-          ))}</tbody></table>
-      </Card>
-      <div className="pg-side">
-        <Card label="A journal" title={j ? `${j.code} ${j.label}` : 'New journal'}
-          side={j ? <button type="button" className="j-out" disabled={busy} onClick={() => { run(SAVE, [() => rpc('core', 'journal_update', { code: j.code, label: j.label, active: !j.active })]); }}>{j.active ? 'Set inactive' : 'Set active'}</button> : undefined}>
-          <Form label="Journal" submit={j ? 'Save the name' : 'Add the journal'} busy={busy} refused={refused(j ? SAVE : ADD)} ready={t.label.trim() !== '' && (j ? t.label.trim() !== j.label : /^[A-Z]{2,4}$/.test(t.code) && (!money || /^5\d{3,7}$/.test(t.account)))}
-            onSubmit={() => {
-              if (j) run(SAVE, [() => rpc('core', 'journal_update', { code: j.code, label: t.label.trim(), active: j.active })]);
-              else run(ADD, [() => rpc('core', 'journal_create', { code: t.code, label: t.label.trim(), kind: t.kind, account_no: money ? t.account : null })], () => { setPicked(t.code); });
-            }}>
-            <Field label="Code" size="s" value={t.code} disabled={j !== undefined} hint={j ? undefined : '2 to 4 letters, for good'} onChange={(v) => { setT({ ...t, code: v.trim().toUpperCase() }); }} />
-            <Field label="Name" size="w" value={t.label} onChange={(label) => { setT({ ...t, label }); }} />
-            <Field label="Kind" value={t.kind} disabled={j !== undefined} options={KINDS} onChange={(kind) => { setT({ ...t, kind }); }} />
-            {money ? <Field label="Its account" size="s" numeric value={t.account} disabled={j !== undefined} placeholder={t.kind === 'bank' ? '5141…' : '5161…'} onChange={(account) => { setT({ ...t, account: account.trim() }); }} /> : null}
-          </Form>
-        </Card>
-        <History types={['journal']} />
-      </div>
+    <div className="st-shelf">
+      <Changes types={['journal']} />
+      <Why refused={refused(ADD) ?? refused(SAVE)} />
+      <section className="st-card st-books" aria-label="Journals">
+        <div className="st-row-books">
+          {books.map((b) => {
+            const x = journals.find((y) => y.code === b.code);
+            return x ? (
+              <button key={x.code} type="button" className={`st-book ${x.kind}${b.width < 100 ? ' slim' : ''}${x.active ? '' : ' off'}`} aria-pressed={x.code === at} ref={vars({ '--w': `${b.width}px` })} onClick={() => { setPicked(x.code); }}>
+                <span className="st-spine-code">{x.code}</span><span className="st-spine-name">{x.active ? x.label : 'Inactive'}</span><span className="st-spine-n">{x.entries}</span>
+              </button>
+            ) : null;
+          })}
+          <button type="button" className="st-book plus" aria-label="New journal" aria-pressed={at === 'new'} onClick={() => { setPicked('new'); }}>+</button>
+        </div>
+      </section>
+      {j ? <One key={j.code} j={j} /> : <Adding onDone={setPicked} />}
     </div>
+  );
+}
+
+// what is refused is said by the shelf, which stays
+function One({ j }: { j: Journal }) {
+  const { busy, run } = useRun([]);
+  const [label, setLabel] = useState(j.label);
+  const ready = label.trim() !== '' && label.trim() !== j.label && !j.system;
+  return (
+    <form id="journal" className="st-card st-journal" aria-label={j.code} onSubmit={(e) => { e.preventDefault(); if (ready) run(SAVE, [() => rpc('core', 'journal_update', { code: j.code, label: label.trim(), active: j.active })]); }}>
+      <Save form="journal" busy={busy} ready={ready}>Save the name</Save>
+      <h2 className={j.code.length > 3 ? 'long' : undefined}>{j.code}</h2>
+      <Line label="Name" look="label" value={label} disabled={j.system} onChange={setLabel} />
+      <dl>
+        <div><dt>Kind</dt><dd>{j.system ? 'Opening, by Sync' : KINDS.find((k) => k.value === j.kind)?.label}</dd></div>
+        {j.account_no ? <div><dt>Account</dt><dd>{j.account_no}</dd></div> : null}
+        <div><dt>Entries</dt><dd>{j.entries}</dd></div>
+        {j.last ? <div><dt>Last one</dt><dd>{`${j.last.last_ref}, ${formatDate(j.last.last_on).slice(0, 5)}`}</dd></div> : null}
+      </dl>
+      <span className="st-gap"></span>
+      {j.system ? null : <button type="button" className="st-o" disabled={busy} onClick={() => { run(SAVE, [() => rpc('core', 'journal_update', { code: j.code, label: j.label, active: !j.active })]); }}>{j.active ? 'Set inactive' : 'Set active'}</button>}
+    </form>
+  );
+}
+
+function Adding({ onDone }: { onDone: (code: string) => void }) {
+  const { busy, run } = useRun([]);
+  const [t, setT] = useState({ code: '', label: '', kind: 'general', account: '' });
+  const money = t.kind === 'bank' || t.kind === 'cash';
+  const ready = t.label.trim() !== '' && /^[A-Z]{2,4}$/.test(t.code) && (!money || /^5\d{3,7}$/.test(t.account));
+  return (
+    <form id="journal" className="st-card st-journal" aria-label="New journal" onSubmit={(e) => {
+      e.preventDefault();
+      if (ready) run(ADD, [() => rpc('core', 'journal_create', { code: t.code, label: t.label.trim(), kind: t.kind, account_no: money ? t.account : null })], () => { onDone(t.code); });
+    }}>
+      <Save form="journal" busy={busy} ready={ready}>Add the journal</Save>
+      <Line label="Code, for good" look="code" autoFocus placeholder="AB" value={t.code} hint="2 to 4 letters" onChange={(v) => { setT({ ...t, code: v.replace(/[^a-z]/gi, '').toUpperCase().slice(0, 4) }); }} />
+      <Line label="Name" look="label" value={t.label} onChange={(label) => { setT({ ...t, label }); }} />
+      <Line label="Kind" value={t.kind} options={KINDS} onChange={(kind) => { setT({ ...t, kind }); }} />
+      {money ? <Line label="Its account" numeric value={t.account} placeholder={t.kind === 'bank' ? '5141…' : '5161…'} onChange={(account) => { setT({ ...t, account: account.trim() }); }} /> : null}
+    </form>
   );
 }

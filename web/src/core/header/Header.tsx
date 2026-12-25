@@ -11,10 +11,10 @@ type Periods = { options: { value: string; label: string }[]; value: string; onP
 
 /** Without `period`, no period button: a page that reads no books (F1.23). `figures`: the pair of figures some screens show
  * before the tools (Journal's debit and credit). `periods`: the ones the button chooses from; `month`: any month of the books;
- * neither: the screen shows today, and a month opens in the Journal (F3.27). */
-type Props = { title: string; headline: string; period?: string | undefined; periods?: Periods; month?: { value: IsoDate; onPick: (month: IsoDate) => void }; figures?: ReactNode };
+ * neither: the screen shows today, and a month opens in the Journal (F3.27). `tools`: a screen's own, beside Search. */
+type Props = { title: string; headline: string; period?: string | undefined; periods?: Periods; month?: { value: IsoDate; onPick: (month: IsoDate) => void }; figures?: ReactNode; tools?: ReactNode };
 
-export function Header({ title, headline, period, periods, month, figures }: Props) {
+export function Header({ title, headline, period, periods, month, figures, tools }: Props) {
   return (
     <header className="header">
       <h1 className="header-title">{title}</h1>
@@ -25,6 +25,7 @@ export function Header({ title, headline, period, periods, month, figures }: Pro
         {period === undefined ? null : periods ? (
           <Menu name="Period" className="period" items={periods.options.map((o) => ({ ...o, checked: o.value === periods.value }))} onPick={periods.onPick}><CalendarIcon />{period}<ChevronIcon /></Menu>
         ) : <Months period={period} month={month} />}
+        {tools}
         <button type="button" className="search" title="Search or do anything" aria-label="Search or do anything" onClick={() => { showBar(true); }}>
           <SearchIcon /><span className="search-label">Search</span><kbd>⌘K</kbd>
         </button>
