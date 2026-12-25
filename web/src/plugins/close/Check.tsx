@@ -12,11 +12,11 @@ export type Checked = {
 type Words = { title: string; flow: string; done: string; to?: string; act?: string };
 const RETURN: Record<string, string> = { preparing: 'Prepared, not submitted', submitted: 'Waits for a stamp', validated: 'Validated', filed: 'Filed', paid: 'Filed and paid' };
 
-const words = (c: Checked, year: boolean): Words => ({
+export const words = (c: Checked, year: boolean): Words => ({
   drafts: { title: 'Validate the drafts', flow: 'written → stamped', done: 'All stamped', to: '/journal', act: 'See the drafts' },
   bank_matched: { title: 'Reconcile the bank', flow: 'statement → books', done: 'Reconciled', to: '/bank', act: 'Open Bank' },
   tva_filed: { title: 'Validate the TVA return', flow: 'due → declared', done: year ? 'All validated' : RETURN[c.note ?? ''] ?? 'Nothing to declare', to: '/tva', act: 'Open TVA' },
-  an_posted: { title: 'Stamp the opening entries', flow: '', done: 'Posted', to: '/journal', act: 'See them' },
+  an_posted: { title: 'Stamp the opening entries', flow: '', done: 'Posted' },
   bilan: { title: 'Balance the bilan', flow: '', done: 'It balances', to: '/reports', act: 'Open Reports' },
   months_closed: { title: 'Close every month', flow: '', done: 'All closed' },
   month_ended: { title: 'Wait for the end of the month', flow: '', done: 'Ended' },
@@ -25,8 +25,8 @@ const words = (c: Checked, year: boolean): Words => ({
 
 const SHOWN = 2;
 
-export function Check({ c, n, month, open, primary, just, busy, onTick, onEarlier }: {
-  c: Checked; n: number; month: IsoDate | null; open: boolean; primary: boolean; just: boolean; busy: boolean; onTick: ((state: boolean) => void) | null; onEarlier: { name: string; go: () => void } | null;
+export function Check({ c, n, month, open, primary, just, busy, onTick, onEarlier, onOpening }: {
+  c: Checked; n: number; month: IsoDate | null; open: boolean; primary: boolean; just: boolean; busy: boolean; onTick: ((state: boolean) => void) | null; onEarlier: { name: string; go: () => void } | null; onOpening: (() => void) | null;
 }) {
   const w = words(c, month === null);
   const item = c.kind === 'item';
@@ -44,6 +44,7 @@ export function Check({ c, n, month, open, primary, just, busy, onTick, onEarlie
   else if (c.ok || !open) act = null;
   else if (item) act = onTick ? <button type="button" className={cls} disabled={busy} aria-label={`Mark ${c.label} as done`} onClick={() => { onTick(true); }}>Mark as done</button> : null;
   else if (c.code === 'earlier_months' && onEarlier) act = <button type="button" className={cls} onClick={onEarlier.go}>{`Go to ${onEarlier.name}`}</button>;
+  else if (c.code === 'an_posted' && onOpening) act = <button type="button" className={cls} onClick={onOpening}>See them</button>;
   else if (w.to) act = <Link className={cls} to={w.to}>{w.act}</Link>;
   return (
     <div className="cl-chk">

@@ -585,3 +585,28 @@ BEGIN
   PERFORM t.no_year();
   RETURN NEXT is(t.must('ilyas', 'SELECT close.checklist()')::jsonb, '{"year": null, "months": [], "given": []}'::jsonb, 'nothing to draw');
 END $$;
+
+CREATE FUNCTION test."F8-34 what a closed year ends on is what the next one starts on"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  d uuid;
+  o jsonb;
+  s constant text := $q$SELECT string_agg(concat_ws(' ', x ->> 'code', x ->> 'amount'), ', ') FROM jsonb_array_elements($1) x$q$;
+  a text;
+  b text;
+BEGIN
+  RETURN NEXT is(t.must('omar', format('SELECT close.opening(%s)', t.y('2025'))), NULL, 'nothing before the year closes');
+  d := t.an();
+  o := t.must('omar', format('SELECT close.opening(%s)', t.y('2025')))::jsonb;
+  EXECUTE s INTO a USING o #> '{closed,have}';
+  EXECUTE s INTO b USING o #> '{opens,have}';
+  RETURN NEXT is(b, a, 'the same on the debit side');
+  EXECUTE s INTO a USING o #> '{closed,owe}';
+  EXECUTE s INTO b USING o #> '{opens,owe}';
+  RETURN NEXT is(b, a, 'and on the credit side');
+  RETURN NEXT is(o #>> '{opens,total}', (SELECT round(sum(l.debit), 2)::text FROM core.draft_line l WHERE l.draft_id = d), 'its total is the draft''s');
+  RETURN NEXT is(o #>> '{closed,total}', o #>> '{opens,total}', 'on both sides');
+  RETURN NEXT is((o ->> 'version')::int, (SELECT version FROM core.draft_entry WHERE id = d), 'with the version its stamp is given on');
+  RETURN NEXT is((SELECT string_agg(close.block_of(x), ' ') FROM unnest(ARRAY['2834', '34552', '4456', '1191', '1181', '51411']) x), '28 345 4455 1191 result 5141', 'the accounts drawn as one');
+  RETURN NEXT is((t.run('admin', format('SELECT close.opening(%s)', t.y('2025')))).code, '42501', 'the administrator reads none');
+END $$;

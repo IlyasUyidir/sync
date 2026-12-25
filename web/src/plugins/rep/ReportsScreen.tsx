@@ -4,13 +4,15 @@ import { formatAmount, formatDate, monthName, monthYear, plural, type IsoDate } 
 import { ExportButtons } from '../../core/export/ExportButtons';
 import { useHand } from '../../core/hand';
 import { Header, Pair } from '../../core/header/Header';
-import { ArrowIcon } from '../../core/icons';
+import { ArrowIcon, BackIcon } from '../../core/icons';
 import type { Session } from '../../core/session/session';
 import { filesOf } from './files';
+import { Ledger } from './Ledger';
 import { Rolled, Statements } from './Statements';
 import { Trial } from './Trial';
 import type { Page } from './types';
 import '../../core/journal/journal.css';
+import '../../core/page/stage.css';
 import './rep.css';
 
 /** F7.28: the CPC and the bilan as blocks, and the trial balance, from the year's start to a day. */
@@ -29,6 +31,9 @@ export function ReportsScreen({ session }: { session: Session }) {
   if (!page) return <Header title="Reports" headline="" period={monthYear(session.today)} />;
   if (page.day === null) return <><Header title="Reports" headline="" period={monthYear(page.as_of)} /><section className="rp-none" aria-label="Statements"><p>No fiscal year yet: the statements start with its first entry.</p></section></>;
   const { day } = page;
+  const ledger = tab === 'trial' ? account : null;
+  // F7.15
+  const [files, off] = [filesOf({ ...page, day }), drafts ? 'Leave the drafts out to export' : null];
   const months = page.months.map((m) => ({ value: m.day, label: monthYear(m.starts_on) }));
   return (
     <>
@@ -38,25 +43,33 @@ export function ReportsScreen({ session }: { session: Session }) {
           mark={<span className="pair-mark" role="img" aria-label={`Compared with ${monthName(page.before)}`}><ArrowIcon /></span>}
           right={{ value: page.kept_change === null ? '' : `${page.kept_change >= 0 ? '+' : '−'}${Math.abs(page.kept_change)}%`, label: `vs ${monthName(page.before)}, ${formatAmount(page.kept_before)}` }} />
       )} periods={{ options: months, value: day, onPick: (d) => { setAsOf(d as IsoDate); setRolls(0); } }} />
-      <div className="j-bar">
-        <div role="tablist" aria-label="Reports" className="j-tabs rp-tabs">
-          <button type="button" className="j-tab" role="tab" aria-selected={tab === 'statements'} onClick={() => { setTab('statements'); }}>Statements</button>
-          <button type="button" className="j-tab" role="tab" aria-selected={tab === 'trial'} onClick={() => { setTab('trial'); }}>Trial balance</button>
+      {ledger ? (
+        <div className="st-bar rp-bar">
+          <button type="button" className="st-o rp-back" onClick={() => { setAccount(null); }}><BackIcon />Trial balance</button>
+          <h2>{`${ledger.no} ${ledger.label}`}</h2>
+          {drafts ? <span className="rp-preview" role="note">Validated entries only</span> : null}
+          <ExportButtons files={files} off={off} />
         </div>
-        <button type="button" className={drafts ? 'rp-drafts on' : 'rp-drafts'} aria-pressed={drafts} onClick={() => { setDrafts(!drafts); setRolls(rolls + 1); }}>
-          <span aria-hidden="true"><i></i></span>{`${plural(page.drafts, 'draft', 'drafts')} ${drafts ? 'included' : 'left out'}`}
-        </button>
-        {/* F7.1 */}
-        {drafts ? <span className="rp-preview" role="note">Preview, not official</span> : null}
-        {/* F7.15 */}
-        <ExportButtons files={filesOf({ ...page, day })} off={drafts ? 'Leave the drafts out to export' : null} />
-      </div>
+      ) : (
+        <div className="j-bar">
+          <div role="tablist" aria-label="Reports" className="j-tabs rp-tabs">
+            <button type="button" className="j-tab" role="tab" aria-selected={tab === 'statements'} onClick={() => { setTab('statements'); }}>Statements</button>
+            <button type="button" className="j-tab" role="tab" aria-selected={tab === 'trial'} onClick={() => { setTab('trial'); }}>Trial balance</button>
+          </div>
+          <button type="button" className={drafts ? 'rp-drafts on' : 'rp-drafts'} aria-pressed={drafts} onClick={() => { setDrafts(!drafts); setRolls(rolls + 1); }}>
+            <span aria-hidden="true"><i></i></span>{`${plural(page.drafts, 'draft', 'drafts')} ${drafts ? 'included' : 'left out'}`}
+          </button>
+          {/* F7.1 */}
+          {drafts ? <span className="rp-preview" role="note">Preview, not official</span> : null}
+          <ExportButtons files={files} off={off} />
+        </div>
+      )}
       {page.pending ? <p className="rp-banner" role="note">Opening entries not posted yet</p> : null}
       {page.gaps.length || !page.even ? (
         <p className="refusal" role="alert">{page.gaps.length ? `No place in the statements for ${page.gaps.map((g) => `${g.account_no} ${g.label}`).join(', ')}` : 'The two sides of the balance sheet differ'}</p>
       ) : null}
       {tab === 'statements' ? <Statements page={page} rolls={rolls} />
-        : <Trial key={`${day}${account?.no ?? ''}`} open={account} onLeave={() => { setAccount(null); }} year={page.year.id} from={page.year.starts_on} day={day} drafts={drafts} title={`Trial balance, ${formatDate(page.year.starts_on)} to ${formatDate(day)}`} />}
+        : ledger ? <Ledger key={ledger.no} no={ledger.no} from={page.year.starts_on} day={day} /> : <Trial key={day} onOpen={setAccount} year={page.year.id} from={page.year.starts_on} day={day} drafts={drafts} title={`Trial balance, ${formatDate(page.year.starts_on)} to ${formatDate(day)}`} />}
     </>
   );
 }

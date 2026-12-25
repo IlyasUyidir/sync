@@ -89,12 +89,6 @@
 
 .rp-panel > h2,
 .rp-detail h2,
-.rp-back h2 {
-  margin: 0;
-  font-size: var(--fs-20);
-  font-weight: var(--fw-600);
-}
-
 .rp-sub {
   font-size: var(--fs-15);
   color: var(--c-muted);
@@ -432,6 +426,213 @@
   text-decoration: underline;
 }
 
+/* F7.34: one account, its months on each side of what is left; the bars are set as it is drawn (P8.10) */
+.rp-bar {
+  min-height: 48px;
+}
+
+.rp-bar > h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-20);
+  font-weight: var(--fw-600);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-bar .ex-out {
+  min-height: 44px;
+}
+
+.rp-bar .ex-out > svg {
+  display: none;
+}
+
+.rp-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-8);
+}
+
+.rp-back > svg {
+  stroke-width: 2;
+}
+
+.rp-ledger {
+  position: relative;
+  min-height: 592px;
+  padding: 0 28px 24px;
+}
+
+.rp-spine {
+  position: absolute;
+  left: calc(50% - 76px);
+  top: 14px;
+  bottom: 16px;
+  width: 152px;
+  border-radius: var(--r-18);
+  background: var(--c-paper);
+}
+
+.rp-ends,
+.rp-month,
+.rp-line {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 176px minmax(0, 1fr);
+  align-items: center;
+}
+
+.rp-ends {
+  height: 66px;
+  margin-bottom: 4px;
+  padding-top: 14px;
+  border-bottom: 2px solid var(--c-ink);
+  font-size: var(--fs-18);
+  font-weight: var(--fw-600);
+}
+
+.rp-ends > span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.rp-ends > span:nth-child(2) {
+  justify-content: center;
+}
+
+.rp-ends b {
+  font-size: var(--fs-34);
+  font-weight: var(--fw-600);
+  font-stretch: var(--fx-72);
+  line-height: var(--lh-1);
+}
+
+.rp-month {
+  height: 46px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font-family: inherit;
+  font-size: var(--fs-15);
+  font-weight: var(--fw-600);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rp-month:disabled {
+  color: var(--c-muted);
+  cursor: default;
+}
+
+.rp-month:not(:disabled):hover b {
+  color: var(--c-violet);
+}
+
+.rp-month > span,
+.rp-line > span:first-child,
+.rp-line > span:last-child {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-12);
+}
+
+.rp-month > span:last-child,
+.rp-line > span:last-child {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+}
+
+.rp-month b {
+  flex: 1;
+  font-size: var(--fs-17);
+  font-weight: var(--fw-600);
+}
+
+.rp-month > strong {
+  font-size: 22px;
+  font-weight: var(--fw-600);
+  font-stretch: var(--fx-72);
+  line-height: var(--lh-1);
+  text-align: center;
+}
+
+.rp-month small,
+.rp-line small {
+  margin-left: 5px;
+  color: var(--c-muted);
+  font-size: var(--fs-13);
+}
+
+.rp-month i,
+.rp-line i {
+  --w: 0px;
+  flex: none;
+  width: calc(var(--w) * 1);
+  max-width: 55%;
+  height: 26px;
+  border-radius: var(--r-6) 0 0 var(--r-6);
+  background: var(--c-ink);
+}
+
+.rp-month > span:last-child > i {
+  border-radius: 0 var(--r-6) var(--r-6) 0;
+  background: var(--c-6b6a65);
+}
+
+.rp-line {
+  height: 32px;
+  color: var(--c-3a3a3f);
+  font-size: var(--fs-15);
+}
+
+.rp-line > span:nth-child(2) {
+  text-align: center;
+}
+
+.rp-line > span:first-child,
+.rp-line > span:last-child {
+  gap: var(--gap-10);
+}
+
+.rp-line i {
+  height: 12px;
+  border-radius: var(--r-4) 0 0 var(--r-4);
+  background: var(--c-85837d);
+}
+
+.rp-line > span:last-child > i {
+  border-radius: 0 var(--r-4) var(--r-4) 0;
+  background: var(--c-a9a7a0);
+}
+
+.rp-line > span:first-child > span:last-of-type {
+  margin-left: auto;
+}
+
+.rp-said {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-line > span:last-child > .rp-said {
+  order: -1;
+  margin-left: auto;
+}
+
+.rp-ledger .rp-more {
+  position: relative;
+  text-align: center;
+}
+
 .rp-hidden {
   position: absolute;
   width: 1px;
@@ -457,14 +658,6 @@
 .rp-sum > span[role] {
   width: 36px;
   height: 36px;
-}
-
-.rp-back {
-  display: flex;
-  align-items: center;
-  gap: var(--gap-16);
-  flex-wrap: wrap;
-  margin-bottom: 8px;
 }
 
 .rp-more {
