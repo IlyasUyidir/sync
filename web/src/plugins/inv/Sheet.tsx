@@ -39,7 +39,7 @@ export function Sums({ ht, taxes, ttc, old }: { ht: Amount | null; taxes: Tax[];
   return (
     <div className={old ? 'nv-sum ed-old' : 'nv-sum'} role="group" aria-label="Sums">
       <div><span>Before TVA</span><span>{ht ? formatAmount(ht) : ''}</span></div>
-      {taxes.map((t) => <div key={t.code}><span>{t.label}</span><span>{formatAmount(t.amount)}</span></div>)}
+      {taxes.map((t) => <div key={t.label}><span>{t.label}</span><span>{formatAmount(t.amount)}</span></div>)}
       <div className="all"><span>Total</span><span>{ttc ? formatAmount(ttc) : ''}</span></div>
     </div>
   );

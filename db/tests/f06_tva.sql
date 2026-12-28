@@ -1922,3 +1922,35 @@ BEGIN
   RETURN NEXT is(t.must('aya', 'SELECT string_agg(due::text, '' '') FROM tva.returns()'), '600.00', 'its TVA due');
   RETURN NEXT is(pg_stat_get_xact_function_calls(f) - n, 1::bigint, 'read once');
 END $$;
+
+CREATE FUNCTION test."F6-97 a cash purchase over the limit, reversed, gives back the TVA it deducted and no more"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  p1 uuid := t.must('aya', format('SELECT core.draft_from_template(''PUR_CASH'', %L)', jsonb_build_object('date', '2025-06-20', 'piece_ref', 'TK-1',
+               'party_id', t.party('Atlas'), 'items', jsonb_build_array(jsonb_build_object('ht', 5000, 'tva_code', 'T20', 'accounts', '{"expense": "6111"}'::jsonb)))))::uuid;
+  p2 uuid := t.must('aya', format('SELECT core.draft_from_template(''PUR_CASH'', %L)', jsonb_build_object('date', '2025-06-21', 'piece_ref', 'TK-2',
+               'party_id', t.party('Atlas'), 'items', jsonb_build_array(jsonb_build_object('ht', 100, 'tva_code', 'T20', 'accounts', '{"expense": "6111"}'::jsonb)))))::uuid;
+  e1 bigint := t.post_draft(p1);
+  e2 bigint := t.post_draft(p2);
+  r  uuid;
+BEGIN
+  -- the first reversed before its return, and the second, under the limit
+  PERFORM t.post_draft(t.must('aya', format('SELECT core.entry_reverse(%s)', e1))::uuid);
+  PERFORM t.post_draft(t.must('aya', format('SELECT core.entry_reverse(%s)', e2))::uuid);
+  RETURN NEXT is((SELECT string_agg(c.tax || ' refused ' || c.refused_tax, ' | ' ORDER BY c.entry_id) FROM tva.candidates('2025-07-31') c WHERE c.tax <> 0),
+                 '1000.00 refused 1000.00 | 20.00 refused 0 | -1000.00 refused -1000.00 | -20.00 refused 0', 'its refused tax comes back with it');
+END $$;
+
+CREATE FUNCTION test."F6-98 reversed after its return, it gives back what that return refused"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  e bigint := t.post_draft(t.must('aya', format('SELECT core.draft_from_template(''PUR_CASH'', %L)', jsonb_build_object('date', '2025-06-20', 'piece_ref', 'TK-1',
+               'party_id', t.party('Atlas'), 'items', jsonb_build_array(jsonb_build_object('ht', 5000, 'tva_code', 'T20', 'accounts', '{"expense": "6111"}'::jsonb)))))::uuid);
+BEGIN
+  PERFORM t.validate(t.prep('2025-06-01', '2025-06-30'));
+  RETURN NEXT is((SELECT sum(refused_tax) FROM tva.return_item), 1000.00, 'the return refuses it');
+  -- the limits change since: what was stored counts
+  INSERT INTO tva.cash_limit (valid_from, per_day, per_month, over_limit) VALUES ('2025-06-15', 9000, 90000, 'whole');
+  PERFORM t.post_draft(t.must('aya', format('SELECT core.entry_reverse(%s)', e))::uuid);
+  RETURN NEXT is((SELECT string_agg(c.tax || ' refused ' || c.refused_tax, ' | ') FROM tva.candidates('2025-07-31') c WHERE c.tax <> 0), '-1000.00 refused -1000.00', 'and gives it back');
+END $$;

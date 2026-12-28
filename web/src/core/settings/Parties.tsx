@@ -5,6 +5,7 @@ import type { Doc } from '../export/doc';
 import { useExport } from '../export/exportFile';
 import { formatAmount, plural, type Amount } from '../format';
 import { useHand } from '../hand';
+import { keep } from '../kept';
 import { changedIn, rebased, useRun } from '../page/parts';
 import type { Session } from '../session/session';
 import { useKept } from './core';
@@ -20,6 +21,8 @@ const KINDS = [{ value: 'customer', label: 'Customer' }, { value: 'supplier', la
 const kindOf = (k: string) => KINDS.find((x) => x.value === k)?.label ?? k;
 const TEXTS: Text[] = ['name', 'ice', 'if_number', 'rc_number', 'address', 'city', 'contact_name', 'email', 'phone', 'sector_decree_ref'];
 const typedOf = (p: Party | null): Typed => ({ ...Object.fromEntries(TEXTS.map((k) => [k, p?.[k] ?? ''])) as Record<Text, string>, kind: p?.kind ?? 'customer', days: String(p?.payment_terms_days ?? 60) });
+/** What is typed on a card, by the party it is of, with what was read when it was typed. */
+const started = keep<{ typed: Typed; over: Party | null }>();
 const SAVE = 'party-save';
 const ACTIVE = 'party-active';
 const digits = (s: string) => s.replace(/\s/g, '');
@@ -86,10 +89,16 @@ function One({ p, asked, session, onDone }: { p: Party | null; asked: New | null
   const { busy, run, refused } = useRun([SAVE, ACTIVE]);
   const sides = useRpc<{ they_owe: Amount; you_owe: Amount }>('core', 'party_sides', p ? { party_id: p.id } : null);
   // what is typed stays over what is read again
-  const [t, setT] = useState(() => ({ ...typedOf(p), ...(asked ? { kind: asked.kind, name: asked.name } : {}) }));
+  const key = p?.id ?? `new ${asked?.kind ?? ''}`;
+  const was = started.use().get(key);
+  const [t, setT] = useState((): Typed => ({ ...(was ? rebased(was.typed, typedOf(was.over), typedOf(p)) : typedOf(p)), ...(asked ? { kind: asked.kind, ...(asked.name || !was ? { name: asked.name } : {}) } : {}) }));
   const [read, setRead] = useState(p);
   if (p !== read) { setRead(p); setT(rebased(t, typedOf(read), typedOf(p))); }
-  const set = (more: Partial<Typed>) => { setT((x) => ({ ...x, ...more })); };
+  const set = (more: Partial<Typed>) => {
+    const typed = { ...t, ...more };
+    setT(typed);
+    if (changedIn(typed, typedOf(p)).some((k) => p !== null || k !== 'kind')) started.change(key, () => ({ typed, over: p }), { typed, over: p }); else started.drop(key);
+  };
   const ice = digits(t.ice);
   const short = ice !== '' && !/^\d{15}$/.test(ice);
   const days = Number(t.days);
@@ -107,7 +116,7 @@ function One({ p, asked, session, onDone }: { p: Party | null; asked: New | null
       e.preventDefault();
       if (!ready || busy) return;
       let made = '';
-      run(SAVE, [async () => { if (p) await rpc('core', 'party_update', { id: p.id, party }); else made = uuidOf(await rpc<unknown>('core', 'party_create', { party }), 'party_create'); }], () => { if (made) onDone?.(made, t.name.trim()); });
+      run(SAVE, [async () => { if (p) await rpc('core', 'party_update', { id: p.id, party }); else made = uuidOf(await rpc<unknown>('core', 'party_create', { party }), 'party_create'); }], () => { started.drop(key); if (made) onDone?.(made, t.name.trim()); });
     }}>
       <Save form="party" busy={busy} ready={ready}>{p ? 'Save' : 'Add'}</Save>
       <Why refused={refused(SAVE) ?? refused(ACTIVE)} />
@@ -131,7 +140,7 @@ function One({ p, asked, session, onDone }: { p: Party | null; asked: New | null
             {/* F11.21 */}
             {session.role === 'finance_manager' ? <DataSheet p={p} /> : null}
           </>
-        ) : <button type="button" className="st-o" onClick={() => { onDone?.(); }}>Cancel</button>}
+        ) : <button type="button" className="st-o" onClick={() => { started.drop(key); onDone?.(); }}>Cancel</button>}
       </div>
     </form>
   );

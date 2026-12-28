@@ -1808,3 +1808,33 @@ BEGIN
   r := t.run('aya', format('SELECT inv.credit_note_create(%L, %L)', i, '{"tax_override": {"T20": 20.01}}'));
   RETURN NEXT is(r.message, 'Printed TVA applies to purchases only', 'the tax of a sale is never typed');
 END $$;
+
+CREATE FUNCTION test."F4-90 the first credit note of a purchase takes the tax its supplier printed"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  p uuid := t.buy('Atlas', 'F-310', jsonb_build_array(t.pitem(100), t.pitem(100)), '{"tax_override": {"T20": 40.02}}');
+  q uuid := t.buy('Atlas', 'F-311', jsonb_build_array(t.pitem(100), t.pitem(100)), '{"tax_override": {"T20": 40.02}}');
+  got text;
+BEGIN
+  PERFORM t.post(p), t.post(q);
+  got := t.credited(p, '[{"line_no": 1}, {"line_no": 2}]', '{"supplier_number": "AV-310"}');
+  RETURN NEXT is(t.v(p, 'status') || ' ' || t.v(p, 'open_amount'), 'cancelled 0.00', 'in one note: ' || got);
+  got := t.credited(q, '[{"line_no": 1}]', '{"supplier_number": "AV-311"}');
+  got := got || ' then ' || t.credited(q, '[{"line_no": 2}]', '{"supplier_number": "AV-312"}');
+  RETURN NEXT is(t.v(q, 'status') || ' ' || t.v(q, 'open_amount'), 'cancelled 0.00', 'in two: ' || got);
+END $$;
+
+CREATE FUNCTION test."F4-91 a TVA not deducted shows between the two sums of a purchase"() RETURNS SETOF text
+  LANGUAGE plpgsql AS $$
+DECLARE
+  said text := $q$SELECT concat_ws(' | ', j ->> 'ht', (SELECT string_agg(x ->> 'label' || ' ' || (x ->> 'amount'), ' + ' ORDER BY o) FROM json_array_elements(j -> 'taxes') WITH ORDINALITY a(x, o)), j ->> 'ttc') FROM (SELECT %s AS j) s$q$;
+  a uuid := t.buy('Atlas', 'F-320', jsonb_build_array(t.pitem(100)));
+  n uuid := t.buy('Atlas', 'F-321', jsonb_build_array(t.pitem(1000)), '{"deductible": false}');
+  z uuid := t.buy('Atlas', 'F-322', jsonb_build_array(t.pitem(100, 'EXO')));
+BEGIN
+  RETURN NEXT is(t.must('aya', format(said, format('inv.invoice_open(%L)', a))), '100.00 | TVA 20 % 20.00 | 120.00', 'one deducted, as before');
+  RETURN NEXT is(t.must('aya', format(said, format('inv.invoice_open(%L)', n))), '1000.00 | TVA 20 %, not deducted 200.00 | 1200.00', 'one that is not, still a draft');
+  PERFORM t.post(n);
+  RETURN NEXT is(t.must('aya', format(said, format('inv.invoice_open(%L)', n))), '1000.00 | TVA 20 %, not deducted 200.00 | 1200.00', 'and validated');
+  RETURN NEXT is(t.must('aya', format(said, format('inv.credit_check(%L, %L)', n, '{}'))), '1000.00 | TVA 20 %, not deducted 200.00 | 1200.00', 'its credit note too');
+END $$;

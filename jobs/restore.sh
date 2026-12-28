@@ -27,5 +27,10 @@ pg_restore --exit-on-error -d "$copy" "$tmp/dump" || no 'It could not be restore
 facts=$(sql -d "$copy" -f "$here/facts.sql")
 [ "$(echo "$facts" | jq -cS .)" = "$(jq -cS '{books, heads, entries, trial_balance, closed_years}' "$manifest")" ] || no 'It differs from its manifest'
 
-sql -d postgres -c 'SET client_min_messages = warning' -c "DROP DATABASE IF EXISTS $target WITH (FORCE)" -c "ALTER DATABASE $copy RENAME TO $target"
+# both names change together or not at all, and the books replaced go last
+old=${target}_replaced
+sql -d postgres -c 'SET client_min_messages = warning' -c "DROP DATABASE IF EXISTS $old WITH (FORCE)" \
+  -c "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = '$target'" > /dev/null
+sql -d postgres -c "BEGIN; ALTER DATABASE $target RENAME TO $old; ALTER DATABASE $copy RENAME TO $target; COMMIT" || no 'It could not take its place'
+sql -d postgres -c "DROP DATABASE $old WITH (FORCE)" || true
 echo "Restored $(basename "$file"): $(echo "$facts" | jq -r .entries) entries, both chains as in its manifest"

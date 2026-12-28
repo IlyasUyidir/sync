@@ -7,7 +7,7 @@ import { Header } from '../../core/header/Header';
 import { BankHead, BooksHead, EqualsIcon, NotEqualsIcon } from '../../core/icons';
 import { Refusal } from '../../core/Pages';
 import type { Session } from '../../core/session/session';
-import { EntryDesk } from './EntryDesk';
+import { entries, EntryDesk } from './EntryDesk';
 import { HandDesk } from './HandDesk';
 import { ImportDesk } from './ImportDesk';
 import { Line, type Acts } from './Line';
@@ -101,6 +101,7 @@ export function BankScreen({ session }: { session: Session }) {
       if (!still()) setFolding({ page, key: keyOf(r) });
     }], () => since > 0, { refusalRereads: true }).then(() => {
       if (since === 0) return;
+      entries.drop(String(r.id));
       const finish = () => { setFolding(null); setJust(true); };
       if (still()) finish(); else setTimeout(finish, Math.max(0, FOLD - (performance.now() - since)));
     });
@@ -118,20 +119,20 @@ export function BankScreen({ session }: { session: Session }) {
     // F5.46: a draft waiting for its stamp is taken back by its maker, tied to the line, and submitted again
     onTie: (r, d) => {
       const id = () => d.draft_id;
-      run(TIE, d.status === 'submitted' ? [() => rpc('core', 'draft_withdraw', { id: id() }), link(id, r), () => rpc('core', 'draft_submit', { id: id() })] : [link(id, r)]);
+      run(TIE, d.status === 'submitted' ? [() => rpc('core', 'draft_withdraw', { id: id() }), link(id, r), () => rpc('core', 'draft_submit', { id: id() })] : [link(id, r)], () => { entries.drop(String(r.id)); });
     },
     // F5.46, P8.2: the payment of the invoice, tied to the line, on its way to its stamp
     onPay: (r, i) => {
       let id = '';
       run(PAY, [async () => {
         id = uuidOf(await rpc<unknown>('inv', 'payment_draft', { party_id: i.party_id, allocate: [{ invoice_id: i.invoice_id }], method: 'transfer', reference: r.ref ?? r.label, date: r.date, journal }), 'payment_draft');
-      }, linkNew(() => id, r), () => rpc('core', 'draft_submit', { id })]);
+      }, linkNew(() => id, r), () => rpc('core', 'draft_submit', { id })], () => { entries.drop(String(r.id)); });
     },
     onAdd: (r) => { setByHand(false); setAdding(r.id); },
     // F5.45
     onEntry: (r, draft) => {
       let id = '';
-      run(ADD, [async () => { id = uuidOf((await rpc<{ id: unknown }>('core', 'draft_save', { draft })).id, 'draft_save'); }, linkNew(() => id, r), () => rpc('core', 'draft_submit', { id })], () => { setAdding(null); });
+      run(ADD, [async () => { id = uuidOf((await rpc<{ id: unknown }>('core', 'draft_save', { draft })).id, 'draft_save'); }, async () => { await linkNew(() => id, r)(); entries.drop(String(r.id)); }, () => rpc('core', 'draft_submit', { id })], () => { setAdding(null); });
     },
   } : null;
 
@@ -165,7 +166,7 @@ export function BankScreen({ session }: { session: Session }) {
         ) : null}
         {said}
         {hand ? <HandDesk rows={page.rows} busy={busy} onLeave={() => { setByHand(false); }}
-          onMatch={(lines, entries, note) => { run(HAND, [() => rpc('bank', 'match', { statement_line_ids: lines, entry_line_ids: entries, note: note || null })], () => { setByHand(false); setJust(true); }); }} />
+          onMatch={(lines, booked, note) => { run(HAND, [() => rpc('bank', 'match', { statement_line_ids: lines, entry_line_ids: booked, note: note || null })], () => { lines.forEach((id) => { entries.drop(String(id)); }); setByHand(false); setJust(true); }); }} />
           : form && acts ? <div className="bk-over"><EntryDesk key={form.id} r={form} near={beside(page.rows, form.id)} bank={page.account_no ?? ''} busy={busy} refused={outcome.action === ADD ? outcome.refused : null}
             onSend={(draft) => { acts.onEntry(form, draft); }} onLeave={() => { setAdding(null); }} /></div>
           : page.statement === null ? (

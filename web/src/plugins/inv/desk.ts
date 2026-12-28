@@ -3,7 +3,7 @@ import { formatAmount, formatDate, isZero, type Amount, type IsoDate } from '../
 import { accountText, NONE, type Chosen } from '../../core/journal/draft';
 import { amountArg, dateArg } from '../../core/journal/JournalList';
 import type { NewParty } from '../../core/journal/NewParty';
-import { keep } from './kept';
+import { keep } from '../../core/kept';
 
 export type Company = {
   name: string; address: string | null; city: string | null; ice: string | null; if_number: string | null; rc_number: string | null; tp_number: string | null; capital: Amount | null;
@@ -14,6 +14,7 @@ export type InvoiceForm = {
   today: IsoDate; company: Company; customers: Customer[]; accounts: { number: string; label: string }[]; account_no: string | null; tax_codes: { code: string; label: string }[];
 };
 export type BookLine = { account_no: string; account: string; tax_code: string | null; debit: Amount; credit: Amount };
+/** A TVA not deducted has its own row beside the one that is, under the same code. */
 export type Tax = { code: string; label: string; amount: Amount };
 /** F4.78: inv.invoice_check(). */
 export type Told = {

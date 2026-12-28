@@ -140,6 +140,20 @@ sealed() {
   is "$(last backup)" 'failed No backup key yet: run make backup-key' 'no key: said, and no dump'
 }
 
+held() {
+  post 2025-06-10 300
+  job backup
+  post 2025-06-11 45
+  want=$(facts)
+  # someone stays connected to the copy, so its name cannot change
+  mkdir "$dir/bin"
+  printf '#!/bin/sh\n%s "$@" || exit\nPGUSER=postgres psql -X -q -d sync_test_jobs_restore -c "SELECT pg_sleep(60)" > /dev/null 2>&1 &\nsleep 1\n' "$(command -v pg_restore)" > "$dir/bin/pg_restore"
+  chmod +x "$dir/bin/pg_restore"
+  if PATH="$dir/bin:$PATH" FORCE=1 sh "$here/restore.sh" "$SYNC_BACKUPS/$(backup_name)" < "$dir/key" >> "$dir/out" 2>&1; then is restored refused 'the copy is held'; fi
+  is "$(facts)" "$want" 'the books are the ones before'
+  is "$(root -d postgres -c "SELECT count(*) FROM pg_database WHERE datname LIKE 'sync_test_jobs\_%'")" 0 'and no other database stays'
+}
+
 heads_kept() {
   post 2025-06-10 300
   want=$(q "SELECT json_build_object('audit', (SELECT json_build_array(id, encode(hash, 'hex')) FROM core.audit_log ORDER BY id DESC LIMIT 1),
@@ -212,6 +226,20 @@ SQL
   is "$(q "SELECT t.must('admin', 'SELECT count(*) FROM core.v_security_log WHERE source = ''tech'' AND event = ''permission_denied''')")" 1 'the security log shows it'
 }
 
+refusal_line() {
+  job ingest_logs
+  : > "$SYNC_DB_LOGS/postgresql-1.json"
+  job ingest_logs
+  cat > "$SYNC_DB_LOGS/postgresql-1.json" <<'L'
+{"timestamp":"2026-12-28 10:00:00.000 UTC","user":"authenticator","error_severity":"ERROR","state_code":"PT422","message":"Hotel Medina is inactive; reactivate it first","hint":"SYNC-ECR-17"}
+{"timestamp":"2026-12-28 10:00:01.000 UTC","user":"authenticator","error_severity":"ERROR","state_code":"PT409","message":"Hotel Medina owes 1 200,00","hint":"Ask Hotel Medina"}
+{"timestamp":"2026-12-28 10:00:02.000 UTC","user":"authenticator","error_severity":"ERROR","state_code":"22023","message":"Hotel Medina is not a supplier"}
+L
+  job ingest_logs
+  is "$(q "SELECT string_agg(concat_ws(' ', level, sqlstate, message), ' | ' ORDER BY id) FROM ops.tech_log WHERE source = 'postgres'")" \
+    'warn PT422 Refused: SYNC-ECR-17 | warn PT409 Refused | error 22023 A value was refused' 'the code of a refusal, never its words'
+}
+
 one_row() {
   post 2025-06-10 300
   job backup test
@@ -265,8 +293,10 @@ run 'P5-5 a backup gives back the heads of its own manifest' older
 run 'P5-6 only the private key opens a backup' sealed
 run 'P5-7 the manifest holds the heads of the moment of its dump' heads_kept
 run 'P5-8 the first backup after a year closes is kept as its year-end one' year_end
+run 'P5-9 a restore that cannot take the place of the books leaves them as they were' held
 run 'P6-1 a request is logged without its query string' edge_line
 run 'P6-2 a permission denied is logged with its caller' database_line
+run 'P6-7 a refusal is logged by its code: its words may name a customer or an amount' refusal_line
 run 'P6-3 every run writes one row with its status' one_row
 run 'P6-6 a job whose time passed while the machine was off runs later' caught_up
 run 'C12-6 a chain rewritten from an earlier head fails the nightly check' rewritten

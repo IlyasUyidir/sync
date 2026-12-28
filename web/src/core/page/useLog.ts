@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { said, type Said } from '../api/action';
 import { rpc } from '../api/client';
 import { useRpc } from '../api/useRpc';
 import { dateArg } from '../journal/JournalList';
@@ -6,23 +7,25 @@ import { dateArg } from '../journal/JournalList';
 type Page<R> = { rows: R[]; next: string | number | null };
 
 /** F1.25: a log a page at a time, newest first: what the filters let through, and the pages asked for after the first one. */
-export function useLog<R, X extends Page<R> = Page<R>>(name: string, filters: Record<string, unknown>): { page: X | undefined; rows: R[]; more: (() => void) | null; fetching: boolean } {
+export function useLog<R, X extends Page<R> = Page<R>>(name: string, filters: Record<string, unknown>): { page: X | undefined; rows: R[]; more: (() => void) | null; fetching: boolean; refused: Said | null } {
   const key = JSON.stringify(filters);
   const first = useRpc<X>('core', name, { filters });
   const [shown, setShown] = useState<X | undefined>(first);
   if (first && first !== shown) setShown(first);
   const [rest, setRest] = useState<{ of: X | undefined; rows: R[]; next: Page<R>['next'] }>({ of: undefined, rows: [], next: null });
   const [fetching, setFetching] = useState(false);
+  const [failed, setFailed] = useState<{ of: X | undefined; why: Said } | null>(null);
   const page = first ?? shown;
   const mine = rest.of !== undefined && rest.of === page;
   const next = mine ? rest.next : page?.next ?? null;
   const more = next === null || fetching ? null : () => {
     setFetching(true);
+    setFailed(null);
     void rpc<Page<R>>('core', name, { filters: JSON.parse(key) as unknown, after: next }).then((p) => {
       setRest((r) => ({ of: page, rows: [...(r.of === page ? r.rows : []), ...p.rows], next: p.next }));
-    }).finally(() => { setFetching(false); });
+    }, (e: unknown) => { setFailed({ of: page, why: said(e, 'No answer from the server: try again') }); }).finally(() => { setFetching(false); });
   };
-  return { page, rows: [...(page?.rows ?? []), ...(mine ? rest.rows : [])], more, fetching: fetching || first === undefined };
+  return { page, rows: [...(page?.rows ?? []), ...(mine ? rest.rows : [])], more, fetching: fetching || first === undefined, refused: failed !== null && failed.of === page ? failed.why : null };
 }
 
 type Typed = Record<string, string | boolean>;

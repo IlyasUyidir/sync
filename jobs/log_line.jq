@@ -1,12 +1,16 @@
 # One line of a log as the fields of ops.tech_log, or nothing. P6.4: a path without its query string, no header.
-# P6.5: of the database, never a statement, its parameters or a detail.
+# P6.5: of the database, never a statement, its parameters or a detail. The words of a refusal (PT…) or of a value refused (22…)
+# may name a customer or an amount, which the sysadmin never reads (D2): its code stands for them.
+def said: (.state_code // "") as $c
+  | if $c | test("^(PT|22)") then [if $c | startswith("PT") then "Refused" else "A value was refused" end, (.hint // "" | capture("^(?<code>SYNC-[A-Z]+-[0-9]+)$").code? // empty)] | join(": ")
+    else .message // "" end;
 def text: tostring | gsub("\u0000"; "") | .[0:2000];
 
 (fromjson? | objects) | (
   if .error_severity then
     # each health check, and the jobs' own connections, would fill the log
     select((.message // "") | test("^connection (received|authenticated):|^connection authorized: user=sync_(ops|backup) ") | not)
-    | { at: .timestamp, source: "postgres", message: (.message // "" | text), db_role: .user,
+    | { at: .timestamp, source: "postgres", message: (said | text), db_role: .user,
         level: (if (.state_code // "") | startswith("PT") then "warn"
                 else ({ WARNING: "warn", ERROR: "error", FATAL: "fatal", PANIC: "fatal" }[.error_severity] // (if .error_severity | startswith("DEBUG") then "debug" else "info" end)) end),
         sqlstate: (.state_code | if . == "00000" then null else . end),
