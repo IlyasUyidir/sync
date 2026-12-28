@@ -12,6 +12,7 @@ import { everyRow, useFilters, useLog } from '../page/useLog';
 import { firstName, initials } from '../session/session';
 import { drawing, headline, type Box, type Flows } from './flows';
 import { clock, EVENTS, words } from './words';
+import { Refusal } from '../Pages';
 import '../page/stage.css';
 import './admin.css';
 
@@ -116,7 +117,7 @@ const seconds = (at: string) => SECONDS.format(new Date(at));
 /** F1.26: every event, narrowed by who, where, what and when. */
 function Log({ base, from, onNarrow }: { base: Record<string, unknown>; from: Partial<typeof BLANK>; onNarrow: (filters: Record<string, unknown>) => void }) {
   const { typed, set, filters } = useFilters({ ...BLANK, ...from });
-  const { rows, more, fetching } = useLog<Event>('security_page', { ...base, ...filters });
+  const { rows, more, fetching, refused } = useLog<Event>('security_page', { ...base, ...filters });
   useEffect(() => { onNarrow(filters); }, [filters, onNarrow]);
   return (
     <section className="st-card ad-log" aria-label="Every event">
@@ -135,6 +136,7 @@ function Log({ base, from, onNarrow }: { base: Record<string, unknown>; from: Pa
         ))}</tbody>
       </table></div>
       {rows.length === 0 && !fetching ? <p className="pg-soft">Nothing matches.</p> : null}
+      {refused ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
       {more ? <div className="pg-more"><button type="button" className="st-o" onClick={more}>Show older ones</button></div> : null}
     </section>
   );

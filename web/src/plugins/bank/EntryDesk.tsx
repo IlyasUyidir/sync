@@ -5,6 +5,7 @@ import { centsForDrawing, formatAmount, formatDate, isZero, type Amount } from '
 import { Combo } from '../../core/journal/Combo';
 import { NONE, type Chosen, type Form, type Option } from '../../core/journal/draft';
 import { useCheck } from '../../core/journal/useCheck';
+import { keep } from '../../core/kept';
 import { Refusal } from '../../core/Pages';
 import { vars } from '../../core/page/stage';
 import { fit, written } from './desk';
@@ -15,6 +16,10 @@ type Booked = { account_no: string; account: string; tax_code: string | null; de
 type Told = { needs_party: boolean; draft: unknown; lines: Booked[] };
 
 type Props = { r: StatementRow; near: Row[]; bank: string; busy: boolean; refused: Said | null; onSend: (draft: unknown) => void; onLeave: () => void };
+
+type Typed = { account: Chosen; party: Chosen; tax: string | null; label: string };
+/** What is typed for a line of the statement, by its id. */
+export const entries = keep<Typed>();
 
 /** F5.45: an entry for a line nothing explains: the bank's side is known already; the other is cut out beside it as it is typed. */
 export function EntryDesk(p: Props) {
@@ -35,10 +40,11 @@ function Fields({ form, r, near, bank, busy, refused, onSend, onLeave }: Props &
   // F5.44: what a line like it went to
   const like = r.match?.kind === 'like' ? r.match : null;
   const pick = (list: Option[], id: string | null | undefined): Chosen => list.find((o) => o.id === id) ?? NONE;
-  const [account, setAccount] = useState<Chosen>(() => pick(accounts, like?.account_no));
-  const [party, setParty] = useState<Chosen>(() => pick(parties, like?.party_id));
-  const [tax, setTax] = useState<string | null>(like?.tax_code ?? null);
-  const [label, setLabel] = useState(() => written(r.label));
+  const key = String(r.id);
+  const was = entries.use().get(key);
+  const [typed, setTyped] = useState<Typed>(() => was ?? { account: pick(accounts, like?.account_no), party: pick(parties, like?.party_id), tax: like?.tax_code ?? null, label: written(r.label) });
+  const { account, party, tax, label } = typed;
+  const change = (more: Partial<Typed>) => { const next = { ...typed, ...more }; setTyped(next); entries.change(key, () => next, next); };
   const known = form.accounts.find((a) => a.number === account.id);
   const needs = known?.needs_party ?? false;
   const taxed = account.id !== null && /^[67]/.test(account.id);
@@ -71,23 +77,23 @@ function Fields({ form, r, near, bank, busy, refused, onSend, onLeave }: Props &
         </div>
         <div className="bk-typing">
           <label htmlFor="bk-acc">Account</label>
-          <Combo id="bk-acc" className="bk-line bk-no" value={account} options={accounts} autoFocus={account.id === null} onChange={setAccount} />
+          <Combo id="bk-acc" className="bk-line bk-no" value={account} options={accounts} autoFocus={account.id === null} onChange={(x) => { change({ account: x }); }} />
           <span className={known || account.text.trim() === '' ? 'bk-named' : 'bk-named wrong'}>{known?.label ?? (account.text.trim() === '' ? '' : 'No account by that number')}</span>
           <span className="st-gap"></span>
-          {needs ? <><label htmlFor="bk-whose">Whose</label><Combo id="bk-whose" className="bk-line bk-word" value={party} options={parties} onChange={setParty} /></> : null}
+          {needs ? <><label htmlFor="bk-whose">Whose</label><Combo id="bk-whose" className="bk-line bk-word" value={party} options={parties} onChange={(x) => { change({ party: x }); }} /></> : null}
           {taxed ? <><span id="bk-tva">TVA in it</span>
             <div className="bk-rates" role="group" aria-labelledby="bk-tva">
-              <button type="button" aria-pressed={tax === null} onClick={() => { setTax(null); }}>None</button>
-              {rates.map((c) => <button key={c.code} type="button" aria-pressed={tax === c.code} onClick={() => { setTax(c.code); }}>{c.name}</button>)}
-              {others.length ? <select aria-label="Another TVA code" className={other ? 'on' : undefined} value={other ? tax ?? '' : ''} onChange={(e) => { if (e.target.value !== '') setTax(e.target.value); }}>
+              <button type="button" aria-pressed={tax === null} onClick={() => { change({ tax: null }); }}>None</button>
+              {rates.map((c) => <button key={c.code} type="button" aria-pressed={tax === c.code} onClick={() => { change({ tax: c.code }); }}>{c.name}</button>)}
+              {others.length ? <select aria-label="Another TVA code" className={other ? 'on' : undefined} value={other ? tax ?? '' : ''} onChange={(e) => { if (e.target.value !== '') change({ tax: e.target.value }); }}>
                 <option value="" hidden>Other</option>{others.map((c) => <option key={c.code} value={c.code}>{`${c.code}, ${c.label}`}</option>)}</select> : null}
             </div></> : null}
           <span className="st-gap"></span>
           <label htmlFor="bk-label">Label</label>
-          <input id="bk-label" className="bk-line bk-word" value={label} onChange={(e) => { setLabel(e.target.value); }} />
+          <input id="bk-label" className="bk-line bk-word" value={label} onChange={(e) => { change({ label: e.target.value }); }} />
         </div>
       </div>
-      <div className="bk-send"><span><button type="submit" className="st-v" disabled={!even || !check.fresh || busy}>Submit the entry</button><button type="button" className="st-o" onClick={onLeave}>Cancel</button></span></div>
+      <div className="bk-send"><span><button type="submit" className="st-v" disabled={!even || !check.fresh || busy}>Submit the entry</button><button type="button" className="st-o" onClick={() => { entries.drop(key); onLeave(); }}>Cancel</button></span></div>
       <div className="bk-near">{near.map((n) => <Near key={`${n.side}${n.id}`} r={n} />)}</div>
     </form>
   );

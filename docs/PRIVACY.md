@@ -7,7 +7,7 @@ This file is the personal data inventory behind rule G8. Filing the CNDP declara
 | Data | Purpose | Seen by | Kept | Where |
 |---|---|---|---|---|
 | User name | sign-in, accountability | all roles | 10 years (audit) | `core.app_user`, `core.audit_log` |
-| User email | sign-in | Sysadmin | 10 years (audit) | `core.app_user`, `core.audit_log` |
+| User email | sign-in, accountability | Sysadmin; Auditor, in the audit trail | 10 years (audit) | `core.app_user`, `core.audit_log` |
 | User IP, browser | security evidence | Auditor, Sysadmin | audit rows: 10 years; sessions: 90 days after end | `core.audit_log`, `core.session` |
 | User id in technical logs | linking errors to a person | Sysadmin | 90 days | `ops.tech_log` |
 | Individual customer name, address | invoicing | Accountant, Finance manager, Auditor | 10 years | `core.party` |

@@ -2,7 +2,7 @@
 import { formatAmount, formatDate, type Amount, type IsoDate } from '../../core/format';
 import { amountArg, dateArg } from '../../core/journal/JournalList';
 import { numberArg, type BookLine, type Opened, type Tax } from './desk';
-import { keep } from './kept';
+import { keep } from '../../core/kept';
 
 export type Problem = { severity: 'block' | 'warn'; code: string | null; message: string };
 /** The paper it is booked from, attached to its draft (C17). */

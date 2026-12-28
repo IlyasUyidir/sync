@@ -80,6 +80,9 @@ function Chart({ all, templates }: { all: Account[]; templates: { code: string; 
 function One({ a, used }: { a: Account; used: { code: string; label: string }[] }) {
   const { busy, run } = useRun([]);
   const [label, setLabel] = useState(a.label);
+  // C4.13: a name left as it was read takes the one a colleague gave it since
+  const [read, setRead] = useState(a.label);
+  if (a.label !== read) { setRead(a.label); if (label === read) setLabel(a.label); }
   const ready = label.trim() !== '' && label.trim() !== a.label;
   const [first, second] = used;
   return (

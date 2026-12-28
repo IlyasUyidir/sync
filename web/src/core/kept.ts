@@ -1,7 +1,7 @@
-// F4.80, F4.81, F4.84: what is typed and not in the books yet, by the invoice it is for, kept outside the screen while another one shows; it
-// goes with the session (F1.5).
+// F4.80, F4.81, F4.84, F5.45, C4.13: what is typed and not in the books yet, by what it is for (an invoice, a bank line, a party), kept outside
+// the screen while another one shows; it goes with the session (F1.5).
 import { useSyncExternalStore } from 'react';
-import { currentEpoch } from '../../core/api/client';
+import { currentEpoch } from './api/client';
 
 export type Kept<T> = {
   /** Changes what is typed under a key: what it holds now, else `blank`; null: nothing is kept under it any more. */

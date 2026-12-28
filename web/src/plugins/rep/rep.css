@@ -137,7 +137,8 @@
   place-items: center;
 }
 
-.rp-eq > .ne {
+.rp-eq > .ne,
+.rp-sum > .ne[role] {
   background: var(--c-orange);
 }
 

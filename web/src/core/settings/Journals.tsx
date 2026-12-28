@@ -59,6 +59,9 @@ export function Journals() {
 function One({ j }: { j: Journal }) {
   const { busy, run } = useRun([]);
   const [label, setLabel] = useState(j.label);
+  // C4.13: a name left as it was read takes the one a colleague gave it since
+  const [read, setRead] = useState(j.label);
+  if (j.label !== read) { setRead(j.label); if (label === read) setLabel(j.label); }
   const ready = label.trim() !== '' && label.trim() !== j.label && !j.system;
   return (
     <form id="journal" className="st-card st-journal" aria-label={j.code} onSubmit={(e) => { e.preventDefault(); if (ready) run(SAVE, [() => rpc('core', 'journal_update', { code: j.code, label: label.trim(), active: j.active })]); }}>

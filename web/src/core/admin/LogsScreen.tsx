@@ -10,6 +10,7 @@ import { Line as Write, Round, vars } from '../page/stage';
 import { useFilters, useLog } from '../page/useLog';
 import { headline, nights, weight, type Nights, type Run } from './nights';
 import { clock, words } from './words';
+import { Refusal } from '../Pages';
 import '../page/stage.css';
 import './admin.css';
 
@@ -28,7 +29,7 @@ export function LogsScreen() {
   const [asks, setAsks] = useState(false);
   const { typed, set, filters } = useFilters({ level: '', text: '', from: '', to: '' });
   const own = TABS.find((t) => t.key === tab)?.filters ?? {};
-  const { rows, more, fetching } = useLog<Line, Page>('tech_page', { ...filters, ...own });
+  const { rows, more, fetching, refused } = useLog<Line, Page>('tech_page', { ...filters, ...own });
   const now = useRpc<Nights>('core', 'job_nights');
   const [last, setLast] = useState(now);
   if (now && now !== last) setLast(now);
@@ -63,6 +64,7 @@ export function LogsScreen() {
       <section className="st-card ad-lines" aria-label="Technical logs" aria-busy={fetching}>
         {rows.map((l) => <Written key={l.id} l={l} />)}
         {rows.length === 0 && !fetching ? <p className="pg-soft">{Object.keys({ ...filters, ...own }).length ? 'Nothing matches.' : 'Nothing written yet: the logs come in with the background jobs.'}</p> : null}
+        {refused ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
         {more ? <div className="pg-more"><button type="button" className="st-o" onClick={more}>Show older ones</button></div> : null}
       </section>
     </>

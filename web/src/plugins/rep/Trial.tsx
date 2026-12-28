@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useRpc } from '../../core/api/useRpc';
 import { formatAmount, isZero, type Amount, type IsoDate } from '../../core/format';
-import { EqualsIcon } from '../../core/icons';
+import { EqualsIcon, NotEqualsIcon } from '../../core/icons';
 
 type Row = { account_no: string | null; label: string; opening: Amount; debit: Amount; credit: Amount; closing: Amount };
 
@@ -16,6 +16,8 @@ export function Trial({ onOpen, year, from, day, drafts, title }: { onOpen: (acc
   const list = rows ?? last;
   if (!list) return <section className="rp-trial" aria-busy="true" aria-label="Trial balance"></section>;
   const total = list.find((r) => r.account_no === null);
+  // a draft may not balance yet: the two sums as they are written
+  const even = total !== undefined && formatAmount(total.debit) === formatAmount(total.credit);
   return (
     <section className="rp-trial" aria-label="Trial balance">
       <div className="rp-scroll">
@@ -28,7 +30,7 @@ export function Trial({ onOpen, year, from, day, drafts, title }: { onOpen: (acc
           ))}</tbody>
         </table>
       </div>
-      {total ? <div className="rp-sum"><span>{formatAmount(total.debit)}</span><span role="img" aria-label="Debit equals credit"><EqualsIcon size={18} stroke="2.4" /></span><span>{formatAmount(total.credit)}</span></div> : null}
+      {total ? <div className="rp-sum"><span>{formatAmount(total.debit)}</span>{even ? <span role="img" aria-label="Debit equals credit"><EqualsIcon size={18} stroke="2.4" /></span> : <span className="ne" role="img" aria-label="Debit differs from credit"><NotEqualsIcon size={18} /></span>}<span>{formatAmount(total.credit)}</span></div> : null}
     </section>
   );
 }
