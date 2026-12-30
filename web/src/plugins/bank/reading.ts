@@ -1,4 +1,5 @@
 import { formatAmount, formatDate, type Amount, type IsoDate } from '../../core/format';
+import { tr } from '../../core/lang';
 
 export type Profile = {
   id: number; account_no: string; name: string; delimiter: string; encoding: string; date_format: string; decimal_sep: string; header_rows: number; col_date: number; col_label: number; col_ref: number | null; col_amount: number | null;
@@ -24,12 +25,12 @@ type Column = { name: string; head: string; at: number; width: number; raw: (l: 
 /** The columns Sync reads, in the order of the file. */
 export function columns(p: Profile): Column[] {
   const all: (Omit<Column, 'at'> & { at: number | null })[] = [
-    { name: 'Date', head: 'date', at: p.col_date, width: 170, raw: (l) => rawDate(l.date, p.date_format), read: (l) => formatDate(l.date) },
-    { name: 'Label', head: 'libelle', at: p.col_label, width: 330, raw: (l) => l.label, read: (l) => l.label },
-    { name: 'Reference', head: 'reference', at: p.col_ref, width: 150, raw: (l) => l.ref ?? '', read: (l) => l.ref ?? 'None' },
-    { name: 'Amount', head: 'montant', at: p.col_amount, width: 178, raw: (l) => rawAmount(l.amount, p.decimal_sep), read: (l) => formatAmount(l.amount) },
-    { name: 'Debit', head: 'debit', at: p.col_debit, width: 150, raw: (l) => rawAmount(l.amount, p.decimal_sep, 'debit'), read: (l) => (text(l.amount).startsWith('-') ? formatAmount(l.amount) : '\u00a0') },
-    { name: 'Credit', head: 'credit', at: p.col_credit, width: 150, raw: (l) => rawAmount(l.amount, p.decimal_sep, 'credit'), read: (l) => (text(l.amount).startsWith('-') ? '\u00a0' : formatAmount(l.amount)) },
+    { name: tr('Date'), head: 'date', at: p.col_date, width: 170, raw: (l) => rawDate(l.date, p.date_format), read: (l) => formatDate(l.date) },
+    { name: tr('Label'), head: 'libelle', at: p.col_label, width: 330, raw: (l) => l.label, read: (l) => l.label },
+    { name: tr('Reference'), head: 'reference', at: p.col_ref, width: 150, raw: (l) => l.ref ?? '', read: (l) => l.ref ?? tr('None') },
+    { name: tr('Amount'), head: 'montant', at: p.col_amount, width: 178, raw: (l) => rawAmount(l.amount, p.decimal_sep), read: (l) => formatAmount(l.amount) },
+    { name: tr('Debit'), head: 'debit', at: p.col_debit, width: 150, raw: (l) => rawAmount(l.amount, p.decimal_sep, 'debit'), read: (l) => (text(l.amount).startsWith('-') ? formatAmount(l.amount) : '\u00a0') },
+    { name: tr('Credit'), head: 'credit', at: p.col_credit, width: 150, raw: (l) => rawAmount(l.amount, p.decimal_sep, 'credit'), read: (l) => (text(l.amount).startsWith('-') ? '\u00a0' : formatAmount(l.amount)) },
   ];
   return all.flatMap((c) => (c.at === null ? [] : [{ ...c, at: c.at }])).sort((a, b) => a.at - b.at);
 }

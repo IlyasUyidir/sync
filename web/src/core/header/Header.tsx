@@ -6,6 +6,7 @@ import { monthYear, type IsoDate } from '../format';
 import { CalendarIcon, ChevronIcon, SearchIcon } from '../icons';
 import { openMonth } from '../month';
 import './header.css';
+import { tr } from '../lang';
 
 type Periods = { options: { value: string; label: string }[]; value: string; onPick: (value: string) => void };
 
@@ -23,11 +24,11 @@ export function Header({ title, headline, period, periods, month, figures, tools
       {figures}
       <div className={figures ? 'header-tools figured' : 'header-tools'}>
         {period === undefined ? null : periods ? (
-          <Menu name="Period" className="period" items={periods.options.map((o) => ({ ...o, checked: o.value === periods.value }))} onPick={periods.onPick}><CalendarIcon />{period}<ChevronIcon /></Menu>
+          <Menu name={tr('Period')} className="period" items={periods.options.map((o) => ({ ...o, checked: o.value === periods.value }))} onPick={periods.onPick}><CalendarIcon />{period}<ChevronIcon /></Menu>
         ) : <Months period={period} month={month} />}
         {tools}
-        <button type="button" className="search" title="Search or do anything" aria-label="Search or do anything" onClick={() => { showBar(true); }}>
-          <SearchIcon /><span className="search-label">Search</span><kbd>⌘K</kbd>
+        <button type="button" className="search" title={tr('Search or do anything')} aria-label={tr('Search or do anything')} onClick={() => { showBar(true); }}>
+          <SearchIcon /><span className="search-label">{tr('Search')}</span><kbd>⌘K</kbd>
         </button>
       </div>
     </header>
@@ -39,7 +40,7 @@ function Months({ period, month }: { period: string; month: Props['month'] }) {
   const [asked, setAsked] = useState(false);
   const months = useRpc<IsoDate[]>('core', 'months', asked ? undefined : null) ?? [];
   return (
-    <Menu name="Period" className="period" onOpen={() => { setAsked(true); }} {...(month ? {} : { note: 'Open in the Journal' })}
+    <Menu name={tr('Period')} className="period" onOpen={() => { setAsked(true); }} {...(month ? {} : { note: tr('Open in the Journal') })}
       items={months.map((m) => ({ value: m, label: monthYear(m), ...(month ? { checked: m.slice(0, 7) === month.value.slice(0, 7) } : {}) }))}
       onPick={(m) => { (month?.onPick ?? openMonth)(m as IsoDate); }}><CalendarIcon />{period}<ChevronIcon /></Menu>
   );

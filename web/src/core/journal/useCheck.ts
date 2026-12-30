@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { said, type Said } from '../api/action';
 import { rpc, type Schema } from '../api/client';
+import { tr } from '../lang';
 
 const WAIT = 350;
 
@@ -21,7 +22,7 @@ export function useCheck<T>(name: string, args: string | null, paused: boolean, 
     const t = setTimeout(() => {
       rpc<T>(schema, name, JSON.parse(args) as Record<string, unknown>).then(
         (answer) => { if (!left) setGot({ args, answer, refused: null }); },
-        (e: unknown) => { if (!left) setGot({ args, answer: null, refused: said(e, 'No answer from the server') }); });
+        (e: unknown) => { if (!left) setGot({ args, answer: null, refused: said(e, tr('No answer from the server')) }); });
     }, wait);
     return () => { left = true; clearTimeout(t); };
   }, [schema, name, args, paused, pause]);

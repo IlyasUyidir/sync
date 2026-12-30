@@ -1,5 +1,6 @@
 import { formatAmount, formatDate, monthName, type Amount, type IsoDate } from '../format';
 import { BackIcon } from '../icons';
+import { tr } from '../lang';
 
 type Side = 'debit' | 'credit';
 export type Movement = {
@@ -18,8 +19,8 @@ export function AccountT({ a, from, onBack, onPick, onList }: {
 }) {
   const month = monthName(a.from);
   const side = (s: Side) => (
-    <div role="group" className="t-side" aria-label={s === 'debit' ? 'Debit' : 'Credit'}>
-      {a.opening_side === s ? <div className="t-item t-open"><span>opening</span><b>{formatAmount(a.opening)}</b></div> : null}
+    <div role="group" className="t-side" aria-label={s === 'debit' ? tr('Debit') : tr('Credit')}>
+      {a.opening_side === s ? <div className="t-item t-open"><span>{tr('opening')}</span><b>{formatAmount(a.opening)}</b></div> : null}
       {a.lines.filter((l) => l.side === s).map((l) => (
         <button key={l.key} type="button" className="t-item" title={l.label} onClick={() => { onPick(l); }}>
           <span>{`${l.date.slice(8, 10)} ${l.ref ?? ''}`}</span> <b>{formatAmount(l.amount)}</b>
@@ -28,19 +29,19 @@ export function AccountT({ a, from, onBack, onPick, onList }: {
     </div>
   );
   return (
-    <article className="sel-card" aria-label={`Account ${a.account_no}`}>
-      <button type="button" className="t-link t-back" aria-label={`Back to ${from}`} autoFocus onClick={onBack}><BackIcon />{from}</button>
+    <article className="sel-card" aria-label={tr`Account ${a.account_no}`}>
+      <button type="button" className="t-link t-back" aria-label={tr`Back to ${from}`} autoFocus onClick={onBack}><BackIcon />{from}</button>
       <div className="sel-head"><h2 className="sel-party">{`${a.account_no} ${a.account}`}</h2></div>
       <div className="sel-meta mono"><span>{formatDate(a.from)}</span><span>{formatDate(a.to)}</span></div>
-      <div className="t-top mono" aria-hidden="true"><span>debit</span><span>credit</span></div>
+      <div className="t-top mono" aria-hidden="true"><span>{tr('debit')}</span><span>{tr('credit')}</span></div>
       <div className="t-body mono">{side('debit')}{side('credit')}</div>
       {a.count > a.lines.length ? (
-        <button type="button" className="t-link t-more" onClick={onList}>{`First ${a.lines.length} of ${a.count}: all in the List`}</button>
+        <button type="button" className="t-link t-more" onClick={onList}>{tr`First ${a.lines.length} of ${a.count}: all in the List`}</button>
       ) : null}
       <div className="t-sum mono">
         <span><small>{month}</small>{formatAmount(a.debit)}</span><span><small>{month}</small>{formatAmount(a.credit)}</span>
       </div>
-      <div className="t-close"><span>Closing</span> <b>{formatAmount(a.closing)}</b>{a.closing_side ? <span>{` ${a.closing_side}`}</span> : null}</div>
+      <div className="t-close"><span>{tr('Closing')}</span> <b>{formatAmount(a.closing)}</b>{a.closing_side ? <span>{` ${a.closing_side}`}</span> : null}</div>
     </article>
   );
 }

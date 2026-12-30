@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useRpc } from '../../core/api/useRpc';
 import { centsForDrawing, formatAmount, formatDate, isZero, monthName, type Amount, type IsoDate } from '../../core/format';
 import { vars } from '../../core/page/stage';
+import { tr } from '../../core/lang';
 
 /** F7.34: rep.ledger_months(). */
 type Months = { debit: Amount; credit: Amount; months: { starts_on: IsoDate; day: IsoDate; debit: Amount; credit: Amount; balance: Amount; lines: number }[] };
@@ -37,7 +38,7 @@ function Lines({ no, from, day, top }: { no: string; from: IsoDate; day: IsoDate
           </div>
         );
       })}
-      {all.count > MOST ? <p className="rp-more">{`The first ${MOST} of ${all.count} lines: the file holds them all.`}</p> : null}
+      {all.count > MOST ? <p className="rp-more">{tr`The first ${MOST} of ${all.count} lines: the file holds them all.`}</p> : null}
     </>
   );
 }
@@ -50,16 +51,16 @@ export function Ledger({ no, from, day }: { no: string; from: IsoDate; day: IsoD
   const all = answer ?? last;
   // the last month that moved is open at first
   const [open, setOpen] = useState<IsoDate | null | undefined>(undefined);
-  if (!all) return <section className="st-card rp-ledger" aria-busy="true" aria-label={`Ledger of ${no}`}></section>;
+  if (!all) return <section className="st-card rp-ledger" aria-busy="true" aria-label={tr`Ledger of ${no}`}></section>;
   const top = Math.max(1, ...all.months.flatMap((m) => [cents(m.debit), cents(m.credit)]));
   const on = open === undefined ? all.months.findLast((m) => m.lines > 0)?.starts_on ?? null : open;
   // money goes in and out of a bank or a cash account; any other is debited and credited
-  const names = no.startsWith('5') ? ['In', 'Out'] : ['Debit', 'Credit'];
+  const names = no.startsWith('5') ? [tr('In'), tr('Out')] : [tr('Debit'), tr('Credit')];
   return (
-    <section className="st-card rp-ledger" aria-label={`Ledger of ${no}`}>
+    <section className="st-card rp-ledger" aria-label={tr`Ledger of ${no}`}>
       <i className="rp-spine" aria-hidden="true"></i>
       <div className="rp-ends">
-        <span>{names[0]}<b>{formatAmount(all.debit)}</b></span><span>Balance</span><span><b>{formatAmount(all.credit)}</b>{names[1]}</span>
+        <span>{names[0]}<b>{formatAmount(all.debit)}</b></span><span>{tr('Balance')}</span><span><b>{formatAmount(all.credit)}</b>{names[1]}</span>
       </div>
       {all.months.map((m) => (
         <div key={m.starts_on}>

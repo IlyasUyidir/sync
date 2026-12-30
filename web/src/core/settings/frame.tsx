@@ -9,6 +9,7 @@ import { ClockIcon } from '../icons';
 import { Refusal } from '../Pages';
 import { Pop } from '../page/Pop';
 import { firstName, initials } from '../session/session';
+import { msg, tr } from '../lang';
 
 // Settings is one frame, the same for its parts: the headline, the end of the bar of tabs, the line under it and the tools
 // are the part's to fill, from wherever in it its form is.
@@ -37,7 +38,7 @@ export function Why({ refused }: { refused: Said | null }) {
   return refused && under ? createPortal(<Refusal sentence={refused.sentence} code={refused.code} />, under) : null;
 }
 
-const SHORT: Record<string, string> = { ice: 'ICE', if_number: 'IF', rc_number: 'RC', tp_number: 'TP', cnss_number: 'CNSS', rib: 'RIB', payment_terms_days: 'Pays after (days)', sector_decree_ref: 'Sector decree' };
+const SHORT: Record<string, string> = { ice: 'ICE', if_number: 'IF', rc_number: 'RC', tp_number: 'TP', cnss_number: 'CNSS', rib: 'RIB', payment_terms_days: msg('Pays after (days)'), sector_decree_ref: msg('Sector decree') };
 const FIRST = ['name', 'label', 'city', 'ice', 'if_number', 'capital'];
 const HIDDEN = new Set(['id', 'created_at', 'created_by', 'class', 'version', 'mode', 'demo_today']);
 export type Change = { id: number; at: string; user: string | null; action: string; object_type: string; object_id: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null };
@@ -47,25 +48,25 @@ const value = (field: string, v: string) => (field === 'capital' && /^\d+(\.\d+)
 /** One change: what is said of it, and each field that moved. */
 export function told(c: Change, alone: boolean): { said: string; rows: { field: string; was: string; is: string }[] } {
   const moved = changes(c.before, c.after).filter((x) => !HIDDEN.has(x.field));
-  const rows = moved.sort((a, b) => (FIRST.indexOf(a.field) + 1 || 99) - (FIRST.indexOf(b.field) + 1 || 99)).map((x) => ({ field: SHORT[x.field] ?? words(x.field), was: value(x.field, x.was), is: value(x.field, x.is) }));
+  const rows = moved.sort((a, b) => (FIRST.indexOf(a.field) + 1 || 99) - (FIRST.indexOf(b.field) + 1 || 99)).map((x) => ({ field: tr(SHORT[x.field] ?? '') || words(x.field), was: value(x.field, x.was), is: value(x.field, x.is) }));
   const name = (c.after?.name ?? c.after?.label ?? c.before?.name ?? c.before?.label ?? c.object_id) as string;
-  const what = alone ? 'it' : name;
-  const verb = c.before === null || c.action.endsWith('_add') || c.action.endsWith('_insert') ? 'added' : c.action.endsWith('_retire') ? 'retired' : null;
-  if (verb) return { said: `${verb} ${what}`, rows: c.before === null ? [] : rows };
-  return { said: alone && moved.filter((x) => x.was === '').length > 3 ? 'filled it in' : `changed ${what}`, rows };
+  const added = c.before === null || c.action.endsWith('_add') || c.action.endsWith('_insert');
+  if (added) return { said: alone ? tr('added it') : tr`added ${name}`, rows: c.before === null ? [] : rows };
+  if (c.action.endsWith('_retire')) return { said: alone ? tr('retired it') : tr`retired ${name}`, rows };
+  return { said: !alone ? tr`changed ${name}` : moved.filter((x) => x.was === '').length > 3 ? tr('filled it in') : tr('changed it'), rows };
 }
 
 /** F1.16, F1.31: who changed what, and when. `id`: of one thing alone. */
 export function ChangeList({ types, id = null, alone = id !== null }: { types: string[]; id?: string | null; alone?: boolean }) {
   const list = useRpc<Change[]>('core', 'setting_changes', { object_types: types, object_id: id });
-  if (list?.length === 0) return <p className="pg-soft">Nothing was changed yet.</p>;
+  if (list?.length === 0) return <p className="pg-soft">{tr('Nothing was changed yet.')}</p>;
   return (
     <ul className="st-changes" aria-busy={list === undefined}>{(list ?? []).map((c) => {
       const { said, rows } = told(c, alone);
       return (
         <li key={c.id}>
           <div className="st-who"><span className="st-face" aria-hidden="true">{initials(c.user ?? '')}</span><div><b>{`${firstName(c.user ?? '')} ${said}`}</b><span data-mask>{formatStamp(c.at)}</span></div></div>
-          {rows.length ? <dl>{rows.map((r) => <div key={r.field}><dt>{r.field}</dt><dd>{r.was === '' ? r.is : `${r.was} → ${r.is === '' ? 'nothing' : r.is}`}</dd></div>)}</dl> : null}
+          {rows.length ? <dl>{rows.map((r) => <div key={r.field}><dt>{r.field}</dt><dd>{r.was === '' ? r.is : `${r.was} → ${r.is === '' ? tr('nothing') : r.is}`}</dd></div>)}</dl> : null}
         </li>
       );
     })}</ul>
@@ -79,7 +80,7 @@ export function Changes({ types, id = null }: { types: string[]; id?: string | n
   if (!tools) return null;
   return createPortal(
     <>
-      <button type="button" className="period st-clock" data-pops aria-expanded={open} onClick={() => { setOpen(!open); }}><ClockIcon />Changes</button>
-      {open ? <Pop label="Changes" className="st-at-tools" title="Changes" onClose={() => { setOpen(false); }}><ChangeList types={types} id={id} /></Pop> : null}
+      <button type="button" className="period st-clock" data-pops aria-expanded={open} onClick={() => { setOpen(!open); }}><ClockIcon />{tr('Changes')}</button>
+      {open ? <Pop label={tr('Changes')} className="st-at-tools" title={tr('Changes')} onClose={() => { setOpen(false); }}><ChangeList types={types} id={id} /></Pop> : null}
     </>, tools);
 }

@@ -6,6 +6,7 @@ import { formatAmount, type Amount, type IsoDate } from '../../core/format';
 import { accountText, hasLines, itemsFor, paramsOf, templateStep, type Form, type Template, type TypedTemplate } from '../../core/journal/draft';
 import { amountArg } from '../../core/journal/JournalList';
 import type { NewParty } from '../../core/journal/NewParty';
+import { msg, sayDb, tr } from '../../core/lang';
 
 /** F2.19: inbox.suggest(). */
 export type Suggestion = { template_code: string | null; account_no: string | null; based_on: number };
@@ -63,10 +64,10 @@ export function kindsOf(form: Form, codes: string[]): Template[] {
   return codes.flatMap((c) => form.templates.filter((t) => t.code === c));
 }
 
-const NAMES: Record<string, string> = { PUR_EXP: 'On credit', PUR_CASH: 'In cash', PUR_ASSET: 'Equipment', BANK_FEE: 'Bank fee' };
+const NAMES: Record<string, string> = { PUR_EXP: msg('On credit'), PUR_CASH: msg('In cash'), PUR_ASSET: msg('Equipment'), BANK_FEE: msg('Bank fee') };
 /** F2.11: the kind that is an invoice; the others are plain drafts. */
 export const isInvoice = (t: Template) => t.code === 'PUR_EXP';
-export const kindName = (t: Template) => NAMES[t.code] ?? t.label;
+export const kindName = (t: Template) => tr(NAMES[t.code] ?? '') || sayDb(t.label);
 
 export function blankPaper(kind: Template, form: Form): Typed {
   return { step: templateStep(kind, form, { date: '', label: '', piece: '' }), total: '', chosen: false, like: null, adding: null };

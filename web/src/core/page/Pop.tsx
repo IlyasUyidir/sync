@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { CrossIcon } from '../icons';
+import { tr } from '../lang';
 
 /** A small card over a screen: Escape, its cross or a click beside it closes it. `className` gives its look and its place; what opens it is marked data-pops. */
 export function Pop({ label, className, title, onClose, children }: { label: string; className: string; title: ReactNode; onClose: () => void; children: ReactNode }) {
@@ -22,7 +23,7 @@ export function Pop({ label, className, title, onClose, children }: { label: str
   }, []);
   return (
     <div className={`pg-pop ${className}`} role="dialog" aria-label={label} tabIndex={-1} ref={box}>
-      <div className="pg-pop-head"><h3>{title}</h3><button type="button" className="pg-x" aria-label="Close" onClick={onClose}><CrossIcon /></button></div>
+      <div className="pg-pop-head"><h3>{title}</h3><button type="button" className="pg-x" aria-label={tr('Close#window')} onClick={onClose}><CrossIcon /></button></div>
       {children}
     </div>
   );

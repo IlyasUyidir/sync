@@ -9,6 +9,7 @@ import { useCheck } from '../../core/journal/useCheck';
 import type { Opened } from './desk';
 import { changePayment, dropPayment, METHODS, newPayment, paymentOf, usePayments, type Paid, type PaymentForm, type PaymentTold, type TypedPayment } from './settle';
 import { Attach, Books, day, Head, Mark, OwnLife, Problems, Stage } from './Sheet';
+import { tr } from '../../core/lang';
 
 export const PAY = 'inv-pay';
 export const PAY_SAVE = 'inv-pay-save';
@@ -17,7 +18,7 @@ export const PAY_SAVE = 'inv-pay-save';
 export function PaymentDesk({ o, outcome, busy, onDone }: { o: Opened; outcome: Outcome; busy: boolean; onDone: () => void }) {
   const form = useRpc<PaymentForm>('inv', 'payment_form', { invoice_id: o.id });
   const typed = usePayments().get(o.id);
-  if (!form) return <section className="nv nv-wait" aria-busy="true" aria-label="Opening"></section>;
+  if (!form) return <section className="nv nv-wait" aria-busy="true" aria-label={tr('Opening')}></section>;
   return <Payment key={o.id} o={o} form={form} typed={typed ?? newPayment(form)} outcome={outcome} busy={busy} onDone={onDone} />;
 }
 
@@ -68,9 +69,9 @@ function Payment({ o, form, typed, outcome, busy, onDone }: { o: Opened; form: P
       <tr key={i.id}>
         <td><label className="nv-pick"><input type="checkbox" checked={pays} onChange={(e) => { line(i.id, { pay: e.target.checked, amount: null }); }} />
           <span>{i.number}<small>{day(i.date)}</small></span></label></td>
-        <td>{day(i.due)}<small className={i.late === null ? undefined : 'late'}>{i.late === null ? 'not due yet' : `${plural(i.late, 'day', 'days')} late`}</small></td>
-        <td className="r">{formatAmount(i.open)}{isZero(i.waits) ? null : <small>{`${formatAmount(i.waits)} waits`}</small>}</td>
-        <td className="r"><input className={old && l?.amount == null ? 'nv-in r ed-old' : 'nv-in r'} aria-label={`Paid now, ${i.number}`} value={amount} inputMode="decimal" placeholder="0,00" aria-invalid={amountArg(l?.amount ?? '') === undefined}
+        <td>{day(i.due)}<small className={i.late === null ? undefined : 'late'}>{i.late === null ? tr('not due yet') : tr`${plural(i.late, 'day', 'days')} late`}</small></td>
+        <td className="r">{formatAmount(i.open)}{isZero(i.waits) ? null : <small>{tr`${formatAmount(i.waits)} waits`}</small>}</td>
+        <td className="r"><input className={old && l?.amount == null ? 'nv-in r ed-old' : 'nv-in r'} aria-label={tr`Paid now, ${i.number}`} value={amount} inputMode="decimal" placeholder="0,00" aria-invalid={amountArg(l?.amount ?? '') === undefined}
           onChange={(e) => { line(i.id, { pay: true, amount: e.target.value }); }}
           onBlur={() => { if (l?.amount != null) { const x = asRead(l.amount); if (x !== l.amount || x.trim() === '') line(i.id, { pay: true, amount: x.trim() === '' ? null : x }); } }} /></td>
         <td className={old ? 'r ed-old' : 'r'}>{formatAmount(i.left)}</td>
@@ -80,65 +81,65 @@ function Payment({ o, form, typed, outcome, busy, onDone }: { o: Opened; form: P
 
   const paper = (
     <form className="nv-paper" onSubmit={(e) => { e.preventDefault(); }}>
-      <Head from={o.party} number="Payment" under="number given once validated" />
+      <Head from={o.party} number={tr('Payment')} under={tr('number given once validated')} />
       <div className="nv-who">
-        <div className="nv-g"><label className="nv-l" htmlFor="nv-amount">{sale ? 'Received' : 'Paid'}</label>
+        <div className="nv-g"><label className="nv-l" htmlFor="nv-amount">{sale ? tr('Received') : tr('Paid')}</label>
           <input id="nv-amount" className={old && typed.amount === null ? 'nv-in nv-big ed-old' : 'nv-in nv-big'} value={typed.amount ?? (told ? formatAmount(told.amount) : '')} inputMode="decimal" autoFocus aria-invalid={amountArg(typed.amount ?? '') === undefined}
             onChange={(e) => { change({ amount: e.target.value }); }}
             // left empty, it is what the invoices picked add up to
             onBlur={() => { if (typed.amount !== null) { const x = asRead(typed.amount); if (x.trim() === '') change({ amount: null }); else if (x !== typed.amount) change({ amount: x }); } }} /></div>
-        <div className="nv-d"><label className="nv-l" htmlFor="nv-date">Date</label>
-          <input id="nv-date" className="nv-in nv-tall" value={typed.date} inputMode="numeric" placeholder="dd/mm/yyyy" aria-invalid={typeof made !== 'string'} onChange={(e) => { change({ date: e.target.value }); }} /></div>
+        <div className="nv-d"><label className="nv-l" htmlFor="nv-date">{tr('Date')}</label>
+          <input id="nv-date" className="nv-in nv-tall" value={typed.date} inputMode="numeric" placeholder={tr('dd/mm/yyyy')} aria-invalid={typeof made !== 'string'} onChange={(e) => { change({ date: e.target.value }); }} /></div>
       </div>
       <div className="nv-who nv-by">
-        <div><span className="nv-l" id="nv-how">Paid by</span>
+        <div><span className="nv-l" id="nv-how">{tr('Paid by')}</span>
           <div className="nv-how" role="group" aria-labelledby="nv-how">{METHODS.map((m) => (
-            <button key={m.key} type="button" aria-pressed={m.key === typed.method} onClick={() => { change({ method: m.key, journal: null }); }}>{m.name}</button>
+            <button key={m.key} type="button" aria-pressed={m.key === typed.method} onClick={() => { change({ method: m.key, journal: null }); }}>{tr(m.name)}</button>
           ))}</div></div>
-        {proof === null ? null : <div className="nv-g"><label className="nv-l" htmlFor="nv-proof">{proof}</label>
+        {proof === null ? null : <div className="nv-g"><label className="nv-l" htmlFor="nv-proof">{tr(proof)}</label>
           <input id="nv-proof" className="nv-in nv-tall" value={typed.reference} onChange={(e) => { change({ reference: e.target.value }); }} /></div>}
       </div>
-      <div className="nv-cap"><b>What it pays</b><span>This one first, then the oldest. Change any amount.</span></div>
+      <div className="nv-cap"><b>{tr('What it pays')}</b><span>{tr('This one first, then the oldest. Change any amount.')}</span></div>
       <table className="nv-t pay">
-        <thead><tr><th scope="col" className="nv-p1">Invoice</th><th scope="col" className="nv-p2">Due</th><th scope="col" className="nv-p3 r">Left</th><th scope="col" className="nv-p4 r">Paid now</th><th scope="col" className="nv-p3 r">Left after</th></tr></thead>
+        <thead><tr><th scope="col" className="nv-p1">{tr('Invoice')}</th><th scope="col" className="nv-p2">{tr('Due')}</th><th scope="col" className="nv-p3 r">{tr('Left')}</th><th scope="col" className="nv-p4 r">{tr('Paid now')}</th><th scope="col" className="nv-p3 r">{tr('Left after')}</th></tr></thead>
         <tbody>{(told?.invoices ?? []).map(row)}</tbody>
-        {told ? <tfoot className={old ? 'ed-old' : undefined}><tr><td>Total</td><td>{told.more ? `${told.more} more, due later` : ''}</td><td className="r">{formatAmount(told.open)}</td><td className="r nv-in4">{formatAmount(told.placed)}</td><td className="r">{formatAmount(told.left)}</td></tr></tfoot> : null}
+        {told ? <tfoot className={old ? 'ed-old' : undefined}><tr><td>{tr('Total')}</td><td>{told.more ? tr`${told.more} more, due later` : ''}</td><td className="r">{formatAmount(told.open)}</td><td className="r nv-in4">{formatAmount(told.placed)}</td><td className="r">{formatAmount(told.left)}</td></tr></tfoot> : null}
       </table>
-      <Attach label={typed.method === 'cash' ? 'Attach the receipt' : 'Attach the bank\'s paper'} doc={typed.document} saved={false} held={busy} onDoc={(document) => { changePayment(o.id, (t) => ({ ...t, document }), typed); }} />
+      <Attach label={typed.method === 'cash' ? tr('Attach the receipt') : tr('Attach the bank\'s paper')} doc={typed.document} saved={false} held={busy} onDoc={(document) => { changePayment(o.id, (t) => ({ ...t, document }), typed); }} />
     </form>
   );
 
-  const mark = blocked ? <Mark is="differs" label="To fix" />
-    : !read.whole || nothing ? <Mark is="waits" label="Still to type" />
-      : !told || old ? <Mark is="waits" label="Checking" />
-        : isZero(told.over) ? <Mark is="same" label="Same total" /> : <Mark is="open" label={`${formatAmount(told.over)} more`} />;
+  const mark = blocked ? <Mark is="differs" label={tr('To fix')} />
+    : !read.whole || nothing ? <Mark is="waits" label={tr('Still to type')} />
+      : !told || old ? <Mark is="waits" label={tr('Checking')} />
+        : isZero(told.over) ? <Mark is="same" label={tr('Same total')} /> : <Mark is="open" label={tr`${formatAmount(told.over)} more`} />;
   const here = told?.invoices.find((i) => i.id === o.id);
   const booking = (
-    <article className="nv-card" aria-label="What it books">
-      <h3>What it books</h3>
-      <p>{`${typed.method === 'cash' ? 'Cash' : 'Bank'} journal${told ? `, ${day(told.date)}` : ''}`}</p>
-      <Cell label={typed.method === 'cash' ? 'Cash account' : 'Bank account'} size="ed-w">{(id) => (
+    <article className="nv-card" aria-label={tr('What it books')}>
+      <h3>{tr('What it books')}</h3>
+      <p>{tr`${typed.method === 'cash' ? tr('Cash') : tr('Bank')} journal${told ? `, ${day(told.date)}` : ''}`}</p>
+      <Cell label={typed.method === 'cash' ? tr('Cash account') : tr('Bank account')} size="ed-w">{(id) => (
         <select id={id} value={typed.journal ?? told?.journal ?? ''} onChange={(e) => { change({ journal: e.target.value }); }}>
           {journals.map((j) => <option key={j.code} value={j.code}>{`${j.account_no} ${j.account}`}</option>)}
         </select>)}</Cell>
       <Books lines={told?.lines ?? []} old={old} short />
-      {told ? <div className={old ? 'nv-rest even ed-old' : 'nv-rest even'}><span>{sale ? `${o.party.name} still owes` : `You still owe ${o.party.name}`}</span><b>{formatAmount(told.left)}</b></div> : null}
+      {told ? <div className={old ? 'nv-rest even ed-old' : 'nv-rest even'}><span>{sale ? tr`${o.party.name} still owes` : tr`You still owe ${o.party.name}`}</span><b>{formatAmount(told.left)}</b></div> : null}
       {/* F4.40 */}
-      {told && !isZero(told.over) ? <p className="nv-over-say">{`${formatAmount(told.over)} stays on ${sale ? 'their' : 'your'} account, for a later invoice`}</p> : null}
+      {told && !isZero(told.over) ? <p className="nv-over-say">{tr`${formatAmount(told.over)} stays on ${sale ? tr('their') : tr('your')} account, for a later invoice`}</p> : null}
       <Problems refused={refusedNow ?? check.refused} problems={problems} />
     </article>
   );
   const middle = (
     <>
       {mark}
-      <button type="button" className="nv-act" disabled={!ready} onClick={() => { send(true); }}>Submit</button>
-      <button type="button" className="nv-gh" disabled={!ready} onClick={() => { send(false); }}>Save only</button>
-      <button type="button" className="nv-gh" disabled={busy} onClick={() => { dropPayment(o.id); onDone(); }}>Cancel</button>
+      <button type="button" className="nv-act" disabled={!ready} onClick={() => { send(true); }}>{tr('Submit')}</button>
+      <button type="button" className="nv-gh" disabled={!ready} onClick={() => { send(false); }}>{tr('Save only')}</button>
+      <button type="button" className="nv-gh" disabled={busy} onClick={() => { dropPayment(o.id); onDone(); }}>{tr('Cancel')}</button>
     </>
   );
   return (
     <fieldset className="nv-set" disabled={sending}>
-      <Stage label="Record payment" life={<OwnLife o={o} {...(here && told && !isZero(here.pays) ? { next: { letter: form.letter, date: told.date, left: here.left } } : {})} />} left={paper} middle={middle} right={booking} />
+      <Stage label={tr('Record payment')} life={<OwnLife o={o} {...(here && told && !isZero(here.pays) ? { next: { letter: form.letter, date: told.date, left: here.left } } : {})} />} left={paper} middle={middle} right={booking} />
     </fieldset>
   );
 }

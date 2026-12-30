@@ -8,6 +8,7 @@ import { Refusal } from '../../core/Pages';
 import type { BookLine, Company, Opened, Tax } from './desk';
 import type { Attached, Problem } from './settle';
 import { lifeOf, share, type Dot } from './timeline';
+import { sayDb, tr } from '../../core/lang';
 
 /** P8.10: positions only known at run time, as custom properties. */
 export const at = (vars: Record<string, string>) => (el: HTMLElement | null) => {
@@ -31,16 +32,16 @@ export function Head({ from, number, under }: { from: Who; number: string; under
 /** F4.21: the company's numbers, as each invoice carries them. */
 export function Law({ c }: { c: Company }) {
   const parts = [['ICE', c.ice], ['IF', c.if_number], ['RC', c.rc_number?.replace(/^RC\s*/i, '') ?? null], ['TP', c.tp_number]].filter(([, v]) => v).map(([k, v]) => `${k ?? ''} ${v ?? ''}`);
-  return <p className="nv-law">{[...parts, ...(c.capital ? [`capital ${formatAmount(c.capital)}`] : [])].join(', ')}</p>;
+  return <p className="nv-law">{[...parts, ...(c.capital ? [tr`capital ${formatAmount(c.capital)}`] : [])].join(', ')}</p>;
 }
 
 /** The sums under the lines; empty while the database has not told them. */
 export function Sums({ ht, taxes, ttc, old }: { ht: Amount | null; taxes: Tax[]; ttc: Amount | null; old?: boolean }) {
   return (
-    <div className={old ? 'nv-sum ed-old' : 'nv-sum'} role="group" aria-label="Sums">
-      <div><span>Before TVA</span><span>{ht ? formatAmount(ht) : ''}</span></div>
-      {taxes.map((t) => <div key={t.label}><span>{t.label}</span><span>{formatAmount(t.amount)}</span></div>)}
-      <div className="all"><span>Total</span><span>{ttc ? formatAmount(ttc) : ''}</span></div>
+    <div className={old ? 'nv-sum ed-old' : 'nv-sum'} role="group" aria-label={tr('Sums')}>
+      <div><span>{tr('Before TVA')}</span><span>{ht ? formatAmount(ht) : ''}</span></div>
+      {taxes.map((t) => <div key={t.label}><span>{sayDb(t.label)}</span><span>{formatAmount(t.amount)}</span></div>)}
+      <div className="all"><span>{tr('Total')}</span><span>{ttc ? formatAmount(ttc) : ''}</span></div>
     </div>
   );
 }
@@ -52,7 +53,7 @@ export function Books({ lines, old, short }: { lines: BookLine[]; old?: boolean;
       <div key={i} className="nv-e"><div><span>{l.account_no}</span><span>{formatAmount(l[s])}</span></div><small title={l.account}>{l.account}{l.tax_code ? `, ${l.tax_code}` : ''}</small></div>
     ))}</div>
   );
-  return <div className={`nv-t2${short ? ' short' : ''}${old ? ' ed-old' : ''}`} role="group" aria-label="Lines of its entry">{side('Debit', 'debit')}<i aria-hidden="true"></i>{side('Credit', 'credit')}</div>;
+  return <div className={`nv-t2${short ? ' short' : ''}${old ? ' ed-old' : ''}`} role="group" aria-label={tr('Lines of its entry')}>{side(tr('Debit'), 'debit')}<i aria-hidden="true"></i>{side(tr('Credit'), 'credit')}</div>;
 }
 
 /** The round mark between the paper and what it books; `open`: something is left, and not late. */
@@ -78,8 +79,8 @@ export function Life({ made, dueOn, dueNote, bar }: {
       <div className="nv-rail">
         <div className={bar ? (bar.late === null ? 'nv-bar' : 'nv-bar late') : 'nv-bar draft'}>{bar?.next ? <i className="next"></i> : null}{bar ? <i></i> : null}</div>
         {bar && bar.end > bar.due ? <div className={bar.late === null ? 'nv-over after' : 'nv-over'}></div> : null}
-        {bar?.dots.map((d) => <span key={d.letter} className="nv-dot" title={`${formatAmount(d.amount)} on ${formatDate(d.date)}, letter ${d.letter}`} ref={at({ '--at': pc(d.x) })}>{d.letter}</span>)}
-        {bar?.next ? <span className="nv-dot next" title={`This payment, letter ${bar.next.letter}`} ref={at({ '--at': pc(bar.next.x) })}>{bar.next.letter}</span> : null}
+        {bar?.dots.map((d) => <span key={d.letter} className="nv-dot" title={tr`${formatAmount(d.amount)} on ${formatDate(d.date)}, letter ${d.letter}`} ref={at({ '--at': pc(d.x) })}>{d.letter}</span>)}
+        {bar?.next ? <span className="nv-dot next" title={tr`This payment, letter ${bar.next.letter}`} ref={at({ '--at': pc(bar.next.x) })}>{bar.next.letter}</span> : null}
         {bar?.late ? <span className="nv-days">{bar.late}</span> : null}
       </div>
     </div>
@@ -91,8 +92,8 @@ export function OwnLife({ o, next }: { o: Opened; next?: { letter: string; date:
   const letters = o.settled_by.flatMap((s) => (s.letter === null ? [] : [{ letter: s.letter, date: s.date, amount: s.amount }]));
   const l = lifeOf({ date: o.date, due: o.due, as_of: o.as_of, late: o.late, dots: [...letters.map((d) => d.date), ...(next ? [next.date] : [])] });
   return (
-    <Life made={day(o.date)} dueOn={day(o.due)} dueNote={o.entry ? ' due' : o.days === o.terms ? ` due, their ${o.terms} days` : ` due, in ${o.days} days`}
-      bar={o.entry ? { due: l.due, end: l.end, paid: o.total ? share(o.settled, o.total) : 0, late: o.late === null ? null : `${plural(o.late, 'day', 'days')} late`, dots: letters.map((d) => ({ ...d, x: l.at(d.date) })),
+    <Life made={day(o.date)} dueOn={day(o.due)} dueNote={o.entry ? tr(' due') : o.days === o.terms ? tr` due, their ${o.terms} days` : tr` due, in ${o.days} days`}
+      bar={o.entry ? { due: l.due, end: l.end, paid: o.total ? share(o.settled, o.total) : 0, late: o.late === null ? null : tr`${plural(o.late, 'day', 'days')} late`, dots: letters.map((d) => ({ ...d, x: l.at(d.date) })),
         ...(next && o.total ? { next: { letter: next.letter, x: l.at(next.date), fills: 100 - share(next.left, o.total) } } : {}) } : null} />
   );
 }
@@ -100,21 +101,21 @@ export function OwnLife({ o, next }: { o: Opened; next?: { letter: string; date:
 /** What the database says of what is typed: what stops it, what it warns of; or why it refused it. */
 export function Problems({ refused, problems }: { refused: Said | null; problems: Problem[] }) {
   if (refused) return <Refusal sentence={refused.sentence} code={refused.code} />;
-  return problems.length ? <ul className="nv-todo">{problems.map((p) => <li key={p.message} className={p.severity}>{p.message}{p.code ? <small>{p.code}</small> : null}</li>)}</ul> : null;
+  return problems.length ? <ul className="nv-todo">{problems.map((p) => <li key={p.message} className={p.severity}>{sayDb(p.message)}{p.code ? <small>{p.code}</small> : null}</li>)}</ul> : null;
 }
 
 /** C7.19: a draft is discarded with its reason, not required. */
 export function DiscardCard({ busy, refused, onCancel, onDiscard }: { busy: boolean; refused: Said | null; onCancel: () => void; onDiscard: (reason: string) => void }) {
   const [why, setWhy] = useState('');
   return (
-    <article className="nv-card" aria-label="Discard">
+    <article className="nv-card" aria-label={tr('Discard')}>
       <div className="reason nv-reason">
-        <label className="reason-label" htmlFor="nv-discard">Why discard it (optional)</label>
+        <label className="reason-label" htmlFor="nv-discard">{tr('Why discard it (optional)')}</label>
         <textarea id="nv-discard" value={why} autoFocus onChange={(e) => { setWhy(e.target.value); }}></textarea>
         {refused ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
         <div className="sel-actions">
-          <button type="button" className="j-out" onClick={onCancel}>Cancel</button>
-          <button type="button" className="j-outv" disabled={busy} onClick={() => { onDiscard(why); }}>Discard</button>
+          <button type="button" className="j-out" onClick={onCancel}>{tr('Cancel')}</button>
+          <button type="button" className="j-outv" disabled={busy} onClick={() => { onDiscard(why); }}>{tr('Discard')}</button>
         </div>
       </div>
     </article>
@@ -133,13 +134,13 @@ export function Attach({ label, doc, saved, held, onDoc }: { label: string; doc:
       if (session !== currentEpoch()) return;
       setState({ busy: false, refused: null });
       onDoc({ id, name: file.name });
-    }, (e: unknown) => { setState({ busy: false, refused: said(e, 'The file did not arrive: attach it again') }); });
+    }, (e: unknown) => { setState({ busy: false, refused: said(e, tr('The file did not arrive: attach it again')) }); });
   };
   return (
     <div className="nv-file">
       {doc ? <div className="ed-doc"><ClipIcon /><span>{doc.name}</span>
-        {saved ? null : <button type="button" className="ed-x" aria-label={`Take off ${doc.name}`} disabled={held} onClick={() => { onDoc(null); }}><CrossIcon /></button>}</div>
-        : <label className="nv-add nv-send"><PlusIcon />{state.busy ? 'Sending' : label}
+        {saved ? null : <button type="button" className="ed-x" aria-label={tr`Take off ${doc.name}`} disabled={held} onClick={() => { onDoc(null); }}><CrossIcon /></button>}</div>
+        : <label className="nv-add nv-send"><PlusIcon />{state.busy ? tr('Sending') : label}
           <input type="file" accept={FILES} disabled={held || state.busy} onChange={(e) => { send(e.target.files?.[0]); e.target.value = ''; }} /></label>}
       {state.refused ? <Refusal sentence={state.refused.sentence} code={state.refused.code} /> : null}
     </div>

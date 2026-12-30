@@ -1,6 +1,7 @@
 // P9.8: the mockup's clock and controls around its ink drawing (ink.js), line for line, with what the page adds itself
 // removed when it goes: listeners, timers, the frame loop and the film.
 import { onFilm, renderer, type Stage } from './ink.js';
+import { tr } from '../lang';
 
 export type InkParts = {
   page: HTMLElement; login: HTMLElement; canvas: HTMLCanvasElement; movie: HTMLVideoElement; still: HTMLImageElement;
@@ -21,8 +22,8 @@ export function startInk(el: InkParts): () => void {
 
   function controls() {
     page.classList.toggle('stopped', !running);
-    const label = running ? 'Pause' : 'Play';
-    button.title = `${label} (Space)`; button.setAttribute('aria-label', label);
+    const label = running ? tr('Pause') : tr('Play');
+    button.title = tr`${label} (Space)`; button.setAttribute('aria-label', label);
   }
   function wake() {
     page.classList.add('awake'); clearTimeout(awakeTimer);

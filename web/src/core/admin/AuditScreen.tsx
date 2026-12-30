@@ -16,6 +16,7 @@ import { barAt, look, slots, GROUPS, type Bar, type Strip } from './strip';
 import { clock, done, words } from './words';
 import '../page/stage.css';
 import './admin.css';
+import { tr } from '../lang';
 
 type Side = Record<string, unknown> | null;
 type Row = {
@@ -45,7 +46,7 @@ export function moved(before: Side, after: Side): { field: string; was: string; 
 /** F1.28: where the Journal shows it. */
 function Place({ args }: { args: { draft_id: string } | { entry_id: string } }) {
   const place = useRpc<{ row: string; date: IsoDate; ref: string | null } | null>('core', 'entry_place', args);
-  return place ? <Link className="pg-link" to="/journal" state={{ row: place.row, date: place.date } satisfies At}>{`Open ${place.ref ?? 'it'}`}</Link> : null;
+  return place ? <Link className="pg-link" to="/journal" state={{ row: place.row, date: place.date } satisfies At}>{place.ref ? tr`Open ${place.ref}` : tr('Open it')}</Link> : null;
 }
 
 const BLANK = { user: '', action: '', object_type: '', object_id: '', from: '', to: '', id: '' };
@@ -68,9 +69,9 @@ export function AuditScreen({ session }: { session: Session }) {
   const count = (g: (typeof GROUPS)[number]) => (g.key === 'all' ? Object.values(strip?.counts ?? {}).reduce((a, b) => a + b, 0) : g.categories.reduce((n, c) => n + (strip?.counts[c] ?? 0), 0));
   const read = async (s: Stamp): Promise<Doc> => {
     const all = await everyRow<Row>('audit_page', { ...sent, until: s.generated_at });
-    return { title: 'Audit extract', subtitle: Object.entries(sent).map(([k, v]) => `${words(k)}: ${say(v)}`).join(', '), tables: [{ name: 'Audit extract',
-      columns: [{ title: 'No.', kind: 'count', share: 0.8 }, { title: 'Time', kind: 'text', share: 1.7 }, { title: 'Who', kind: 'text', share: 2 }, { title: 'Action', kind: 'text', share: 2 }, { title: 'About', kind: 'text', share: 2.6 },
-        { title: 'Reason', kind: 'text', share: 2 }, { title: 'Changes', kind: 'text', share: 5 }],
+    return { title: tr('Audit extract'), subtitle: Object.entries(sent).map(([k, v]) => `${words(k)}: ${say(v)}`).join(', '), tables: [{ name: tr('Audit extract'),
+      columns: [{ title: tr('No.'), kind: 'count', share: 0.8 }, { title: tr('Time'), kind: 'text', share: 1.7 }, { title: tr('Who'), kind: 'text', share: 2 }, { title: tr('Action'), kind: 'text', share: 2 }, { title: tr('About'), kind: 'text', share: 2.6 },
+        { title: tr('Reason'), kind: 'text', share: 2 }, { title: tr('Changes'), kind: 'text', share: 5 }],
       rows: all.map((r) => ({ cells: [String(r.id), formatStamp(r.at), r.user ?? r.user_email, words(r.action), [words(r.object_type), r.object_id].filter(Boolean).join(' '), r.reason,
         changes(r.before, r.after).map((c) => `${c.field}: ${c.was === '' ? '' : `${c.was} → `}${c.is === '' ? 'nothing' : c.is}`).join('; ')] })) }] };
   };
@@ -81,43 +82,43 @@ export function AuditScreen({ session }: { session: Session }) {
   const total = groups[0] ? count(groups[0]) : 0;
   const start = () => { setUpto(null); setPicked(null); };
   const change = (more: Partial<typeof BLANK>) => { set(more); start(); };
-  const on = { who: [typed.user, typed.action, typed.object_type, typed.object_id].filter(Boolean).join(' '), when: [typed.from, typed.to].filter(Boolean).join(' to ') };
+  const on = { who: [typed.user, typed.action, typed.object_type, typed.object_id].filter(Boolean).join(' '), when: [typed.from, typed.to].filter(Boolean).join(tr(' to ')) };
   const button = (k: keyof typeof on, name: string) => <button type="button" className="st-o" data-pops aria-pressed={on[k] !== ''} title={on[k] || undefined} onClick={() => { setOpen(open === k ? null : k); }}>{name}</button>;
   return (
     <>
-      <Header title="Audit" headline={strip ? plural(total, 'action', 'actions') : ''} />
+      <Header title={tr('Audit')} headline={strip ? plural(total, 'action', 'actions') : ''} />
       <div className="st-bar">
-        <div className="st-tabs" role="group" aria-label="Which actions">{groups.map((g) => <button key={g.key} type="button" aria-pressed={group === g.key} onClick={() => { setGroup(g.key); start(); }}>{`${g.name} ${count(g)}`}</button>)}</div>
+        <div className="st-tabs" role="group" aria-label={tr('Which actions')}>{groups.map((g) => <button key={g.key} type="button" aria-pressed={group === g.key} onClick={() => { setGroup(g.key); start(); }}>{`${tr(g.name)} ${count(g)}`}</button>)}</div>
         <div className="st-acts ad-tools">
-          {typed.id ? <button type="button" className="st-o" aria-pressed="true" title="Show every row" onClick={() => { change({ id: '' }); }}>{`Only row ${typed.id} ×`}</button> : <>{button('who', 'Who')}{button('when', 'When')}</>}
+          {typed.id ? <button type="button" className="st-o" aria-pressed="true" title={tr('Show every row')} onClick={() => { change({ id: '' }); }}>{tr`Only row ${typed.id} ×`}</button> : <>{button('who', tr('Who'))}{button('when', tr('When'))}</>}
           {/* F11.21 */}
-          {session.role === 'auditor' ? <ExportButtons files={[{ label: 'Audit extract', kind: 'audit_extract', params: { ...span, filters: sent }, exts: ['pdf', 'xlsx'], read }]} /> : null}
+          {session.role === 'auditor' ? <ExportButtons files={[{ label: tr('Audit extract'), kind: 'audit_extract', params: { ...span, filters: sent }, exts: ['pdf', 'xlsx'], read }]} /> : null}
           {open ? (
-            <Pop label={open === 'who' ? 'Who' : 'When'} className="ad-ask" title={open === 'who' ? 'Who did what' : 'When'} onClose={() => { setOpen(null); }}>
+            <Pop label={open === 'who' ? tr('Who') : tr('When')} className="ad-ask" title={open === 'who' ? tr('Who did what') : tr('When')} onClose={() => { setOpen(null); }}>
               <div className="pg-fields">
                 {open === 'who' ? (
                   <>
-                    <Field label="Name or email" type="search" size="w" value={typed.user} onChange={(user) => { change({ user }); }} />
-                    <Field label="Action" size="w" value={typed.action} placeholder="validate" onChange={(action) => { change({ action }); }} />
-                    <Field label="About" size="s" value={typed.object_type} placeholder="party" onChange={(object_type) => { change({ object_type }); }} />
-                    <Field label="Its id" size="s" value={typed.object_id} onChange={(object_id) => { change({ object_id }); }} />
+                    <Field label={tr('Name or email')} type="search" size="w" value={typed.user} onChange={(user) => { change({ user }); }} />
+                    <Field label={tr('Action')} size="w" value={typed.action} placeholder="validate" onChange={(action) => { change({ action }); }} />
+                    <Field label={tr('About')} size="s" value={typed.object_type} placeholder="party" onChange={(object_type) => { change({ object_type }); }} />
+                    <Field label={tr('Its id')} size="s" value={typed.object_id} onChange={(object_id) => { change({ object_id }); }} />
                   </>
                 ) : (
                   <>
-                    <Field label="From" size="s" placeholder="dd/mm/yyyy" value={typed.from} invalid={dateArg(typed.from) === undefined} onChange={(from) => { change({ from }); }} />
-                    <Field label="To" size="s" placeholder="dd/mm/yyyy" value={typed.to} invalid={dateArg(typed.to) === undefined} onChange={(to) => { change({ to }); }} />
+                    <Field label={tr('From')} size="s" placeholder={tr('dd/mm/yyyy')} value={typed.from} invalid={dateArg(typed.from) === undefined} onChange={(from) => { change({ from }); }} />
+                    <Field label={tr('To')} size="s" placeholder={tr('dd/mm/yyyy')} value={typed.to} invalid={dateArg(typed.to) === undefined} onChange={(to) => { change({ to }); }} />
                   </>
                 )}
               </div>
-              {on[open] ? <div className="pg-acts"><button type="button" className="j-out" onClick={() => { change(open === 'who' ? { user: '', action: '', object_type: '', object_id: '' } : { from: '', to: '' }); }}>Clear</button></div> : null}
+              {on[open] ? <div className="pg-acts"><button type="button" className="j-out" onClick={() => { change(open === 'who' ? { user: '', action: '', object_type: '', object_id: '' } : { from: '', to: '' }); }}>{tr('Clear')}</button></div> : null}
             </Pop>
           ) : null}
         </div>
       </div>
-      <section className="st-card ad-strip" aria-label="Every action" aria-busy={answer === undefined}>
-        {bars.length && at ? <Bars bars={bars} at={at} onPick={(b) => { setPicked(b[0]); }} /> : strip ? <p className="pg-soft">Nothing matches.</p> : null}
-        {strip?.before ? <button type="button" className="ad-turn" aria-label="Older actions" onClick={() => { setUpto(strip.before); setPicked(strip.before); }}><BackIcon /></button> : null}
-        {strip?.after && upto !== null ? <button type="button" className="ad-turn next" aria-label="Newer actions" onClick={() => { setUpto(strip.after); setPicked(null); }}><ForwardIcon /></button> : null}
+      <section className="st-card ad-strip" aria-label={tr('Every action')} aria-busy={answer === undefined}>
+        {bars.length && at ? <Bars bars={bars} at={at} onPick={(b) => { setPicked(b[0]); }} /> : strip ? <p className="pg-soft">{tr('Nothing matches.')}</p> : null}
+        {strip?.before ? <button type="button" className="ad-turn" aria-label={tr('Older actions')} onClick={() => { setUpto(strip.before); setPicked(strip.before); }}><BackIcon /></button> : null}
+        {strip?.after && upto !== null ? <button type="button" className="ad-turn next" aria-label={tr('Newer actions')} onClick={() => { setUpto(strip.after); setPicked(null); }}><ForwardIcon /></button> : null}
       </section>
       {at ? <Opened id={at[0]} books={session.role !== 'sysadmin'} /> : null}
     </>
@@ -140,7 +141,7 @@ function Bars({ bars, at, onPick }: { bars: Bar[]; at: Bar; onPick: (b: Bar) => 
   const mark = Math.max(8.1, wide + 4);
   const x = n * pitch + wide / 2;
   return (
-    <svg viewBox={`0 0 ${WIDE} ${TALL}`} preserveAspectRatio="none" tabIndex={0} role="slider" aria-label="Actions, in their order" aria-valuemin={1} aria-valuemax={bars.length} aria-valuenow={n + 1} aria-valuetext={`Row ${at[0]}, ${done(at[2])}`}
+    <svg viewBox={`0 0 ${WIDE} ${TALL}`} preserveAspectRatio="none" tabIndex={0} role="slider" aria-label={tr('Actions, in their order')} aria-valuemin={1} aria-valuemax={bars.length} aria-valuenow={n + 1} aria-valuetext={tr`Row ${at[0]}, ${done(at[2])}`}
       onPointerDown={(e) => { drag.current = true; e.currentTarget.setPointerCapture(e.pointerId); near(e); }} onPointerMove={(e) => { if (drag.current) near(e); }} onPointerUp={() => { drag.current = false; }} onPointerCancel={() => { drag.current = false; }}
       onKeyDown={(e) => {
         const to = { ArrowLeft: n - 1, ArrowRight: n + 1, Home: 0, End: bars.length - 1, PageUp: n - 10, PageDown: n + 10 }[e.key];
@@ -169,17 +170,17 @@ function Opened({ id, books }: { id: number; books: boolean }) {
   const place = !books || r.object_id === null ? null : r.object_type === 'entry' && /^\d+$/.test(r.object_id) ? { entry_id: r.object_id } : r.object_type === 'draft_entry' ? { draft_id: r.object_id } : null;
   const { day, time } = clock(r.at);
   const who = r.user ?? r.user_email;
-  const side = (k: 'was' | 'is') => list.map((c) => <div key={c.field}><dt>{c.field}</dt><dd className={c[k].length > 26 ? 'long' : undefined}>{c[k] === '' ? 'Nothing' : c[k]}</dd></div>);
+  const side = (k: 'was' | 'is') => list.map((c) => <div key={c.field}><dt>{c.field}</dt><dd className={c[k].length > 26 ? 'long' : undefined}>{c[k] === '' ? tr('Nothing') : c[k]}</dd></div>);
   return (
-    <section className="st-card ad-open" aria-label={`Row ${r.id}`} aria-busy={page === undefined}>
-      <div className="ad-side before"><h2>Before</h2><div className="ad-fields" ref={was} tabIndex={list.length > 5 ? 0 : undefined} onScroll={(e) => { follow(is.current, e.currentTarget); }}><dl>{side('was')}</dl>{list.length ? null : <p>{r.category === 'refusal' ? 'It was refused' : 'No field changed'}</p>}</div></div>
+    <section className="st-card ad-open" aria-label={tr`Row ${r.id}`} aria-busy={page === undefined}>
+      <div className="ad-side before"><h2>{tr('Before')}</h2><div className="ad-fields" ref={was} tabIndex={list.length > 5 ? 0 : undefined} onScroll={(e) => { follow(is.current, e.currentTarget); }}><dl>{side('was')}</dl>{list.length ? null : <p>{r.category === 'refusal' ? tr('It was refused') : tr('No field changed')}</p>}</div></div>
       <div className="ad-between">
         <i className={r.category === 'refusal' ? 'ad-node bad' : 'ad-node'}><NotEqualsIcon size={30} /></i><b>{done(r.action)}</b>
-        <span className="ad-by" aria-hidden="true">{who ? initials(who) : 'S'}</span><strong>{r.user ? firstName(r.user) : who ?? 'The system'}</strong>
-        <span data-mask>{`${day.slice(0, 5)} at ${time}`}</span><span className="pg-mono">{`Row ${r.id}`}</span>
+        <span className="ad-by" aria-hidden="true">{who ? initials(who) : 'S'}</span><strong>{r.user ? firstName(r.user) : who ?? tr('The system')}</strong>
+        <span data-mask>{tr`${day.slice(0, 5)} at ${time}`}</span><span className="pg-mono">{tr`Row ${r.id}`}</span>
         {r.reason ? <q>{r.reason}</q> : null}{place ? <Place args={place} /> : null}
       </div>
-      <div className="ad-side after"><h2>After</h2><div className="ad-fields" ref={is} onScroll={(e) => { follow(was.current, e.currentTarget); }}><dl>{list.length ? side('is') : ([['As', words(r.role)], ['From', r.ip], ['About', words(r.object_type)], ['Its id', r.object_id]] as const).map(([k, v]) => (v ? <div key={k}><dt>{k}</dt><dd className={v.length > 26 ? 'long' : undefined}>{v}</dd></div> : null))}</dl></div>
+      <div className="ad-side after"><h2>{tr('After')}</h2><div className="ad-fields" ref={is} onScroll={(e) => { follow(was.current, e.currentTarget); }}><dl>{list.length ? side('is') : ([[tr('As'), words(r.role)], [tr('From#place'), r.ip], [tr('About'), words(r.object_type)], [tr('Its id'), r.object_id]] as const).map(([k, v]) => (v ? <div key={k}><dt>{k}</dt><dd className={v.length > 26 ? 'long' : undefined}>{v}</dd></div> : null))}</dl></div>
         {list.length ? <p className="ad-about">{[words(r.role), r.ip, [words(r.object_type), r.object_id].filter(Boolean).join(' ')].filter(Boolean).join(', ')}</p> : null}</div>
     </section>
   );

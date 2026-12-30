@@ -3,6 +3,7 @@ import { act, useBusy, useOutcome, type Said } from '../api/action';
 import { Refusal } from '../Pages';
 import '../journal/journal.css';
 import './page.css';
+import { tr } from '../lang';
 
 // P7.12: the pages the mockup does not have are made of these: a card, a table, a field, a mark, a question.
 
@@ -75,7 +76,7 @@ export function Form({ label, submit, busy, ready, refused, onSubmit, onCancel, 
       <div className="pg-fields">{children}</div>
       {refused ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
       <div className="pg-acts">
-        {onCancel ? <button type="button" className="j-out" onClick={onCancel}>Cancel</button> : null}
+        {onCancel ? <button type="button" className="j-out" onClick={onCancel}>{tr('Cancel')}</button> : null}
         <button type="submit" className="j-outv" disabled={!ready || busy}>{submit}</button>
       </div>
     </form>

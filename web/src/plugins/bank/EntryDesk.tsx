@@ -10,6 +10,7 @@ import { Refusal } from '../../core/Pages';
 import { vars } from '../../core/page/stage';
 import { fit, written } from './desk';
 import type { Row, StatementRow } from './types';
+import { sayDb, tr } from '../../core/lang';
 
 type Booked = { account_no: string; account: string; tax_code: string | null; debit: Amount; credit: Amount };
 /** F5.45: bank.line_entry(): `draft`, as core.draft_save takes it. */
@@ -24,7 +25,7 @@ export const entries = keep<Typed>();
 /** F5.45: an entry for a line nothing explains: the bank's side is known already; the other is cut out beside it as it is typed. */
 export function EntryDesk(p: Props) {
   const form = useRpc<Form>('core', 'draft_form');
-  return form ? <Fields form={form} {...p} /> : <section className="st-card bk-entry" aria-busy="true" aria-label="Opening"></section>;
+  return form ? <Fields form={form} {...p} /> : <section className="st-card bk-entry" aria-busy="true" aria-label={tr('Opening')}></section>;
 }
 
 const TALL = 288;
@@ -58,42 +59,42 @@ function Fields({ form, r, near, bank, busy, refused, onSend, onLeave }: Props &
   const rates = form.tax_codes.flatMap((c) => { const name = usual(c.label); return name ? [{ code: c.code, name }] : []; }).sort((a, b) => parseInt(a.name, 10) - parseInt(b.name, 10));
   const others = form.tax_codes.filter((c) => usual(c.label) === null);
   const other = others.some((c) => c.code === tax);
-  const taxName = (code: string | null) => { const l = form.tax_codes.find((c) => c.code === code)?.label ?? ''; return usual(l) ? l : `TVA ${code ?? ''}`; };
+  const taxName = (code: string | null) => { const l = form.tax_codes.find((c) => c.code === code)?.label ?? ''; return usual(l) ? l : tr`TVA ${code ?? ''}`; };
   const amount = formatAmount(r.amount, true);
   const even = whole && told !== null && check.refused === null;
   const sum = main ? formatAmount(amountOf(main)) : '\u00a0';
   return (
-    <form className="st-card bk-entry" aria-label={`Entry for ${r.label}`} onSubmit={(e) => { e.preventDefault(); if (even && check.fresh && !busy) onSend(told.draft); }}>
+    <form className="st-card bk-entry" aria-label={tr`Entry for ${r.label}`} onSubmit={(e) => { e.preventDefault(); if (even && check.fresh && !busy) onSend(told.draft); }}>
       <i className="bk-mid-line" aria-hidden="true"></i>
-      <h2 className="left">Statement</h2><h2 className="right">Your books</h2>
+      <h2 className="left">{tr('Statement')}</h2><h2 className="right">{tr('Your books')}</h2>
       <div className="bk-cutting">
         <div className="bk-why">{why ? <Refusal sentence={why.sentence} code={why.code} /> : null}</div>
         <div className="bk-block ink"><span><span>{formatDate(r.date)}</span><b>{r.label}</b></span><strong className={fit(amount, 9, 12)}>{amount}</strong></div>
-        <span className={even ? 'bk-knot even' : 'bk-knot ne'} role="img" aria-label={even ? 'In sync' : 'Out of sync'}>{even ? '=' : '≠'}</span>
+        <span className={even ? 'bk-knot even' : 'bk-knot ne'} role="img" aria-label={even ? tr('In sync') : tr('Out of sync')}>{even ? '=' : '≠'}</span>
         <div className={check.fresh || !args ? 'bk-halves' : 'bk-halves old'}>
           {main ? <div className="bk-block half main"><span title={main.account}>{`${main.account_no} ${main.account}`}</span><strong className={fit(sum, 12, 15)}>{sum}</strong></div>
-            : <div className="bk-block half asks"><span>Which account?</span></div>}
+            : <div className="bk-block half asks"><span>{tr('Which account?')}</span></div>}
           {main && vat ? <div className="bk-block half vat" ref={vars({ '--h': `${taxHeight(amountOf(vat), r.amount)}px` })}><span>{`${vat.account_no} ${taxName(vat.tax_code)}`}</span><strong>{formatAmount(amountOf(vat))}</strong></div> : null}
         </div>
         <div className="bk-typing">
-          <label htmlFor="bk-acc">Account</label>
+          <label htmlFor="bk-acc">{tr('Account')}</label>
           <Combo id="bk-acc" className="bk-line bk-no" value={account} options={accounts} autoFocus={account.id === null} onChange={(x) => { change({ account: x }); }} />
-          <span className={known || account.text.trim() === '' ? 'bk-named' : 'bk-named wrong'}>{known?.label ?? (account.text.trim() === '' ? '' : 'No account by that number')}</span>
+          <span className={known || account.text.trim() === '' ? 'bk-named' : 'bk-named wrong'}>{known?.label ?? (account.text.trim() === '' ? '' : tr('No account by that number'))}</span>
           <span className="st-gap"></span>
-          {needs ? <><label htmlFor="bk-whose">Whose</label><Combo id="bk-whose" className="bk-line bk-word" value={party} options={parties} onChange={(x) => { change({ party: x }); }} /></> : null}
-          {taxed ? <><span id="bk-tva">TVA in it</span>
+          {needs ? <><label htmlFor="bk-whose">{tr('Whose')}</label><Combo id="bk-whose" className="bk-line bk-word" value={party} options={parties} onChange={(x) => { change({ party: x }); }} /></> : null}
+          {taxed ? <><span id="bk-tva">{tr('TVA in it')}</span>
             <div className="bk-rates" role="group" aria-labelledby="bk-tva">
-              <button type="button" aria-pressed={tax === null} onClick={() => { change({ tax: null }); }}>None</button>
+              <button type="button" aria-pressed={tax === null} onClick={() => { change({ tax: null }); }}>{tr('None')}</button>
               {rates.map((c) => <button key={c.code} type="button" aria-pressed={tax === c.code} onClick={() => { change({ tax: c.code }); }}>{c.name}</button>)}
-              {others.length ? <select aria-label="Another TVA code" className={other ? 'on' : undefined} value={other ? tax ?? '' : ''} onChange={(e) => { if (e.target.value !== '') change({ tax: e.target.value }); }}>
-                <option value="" hidden>Other</option>{others.map((c) => <option key={c.code} value={c.code}>{`${c.code}, ${c.label}`}</option>)}</select> : null}
+              {others.length ? <select aria-label={tr('Another TVA code')} className={other ? 'on' : undefined} value={other ? tax ?? '' : ''} onChange={(e) => { if (e.target.value !== '') change({ tax: e.target.value }); }}>
+                <option value="" hidden>{tr('Other')}</option>{others.map((c) => <option key={c.code} value={c.code}>{`${c.code}, ${sayDb(c.label)}`}</option>)}</select> : null}
             </div></> : null}
           <span className="st-gap"></span>
-          <label htmlFor="bk-label">Label</label>
+          <label htmlFor="bk-label">{tr('Label')}</label>
           <input id="bk-label" className="bk-line bk-word" value={label} onChange={(e) => { change({ label: e.target.value }); }} />
         </div>
       </div>
-      <div className="bk-send"><span><button type="submit" className="st-v" disabled={!even || !check.fresh || busy}>Submit the entry</button><button type="button" className="st-o" onClick={() => { entries.drop(key); onLeave(); }}>Cancel</button></span></div>
+      <div className="bk-send"><span><button type="submit" className="st-v" disabled={!even || !check.fresh || busy}>{tr('Submit the entry')}</button><button type="button" className="st-o" onClick={() => { entries.drop(key); onLeave(); }}>{tr('Cancel')}</button></span></div>
       <div className="bk-near">{near.map((n) => <Near key={`${n.side}${n.id}`} r={n} />)}</div>
     </form>
   );
@@ -107,10 +108,10 @@ function Near({ r }: { r: Row }) {
   const likely = m?.kind === 'entry' || m?.kind === 'draft';
   return (
     <div className="bk-near-row">
-      {r.side === 'statement' ? said(formatDate(r.date), r.label) : <div><em>Not on the statement yet</em></div>}
+      {r.side === 'statement' ? said(formatDate(r.date), r.label) : <div><em>{tr('Not on the statement yet')}</em></div>}
       <span className={likely || r.side === 'books' ? 'bk-dot-mark asks' : 'bk-dot-mark ne'} aria-hidden="true">{likely || r.side === 'books' ? '?' : '≠'}</span>
-      {r.side === 'books' ? said(formatDate(r.date), r.ref) : m?.kind === 'entry' ? said(formatDate(m.date), m.ref) : m?.kind === 'draft' ? said(`${formatDate(m.date)}, draft`, m.ref ?? m.label)
-        : <div><em>{m?.kind === 'invoice' ? `Pays ${m.ref}` : 'Nothing in your books'}</em></div>}
+      {r.side === 'books' ? said(formatDate(r.date), r.ref) : m?.kind === 'entry' ? said(formatDate(m.date), m.ref) : m?.kind === 'draft' ? said(tr`${formatDate(m.date)}, draft`, m.ref ?? m.label)
+        : <div><em>{m?.kind === 'invoice' ? tr`Pays ${m.ref}` : tr('Nothing in your books')}</em></div>}
     </div>
   );
 }

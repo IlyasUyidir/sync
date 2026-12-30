@@ -1,6 +1,9 @@
 // G2.1 amounts as 2 700,00; G3.1 dates as 29/06/2025; G3.2 times in Africa/Casablanca. Formatting only: no arithmetic (P8.3).
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
-  'November', 'December'] as const;
+import { currentLang, msg, tr } from './lang';
+
+const MONTHS = [msg('January'), msg('February'), msg('March'), msg('April'), msg('May'), msg('June'), msg('July'), msg('August'), msg('September'), msg('October'),
+  msg('November'), msg('December')] as const;
+const SHORT = [msg('Jan'), msg('Feb'), msg('Mar'), msg('Apr'), msg('May'), msg('Jun'), msg('Jul'), msg('Aug'), msg('Sep'), msg('Oct'), msg('Nov'), msg('Dec')] as const;
 
 /** A date as the database sends it: yyyy-mm-dd. */
 export type IsoDate = string & { readonly __isoDate: unique symbol };
@@ -21,7 +24,12 @@ export function formatDate(d: IsoDate): string {
 export function monthName(d: IsoDate): string {
   const name = MONTHS[Number(parts(d)[1]) - 1];
   if (name === undefined) throw new Error(`not a date: ${d}`);
-  return name;
+  return tr(name);
+}
+
+/** The month on a narrow place: Jun. */
+export function shortMonth(d: IsoDate): string {
+  return tr(SHORT[Number(parts(d)[1]) - 1] ?? '');
 }
 
 export function monthYear(d: IsoDate): string {
@@ -71,5 +79,5 @@ export function formatStamp(iso: string): string {
 }
 
 export function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
+  return `${n} ${tr(n === 1 || (n === 0 && currentLang() === 'fr') ? one : many)}`;
 }

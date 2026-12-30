@@ -9,6 +9,7 @@ import { follow, groupName, under, type Account } from './chart';
 import { useCore, useKept } from './core';
 import { Line } from '../page/stage';
 import { Bar, Changes, Save, useHeadline, Why } from './frame';
+import { sayDb, tr } from '../lang';
 
 const ADD = 'account-add';
 const SAVE = 'account-save';
@@ -23,7 +24,7 @@ export function Accounts({ session }: { session: Session }) {
   const list = useKept(useRpc<Account[]>('core', 'account_list'));
   // the templates are the Finance manager's (F1.15)
   const core = useCore(session.role === 'finance_manager');
-  useHeadline(list ? `${list.length} accounts` : '');
+  useHeadline(list ? tr`${list.length} accounts` : '');
   return list ? <Chart all={list} templates={(core?.templates ?? []).filter((t) => t.active)} /> : null;
 }
 
@@ -40,21 +41,21 @@ function Chart({ all, templates }: { all: Account[]; templates: { code: string; 
   const tail = path.slice(4);
   return (
     <>
-      <Bar><div className="st-line st-search short"><div className="st-write"><input type="search" aria-label="Number or name" placeholder="Number or name" value={search} onChange={(e) => { setSearch(e.target.value); }} /></div></div></Bar>
+      <Bar><div className="st-line st-search short"><div className="st-write"><input type="search" aria-label={tr('Number or name')} placeholder={tr('Number or name')} value={search} onChange={(e) => { setSearch(e.target.value); }} /></div></div></Bar>
       <Changes types={['account']} id={account && !adding ? account.number : null} />
       <Why refused={refused(ADD) ?? refused(SAVE) ?? refused(ACTIVE)} />
-      <section className="st-card st-chart" aria-label="Accounts">
+      <section className="st-card st-chart" aria-label={tr('Accounts')}>
         {t !== '' ? (
           <>
             <div className="st-found">{found.slice(0, MOST).map((a) => <button key={a.number} type="button" className={`st-row${a.active ? '' : ' off'}`} aria-pressed={a.number === path} onClick={() => { go(a.number); setSearch(''); }}><b>{a.number}</b><span title={a.label}>{a.label}</span></button>)}</div>
-            {found.length === 0 ? <p className="pg-soft">No account by that number or name.</p> : found.length > MOST ? <p className="st-rest">{`The first ${MOST} of ${found.length}.`}</p> : null}
+            {found.length === 0 ? <p className="pg-soft">{tr('No account by that number or name.')}</p> : found.length > MOST ? <p className="st-rest">{tr`The first ${MOST} of ${found.length}.`}</p> : null}
           </>
         ) : (
           <>
             {levels.map((n) => (
               <div key={n} className={`st-level l${n}`}>
                 <div className="st-digit" aria-hidden="true">{path[n]}</div>
-                <div className="st-rows" role="group" aria-label={['Class', 'Second digit', 'Third digit', 'Account'][n]}>{under(all, path.slice(0, n), path).map((r) => (
+                <div className="st-rows" role="group" aria-label={[tr('Class'), tr('Second digit'), tr('Third digit'), tr('Account')][n]}>{under(all, path.slice(0, n), path).map((r) => (
                   <button key={r.path} type="button" className={`st-row${r.active ? '' : ' off'}${r.deep ? ' deep' : ''}`} aria-pressed={r.path === (n < 3 ? path.slice(0, n + 1) : path) || (n === 3 && !r.deep && path.startsWith(r.path) && path !== r.path ? 'mixed' : false)} onClick={() => { go(r.path); }}>
                     <b>{r.digit}</b><span title={r.label}>{r.label}</span>{r.count === null ? null : <small>{r.count}</small>}
                   </button>
@@ -63,8 +64,8 @@ function Chart({ all, templates }: { all: Account[]; templates: { code: string; 
             ))}
             <div className="st-more">
               <div className="st-more-top">{tail ? <div className={tail.length > 1 ? 'st-digit tail' : 'st-digit'} aria-hidden="true">{tail}</div> : null}
-                <button type="button" className={tail ? 'st-plus thin' : 'st-plus'} aria-label="Add an account" aria-pressed={adding} onClick={() => { setAdding(true); }}><PlusIcon /></button></div>
-              <b>One more digit</b><span>{`${path}_`}</span>
+                <button type="button" className={tail ? 'st-plus thin' : 'st-plus'} aria-label={tr('Add an account')} aria-pressed={adding} onClick={() => { setAdding(true); }}><PlusIcon /></button></div>
+              <b>{tr('One more digit')}</b><span>{`${path}_`}</span>
             </div>
           </>
         )}
@@ -87,12 +88,12 @@ function One({ a, used }: { a: Account; used: { code: string; label: string }[] 
   const [first, second] = used;
   return (
     <form id="account" className="st-card st-account" aria-label={a.number} onSubmit={(e) => { e.preventDefault(); if (ready) run(SAVE, [() => rpc('core', 'account_update', { number: a.number, label: label.trim() })]); }}>
-      <Save form="account" busy={busy} ready={ready}>Save the name</Save>
+      <Save form="account" busy={busy} ready={ready}>{tr('Save the name')}</Save>
       <span className="st-number">{a.number}</span>
-      <Line label="Name" look={a.label.length > 34 ? 'label wide' : 'label'} value={label} onChange={setLabel} />
+      <Line label={tr('Name')} look={a.label.length > 34 ? 'label wide' : 'label'} value={label} onChange={setLabel} />
       <span className="st-gap"></span>
-      {first ? <><span className="pg-soft">{used.length === 1 ? 'Used by the template' : `Used by ${used.length} templates`}</span>{[first, second].map((x) => (x ? <Link key={x.code} to="/settings/templates" state={{ code: x.code }}>{x.label}</Link> : null))}</> : a.postable ? null : <span className="pg-soft">{a.active ? 'Written on its sub-accounts' : 'Inactive'}</span>}
-      <button type="button" className="st-o" disabled={busy} onClick={() => { run(ACTIVE, [() => rpc('core', 'account_update', { number: a.number, active: !a.active })]); }}>{a.active ? 'Set inactive' : 'Set active'}</button>
+      {first ? <><span className="pg-soft">{used.length === 1 ? tr('Used by the template') : tr`Used by ${used.length} templates`}</span>{[first, second].map((x) => (x ? <Link key={x.code} to="/settings/templates" state={{ code: x.code }}>{sayDb(x.label)}</Link> : null))}</> : a.postable ? null : <span className="pg-soft">{a.active ? tr('Written on its sub-accounts') : tr('Inactive')}</span>}
+      <button type="button" className="st-o" disabled={busy} onClick={() => { run(ACTIVE, [() => rpc('core', 'account_update', { number: a.number, active: !a.active })]); }}>{a.active ? tr('Set inactive') : tr('Set active')}</button>
     </form>
   );
 }
@@ -106,13 +107,13 @@ function Adding({ path, all, onDone }: { path: string; all: Account[]; onDone: (
   const taken = all.some((x) => x.number === number);
   const ready = label.trim() !== '' && !taken && /^[1-8]\d{3,7}$/.test(number);
   return (
-    <form id="account" className="st-card st-account" aria-label="New account" onSubmit={(e) => { e.preventDefault(); if (ready) run(ADD, [() => rpc('core', 'account_create', { number, label: label.trim() })], () => { onDone(number); }); }}>
-      <Save form="account" busy={busy} ready={ready}>Add the account</Save>
-      <Line label="Number" look="number" numeric autoFocus value={number} onChange={(v) => { setNumber(v.replace(/\D/g, '').slice(0, 8)); }} />
-      <Line label="Name" look="label" value={label} onChange={setLabel} />
+    <form id="account" className="st-card st-account" aria-label={tr('New account')} onSubmit={(e) => { e.preventDefault(); if (ready) run(ADD, [() => rpc('core', 'account_create', { number, label: label.trim() })], () => { onDone(number); }); }}>
+      <Save form="account" busy={busy} ready={ready}>{tr('Add the account')}</Save>
+      <Line label={tr('Number')} look="number" numeric autoFocus value={number} onChange={(v) => { setNumber(v.replace(/\D/g, '').slice(0, 8)); }} />
+      <Line label={tr('Name')} look="label" value={label} onChange={setLabel} />
       <span className="st-gap"></span>
-      <span className="pg-soft">{taken && number !== path ? 'There is one by that number' : above ? `Under ${above.number} ${above.label}` : 'Four digits or more'}</span>
-      <button type="button" className="st-o" onClick={() => { onDone(null); }}>Cancel</button>
+      <span className="pg-soft">{taken && number !== path ? tr('There is one by that number') : above ? tr`Under ${above.number} ${above.label}` : tr('Four digits or more')}</span>
+      <button type="button" className="st-o" onClick={() => { onDone(null); }}>{tr('Cancel')}</button>
     </form>
   );
 }

@@ -22,3 +22,4 @@
 | D16 | Caddy is the only door: TLS, headers, limits. | One place for edge security. | P1 |
 | D17 | Daily backups with a manifest, weekly restore test. | A backup counts only once it has been restored. | P5 |
 | D18 | Build docs and core SQL are split by area, one file each; rule text lives only there, SQL keeps the id. | A builder or reviewer reads one area, not the whole spec; code is compared with a text it does not contain. | G0, P3 |
+| D19 | The screens are in English and French, picked on any page. The code and the database stay in English; `web/src/core/fr.ts` and `fr.database.ts` hold the French. | One place to correct a word; a text with no French fails a test, and what is typed in the books is never translated. | F1 |

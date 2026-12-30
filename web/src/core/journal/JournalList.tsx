@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useRpc } from '../api/useRpc';
 import { formatAmount, formatDate, isZero, type Amount, type IsoDate } from '../format';
+import { tr } from '../lang';
 
 // F3.20 to F3.22: core.journal_lines(), as the caller reads it.
 export type ListLine = {
@@ -100,15 +101,15 @@ export function JournalList({ journal, filters, onFilters, onClear, at, onAt, re
   const date = (label: string, k: 'from' | 'to') => {
     const bad = dateArg(filters[k]) === undefined;
     return (
-      <Field label={label} size="fs" {...(bad ? { hint: 'As 29/06/2025' } : {})}>{(id, hintId) => (
-        <input id={id} value={filters[k]} inputMode="numeric" placeholder="dd/mm/yyyy" aria-invalid={bad}
+      <Field label={label} size="fs" {...(bad ? { hint: tr('As 29/06/2025') } : {})}>{(id, hintId) => (
+        <input id={id} value={filters[k]} inputMode="numeric" placeholder={tr('dd/mm/yyyy')} aria-invalid={bad}
           aria-describedby={bad ? hintId : undefined} onChange={set(k)} />)}</Field>
     );
   };
   // F1.12: the amount as it was read
   const amount = (label: string, name: string, k: 'amountFrom' | 'amountTo') => {
     const read = amountArg(filters[k]);
-    const hint = read === undefined ? 'As 2 700,00' : read === null ? undefined : formatAmount(read as unknown as Amount);
+    const hint = read === undefined ? tr('As 2 700,00') : read === null ? undefined : formatAmount(read as unknown as Amount);
     return (
       <Field label={label} size="fs" {...(hint === undefined ? {} : { hint })}>{(id, hintId) => (
         <input id={id} value={filters[k]} inputMode="decimal" placeholder="0,00" aria-label={name} aria-invalid={read === undefined}
@@ -119,29 +120,29 @@ export function JournalList({ journal, filters, onFilters, onClear, at, onAt, re
   return (
     <>
       {/* P7.12: to approve */}
-      <div className="fbar" role="search" aria-label="Filters">
-        {date('From', 'from')}
-        {date('To', 'to')}
-        <Field label="Account" size="fs">{(id) => (
+      <div className="fbar" role="search" aria-label={tr('Filters')}>
+        {date(tr('From'), 'from')}
+        {date(tr('To'), 'to')}
+        <Field label={tr('Account')} size="fs">{(id) => (
           <input id={id} value={filters.account} inputMode="numeric" placeholder="61 or 6111" onChange={set('account')} />)}</Field>
-        <Field label="Party">{(id) => <input id={id} value={filters.party} placeholder="Name" onChange={set('party')} />}</Field>
-        <Field label="Status" size="fs">{(id) => (
+        <Field label={tr('Party')}>{(id) => <input id={id} value={filters.party} placeholder={tr('Name')} onChange={set('party')} />}</Field>
+        <Field label={tr('Status')} size="fs">{(id) => (
           <select id={id} value={filters.status} onChange={set('status')}>
-            <option value="">All</option><option value="validated">Validated</option><option value="reversed">Reversed</option>
+            <option value="">{tr('All')}</option><option value="validated">{tr('Validated')}</option><option value="reversed">{tr('Reversed')}</option>
           </select>)}</Field>
-        {amount('Amount from', 'Amount from', 'amountFrom')}
-        {amount('to', 'Amount to', 'amountTo')}
-        <Field label="Text" size="fw">{(id) => (
-          <input id={id} value={filters.text} placeholder="Label, piece or entry ref" onChange={set('text')} />)}</Field>
+        {amount(tr('Amount from'), tr('Amount from'), 'amountFrom')}
+        {amount(tr('to#amount'), tr('Amount to'), 'amountTo')}
+        <Field label={tr('Text')} size="fw">{(id) => (
+          <input id={id} value={filters.text} placeholder={tr('Label, piece or entry ref')} onChange={set('text')} />)}</Field>
       </div>
-      <section className="cal lcard" aria-label="Lines">
+      <section className="cal lcard" aria-label={tr('Lines')}>
         <div className="cal-head">
-          <span className="lhead">Lines</span>
-          <button type="button" className="clear" onClick={onClear}>Clear filters</button>
+          <span className="lhead">{tr('Lines')}</span>
+          <button type="button" className="clear" onClick={onClear}>{tr('Clear filters')}</button>
         </div>
         <div className="lrow lth" aria-hidden="true">
-          <span>Date</span><span>Entry</span><span>Account</span><span>Party</span><span>Label</span>
-          <span className="lamt">Debit</span><span className="lamt">Credit</span>
+          <span>{tr('Date')}</span><span>{tr('Entry')}</span><span>{tr('Account')}</span><span>{tr('Party')}</span><span>{tr('Label')}</span>
+          <span className="lamt">{tr('Debit')}</span><span className="lamt">{tr('Credit')}</span>
         </div>
         {page?.lines.map((l, i) => (
           <button key={l.key} type="button" className="lrow" autoFocus={paged && i === 0} onFocus={() => { setPaged(false); }} aria-pressed={l.entry_key === picked} onClick={() => { onPick(l); }}>
@@ -154,13 +155,13 @@ export function JournalList({ journal, filters, onFilters, onClear, at, onAt, re
             <span className="mono lamt">{isZero(l.credit) ? '' : formatAmount(l.credit)}</span>
           </button>
         ))}
-        {asked === null ? <p className="lempty">One of the filters is not a date or an amount.</p> : null}
-        {page && page.lines.length === 0 ? <p className="lempty">No lines match these filters.</p> : null}
+        {asked === null ? <p className="lempty">{tr('One of the filters is not a date or an amount.')}</p> : null}
+        {page && page.lines.length === 0 ? <p className="lempty">{tr('No lines match these filters.')}</p> : null}
         {page && (here.pages.length > 1 || page.next !== null) ? (
           <div className="lfoot">
-            <button type="button" className="j-out" disabled={here.pages.length === 1} onClick={() => { turn([null]); }}>First page</button>
+            <button type="button" className="j-out" disabled={here.pages.length === 1} onClick={() => { turn([null]); }}>{tr('First page')}</button>
             <button type="button" className="j-out" disabled={page.next === null}
-              onClick={() => { if (page.next !== null) turn([...here.pages, page.next]); }}>Next 50</button>
+              onClick={() => { if (page.next !== null) turn([...here.pages, page.next]); }}>{tr('Next 50')}</button>
           </div>
         ) : null}
       </section>

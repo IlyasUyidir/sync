@@ -12,14 +12,15 @@ import { initials, type Role } from '../session/session';
 import { browser, clock } from './words';
 import '../page/stage.css';
 import './admin.css';
+import { inWords, msg, tr } from '../lang';
 
 type Open = { id: string; created_at: string; last_refresh_at: string; ip: string | null; user_agent: string | null };
 /** F1.24: core.users_screen(). */
 type User = { id: string; email: string; full_name: string; role: Role; active: boolean; must_change_password: boolean; me: boolean; created_at: string; last_sign_in: string | null; sessions: Open[] };
 
-const ROLES: { value: Role; label: string; does: string }[] = [{ value: 'accountant', label: 'Accountant', does: 'Writes' }, { value: 'finance_manager', label: 'Finance manager', does: 'Stamps' }, { value: 'auditor', label: 'Auditor', does: 'Reads' },
-  { value: 'sysadmin', label: 'System admin', does: 'Runs' }];
-const roleOf = (r: Role) => ROLES.find((x) => x.value === r)?.label ?? r;
+const ROLES: { value: Role; label: string; does: string }[] = [{ value: 'accountant', label: msg('Accountant'), does: msg('Writes') }, { value: 'finance_manager', label: msg('Finance manager'), does: msg('Stamps') }, { value: 'auditor', label: msg('Auditor'), does: msg('Reads') },
+  { value: 'sysadmin', label: msg('System admin'), does: msg('Runs') }];
+const roleOf = (r: Role) => tr(ROLES.find((x) => x.value === r)?.label ?? r);
 
 // no letter or digit that reads as another
 const LETTERS = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -37,10 +38,10 @@ const REVOKE = 'user-revoke';
 
 /** When someone last came in, as their card says it. */
 function lastIn(u: User): string {
-  if (u.active && u.must_change_password) return 'Has a temporary password';
-  if (!u.last_sign_in) return 'Never came in';
+  if (u.active && u.must_change_password) return tr('Has a temporary password');
+  if (!u.last_sign_in) return tr('Never came in');
   const { day, time, today } = clock(u.last_sign_in);
-  return today ? `In at ${time}` : `In on ${day.slice(0, 5)}`;
+  return today ? tr`In at ${time}` : tr`In on ${day.slice(0, 5)}`;
 }
 
 /** F1.17: a badge for everyone who may sign in, under what they do; who writes never stamps. */
@@ -53,33 +54,33 @@ export function UsersScreen() {
   const [active, setActive] = useState(true);
   const { busy, run, refused } = useRun([CREATE, ROLE, ACTIVE, RESET, REVOKE]);
   const list = users ?? last;
-  if (!list) return <Header title="Users" headline="" />;
+  if (!list) return <Header title={tr('Users')} headline="" />;
   const live = list.filter((u) => u.active).length;
   const shown = list.filter((u) => u.active === active);
   // the one signed in at most places, until someone is picked
   const user = shown.find((u) => u.id === picked) ?? shown.reduce<User | null>((a, u) => (a === null || u.sessions.length > a.sessions.length ? u : a), null);
   return (
     <>
-      <Header title="Users" headline={plural(live, 'person can sign in', 'people can sign in')} />
+      <Header title={tr('Users')} headline={plural(live, 'person can sign in', 'people can sign in')} />
       <div className="st-bar">
-        <div className="st-tabs" role="group" aria-label="Which users"><button type="button" aria-pressed={active} onClick={() => { setActive(true); }}>{`Active ${live}`}</button><button type="button" aria-pressed={!active} onClick={() => { setActive(false); }}>{`Deactivated ${list.length - live}`}</button></div>
-        <div className="st-acts">{adding ? <><button type="button" className="st-o" onClick={() => { setAdding(false); }}>Cancel</button><button type="submit" form="new-user" className="st-v" disabled={busy}>Create user</button></> : <button type="button" className="st-v" onClick={() => { setAdding(true); }}>New user</button>}</div>
+        <div className="st-tabs" role="group" aria-label={tr('Which users')}><button type="button" aria-pressed={active} onClick={() => { setActive(true); }}>{tr`Active ${live}`}</button><button type="button" aria-pressed={!active} onClick={() => { setActive(false); }}>{tr`Deactivated ${list.length - live}`}</button></div>
+        <div className="st-acts">{adding ? <><button type="button" className="st-o" onClick={() => { setAdding(false); }}>{tr('Cancel')}</button><button type="submit" form="new-user" className="st-v" disabled={busy}>{tr('Create user')}</button></> : <button type="button" className="st-v" onClick={() => { setAdding(true); }}>{tr('New user')}</button>}</div>
       </div>
-      <section className="st-card ad-posts" aria-label="People">
+      <section className="st-card ad-posts" aria-label={tr('People')}>
         <i className="ad-wire" aria-hidden="true"></i>
-        <span className="ad-apart" title="Who writes an entry never stamps it" aria-hidden="true"><NotEqualsIcon size={26} /></span>
+        <span className="ad-apart" title={tr('Who writes an entry never stamps it')} aria-hidden="true"><NotEqualsIcon size={26} /></span>
         {ROLES.map((r) => {
           const mine = shown.filter((u) => u.role === r.value);
           return (
             <div key={r.value} className="ad-post">
-              <h2>{r.does}</h2>
+              <h2>{tr(r.does)}</h2>
               <div className={mine.length > 1 ? 'ad-badges many' : 'ad-badges'}>{mine.map((u) => (
                 <button key={u.id} type="button" className="ad-badge" aria-pressed={!adding && u === user} onClick={() => { setPicked(u.id); setAdding(false); }}>
                   <i className="ad-slot"></i>
                   <span className="ad-face"><b>{initials(u.full_name)}</b><span className="ad-dots" title={plural(u.sessions.length, 'open session', 'open sessions')}>{u.sessions.slice(0, 5).map((s) => <i key={s.id}></i>)}</span></span>
                   <strong>{u.full_name}</strong><span>{roleOf(u.role)}</span><span className="ad-in" data-mask>{lastIn(u)}</span>
                 </button>
-              ))}{mine.length === 0 ? <div className="ad-nobody">Nobody</div> : null}</div>
+              ))}{mine.length === 0 ? <div className="ad-nobody">{tr('Nobody')}</div> : null}</div>
             </div>
           );
         })}
@@ -98,17 +99,17 @@ function NewUser({ busy, refused, onAdd }: { busy: boolean; refused: ReturnType<
   const [tried, setTried] = useState(false);
   const mail = /^\S+@\S+$/.test(t.email.trim());
   return (
-    <form id="new-user" className="st-card ad-user ad-new" aria-label="New user" onSubmit={(e) => {
+    <form id="new-user" className="st-card ad-user ad-new" aria-label={tr('New user')} onSubmit={(e) => {
       e.preventDefault();
       if (t.full_name.trim() === '' || !mail || t.password === '') { setTried(true); return; }
       if (!busy) onAdd({ email: t.email.trim(), full_name: t.full_name.trim(), role: t.role, temp_password: t.password });
     }}>
-      <Line label="Name" hidden look="name" autoFocus placeholder="New user" value={t.full_name} invalid={tried && t.full_name.trim() === ''} onChange={(full_name) => { set({ full_name }); }} />
+      <Line label={tr('Name')} hidden look="name" autoFocus placeholder={tr('New user')} value={t.full_name} invalid={tried && t.full_name.trim() === ''} onChange={(full_name) => { set({ full_name }); }} />
       <div className="ad-new-lines">
-        <Line label="Email" value={t.email} invalid={tried && !mail} onChange={(email) => { set({ email }); }} />
-        <Line label="Role" value={t.role} options={ROLES} onChange={(role) => { set({ role }); }} />
-        <Line label="Temporary password" look="secret" value={t.password} invalid={tried && t.password === ''} hint="Give it to them yourself: it is not shown again" onChange={(password) => { set({ password }); }} />
-        <button type="button" className="st-o" onClick={() => { set({ password: secret() }); }}>Another one</button>
+        <Line label={tr('Email')} value={t.email} invalid={tried && !mail} onChange={(email) => { set({ email }); }} />
+        <Line label={tr('Role')} value={t.role} options={inWords(ROLES)} onChange={(role) => { set({ role }); }} />
+        <Line label={tr('Temporary password')} look="secret" value={t.password} invalid={tried && t.password === ''} hint={tr('Give it to them yourself: it is not shown again')} onChange={(password) => { set({ password }); }} />
+        <button type="button" className="st-o" onClick={() => { set({ password: secret() }); }}>{tr('Another one')}</button>
       </div>
       {refused ? <Refusal sentence={refused.sentence} code={refused.code} /> : null}
     </form>
@@ -121,47 +122,47 @@ function One({ u, busy, run, refused }: { u: User; busy: boolean; run: ReturnTyp
   const [reason, setReason] = useState('');
   const [password, setPassword] = useState('');
   const close = () => { setOpen(null); setReason(''); };
-  const ask = <Field label="Reason" size="w" value={reason} onChange={setReason} />;
+  const ask = <Field label={tr('Reason')} size="w" value={reason} onChange={setReason} />;
   const ended = refused(REVOKE);
   return (
     <div className="st-stand">
       <section className="st-card ad-user" aria-label={u.full_name}>
         <div className="ad-who">
-          <h2>{u.full_name}</h2><p>{u.email}<small>{`${roleOf(u.role)} since `}<span data-mask>{clock(u.created_at).day}</span></small></p>
+          <h2>{u.full_name}</h2><p>{u.email}<small>{tr`${roleOf(u.role)} since `}<span data-mask>{clock(u.created_at).day}</span></small></p>
           {/* C2.4 */}
-          {u.me ? <p className="ad-me">This is you: another administrator changes your role.</p> : (
-            <div className="ad-acts"><button type="button" className="st-v" data-pops disabled={busy} onClick={() => { setOpen('role'); }}>Change role</button><button type="button" className="st-o" data-pops disabled={busy} onClick={() => { setPassword(secret()); setOpen('reset'); }}>Reset password</button></div>
+          {u.me ? <p className="ad-me">{tr('This is you: another administrator changes your role.')}</p> : (
+            <div className="ad-acts"><button type="button" className="st-v" data-pops disabled={busy} onClick={() => { setOpen('role'); }}>{tr('Change role')}</button><button type="button" className="st-o" data-pops disabled={busy} onClick={() => { setPassword(secret()); setOpen('reset'); }}>{tr('Reset password')}</button></div>
           )}
         </div>
         <div className="ad-where">
-          <div className="ad-where-head"><b>{u.sessions.length ? `Signed in at ${plural(u.sessions.length, 'place', 'places')}` : 'Signed in nowhere'}</b>
-            {u.me ? null : <button type="button" className="st-o" data-pops disabled={busy} onClick={() => { setOpen('active'); }}>{u.active ? 'Deactivate' : 'Reactivate'}</button>}</div>
+          <div className="ad-where-head"><b>{u.sessions.length ? tr`Signed in at ${plural(u.sessions.length, 'place', 'places')}` : tr('Signed in nowhere')}</b>
+            {u.me ? null : <button type="button" className="st-o" data-pops disabled={busy} onClick={() => { setOpen('active'); }}>{u.active ? tr('Deactivate') : tr('Reactivate')}</button>}</div>
           {ended ? <Refusal sentence={ended.sentence} code={ended.code} /> : null}
           <ul>{u.sessions.map((s) => {
             const seen = clock(s.last_refresh_at);
             return (
-              <li key={s.id}><span className="pg-mono">{s.ip ?? 'Unknown'}</span><span title={s.user_agent ?? undefined}>{browser(s.user_agent)}</span><span className="ad-seen" title="Last seen" data-mask>{seen.today ? seen.time : seen.day}</span>
-                <button type="button" className="st-o" disabled={busy} aria-label={`End the session from ${s.ip ?? 'an unknown address'}`} onClick={() => { run(REVOKE, [() => rpc('core', 'session_revoke', { id: s.id })]); }}>End it</button></li>
+              <li key={s.id}><span className="pg-mono">{s.ip ?? tr('Unknown')}</span><span title={s.user_agent ?? undefined}>{browser(s.user_agent)}</span><span className="ad-seen" title={tr('Last seen')} data-mask>{seen.today ? seen.time : seen.day}</span>
+                <button type="button" className="st-o" disabled={busy} aria-label={tr`End the session from ${s.ip ?? tr('an unknown address')}`} onClick={() => { run(REVOKE, [() => rpc('core', 'session_revoke', { id: s.id })]); }}>{tr('End it')}</button></li>
             );
           })}</ul>
         </div>
       </section>
       {open === 'role' ? (
-        <Pop label="Change role" className="ad-over" title={`What ${u.full_name} does`} onClose={close}>
-          <Form label="Change role" submit="Change role" busy={busy} ready={reason.trim() !== '' && role !== u.role} refused={refused(ROLE)} onSubmit={() => { run(ROLE, [() => rpc('core', 'user_set_role', { id: u.id, role, reason: reason.trim() })], close); }}>
-            <Field label="New role" value={role} options={ROLES.map((r) => ({ value: r.value, label: `${r.label} (${r.does.toLowerCase()})` }))} onChange={setRole} />{ask}
+        <Pop label={tr('Change role')} className="ad-over" title={tr`What ${u.full_name} does`} onClose={close}>
+          <Form label={tr('Change role')} submit={tr('Change role')} busy={busy} ready={reason.trim() !== '' && role !== u.role} refused={refused(ROLE)} onSubmit={() => { run(ROLE, [() => rpc('core', 'user_set_role', { id: u.id, role, reason: reason.trim() })], close); }}>
+            <Field label={tr('New role')} value={role} options={ROLES.map((r) => ({ value: r.value, label: `${tr(r.label)} (${tr(r.does).toLowerCase()})` }))} onChange={setRole} />{ask}
           </Form>
         </Pop>
       ) : open === 'active' ? (
-        <Pop label={u.active ? 'Deactivate' : 'Reactivate'} className="ad-over right" title={u.active ? `${u.full_name} can't sign in any more` : `${u.full_name} can sign in again`} onClose={close}>
-          <Form label={u.active ? 'Deactivate' : 'Reactivate'} submit={u.active ? 'Deactivate' : 'Reactivate'} busy={busy} ready={reason.trim() !== ''} refused={refused(ACTIVE)}
+        <Pop label={u.active ? tr('Deactivate') : tr('Reactivate')} className="ad-over right" title={u.active ? tr`${u.full_name} can't sign in any more` : tr`${u.full_name} can sign in again`} onClose={close}>
+          <Form label={u.active ? tr('Deactivate') : tr('Reactivate')} submit={u.active ? tr('Deactivate') : tr('Reactivate')} busy={busy} ready={reason.trim() !== ''} refused={refused(ACTIVE)}
             onSubmit={() => { run(ACTIVE, [() => rpc('core', 'user_set_active', { id: u.id, active: !u.active, reason: reason.trim() })], close); }}>{ask}</Form>
         </Pop>
       ) : open === 'reset' ? (
-        <Pop label="Reset password" className="ad-over" title="A temporary password" onClose={close}>
-          <Form label="Reset password" submit="Reset password" busy={busy} ready={password !== ''} refused={refused(RESET)} onSubmit={() => { run(RESET, [() => rpc('core', 'user_reset_password', { id: u.id, temp_password: password })], close); }}>
-            <Field label="Temporary password" size="w" value={password} onChange={setPassword} hint="Give it to them yourself: it is not shown again, and they change it at the first sign-in" />
-            <button type="button" className="j-out" onClick={() => { setPassword(secret()); }}>Another one</button>
+        <Pop label={tr('Reset password')} className="ad-over" title={tr('A temporary password')} onClose={close}>
+          <Form label={tr('Reset password')} submit={tr('Reset password')} busy={busy} ready={password !== ''} refused={refused(RESET)} onSubmit={() => { run(RESET, [() => rpc('core', 'user_reset_password', { id: u.id, temp_password: password })], close); }}>
+            <Field label={tr('Temporary password')} size="w" value={password} onChange={setPassword} hint={tr('Give it to them yourself: it is not shown again, and they change it at the first sign-in')} />
+            <button type="button" className="j-out" onClick={() => { setPassword(secret()); }}>{tr('Another one')}</button>
           </Form>
         </Pop>
       ) : null}

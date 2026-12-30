@@ -1,4 +1,5 @@
 import type { IsoDate } from '../format';
+import { tr } from '../lang';
 
 export type Run = { job: 'backup' | 'integrity' | 'restore_test'; day: IsoDate; status: 'running' | 'ok' | 'failed'; size: number | null; error: string | null; at: string };
 /** core.job_nights(). */
@@ -31,11 +32,11 @@ export function weight(bytes: number | null, unit = true): string {
 export function headline(n: Nights, now = Date.now()): string {
   const backups = n.runs.filter((r) => r.job === 'backup');
   const last = backups.at(-1);
-  if (!last) return 'Never backed up';
-  if (last.status === 'failed') return 'The last backup failed';
-  if (last.status === 'running') return 'Backing up now';
+  if (!last) return tr('Never backed up');
+  if (last.status === 'failed') return tr('The last backup failed');
+  if (last.status === 'running') return tr('Backing up now');
   // a night and its margin (P6.13: what was missed while the machine was off runs later)
   const hours = (now - Date.parse(last.at)) / 3_600_000;
   const days = Math.max(2, Math.round(hours / 24));
-  return hours < 26 ? 'Backed up last night' : `Last backed up ${days} days ago`;
+  return hours < 26 ? tr('Backed up last night') : tr`Last backed up ${days} days ago`;
 }

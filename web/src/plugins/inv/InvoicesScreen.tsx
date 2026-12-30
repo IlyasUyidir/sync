@@ -23,6 +23,7 @@ import '../../core/journal/journal.css';
 import '../../core/journal/editor.css';
 import './inv.css';
 import './invoice.css';
+import { msg, tr } from '../../core/lang';
 
 type Side = 'customers' | 'suppliers';
 type Party = {
@@ -42,8 +43,8 @@ export type Page = {
 };
 
 const SIDES: { key: Side; name: string; headline: string; settled: string }[] = [
-  { key: 'customers', name: 'Customers', headline: 'Owed to you', settled: 'Collected' },
-  { key: 'suppliers', name: 'Suppliers', headline: 'You owe', settled: 'Paid' },
+  { key: 'customers', name: msg('Customers'), headline: msg('Owed to you'), settled: msg('Collected') },
+  { key: 'suppliers', name: msg('Suppliers'), headline: msg('You owe'), settled: msg('Paid') },
 ];
 const REMIND = 'inv-remind';
 const MATCH = 'inv-match';
@@ -63,10 +64,10 @@ function Bar({ i, page, ping, waiting, just, onOpen }: { i: Invoice; page: Page;
   const b = barOf(i, page);
   const paid = isZero(i.open);
   const some = !isZero(i.settled);
-  const amount = paid ? 'paid' : `${formatAmount(i.open)}${some ? ' left' : ''}`;
-  const credited = isZero(i.credited) ? '' : `, ${formatAmount(i.credited)} credited`;
+  const amount = paid ? tr('paid') : some ? tr`${formatAmount(i.open)} left` : formatAmount(i.open);
+  const credited = isZero(i.credited) ? '' : tr`, ${formatAmount(i.credited)} credited`;
   return (
-    <div className="iv-bar" title={`${i.number}, ${formatAmount(i.total)}${credited}, due ${formatDate(i.due)}`} ref={at({ '--x': pc(b.x), '--w': pc(b.w) })}>
+    <div className="iv-bar" title={tr`${i.number}, ${formatAmount(i.total)}${credited}, due ${formatDate(i.due)}`} ref={at({ '--x': pc(b.x), '--w': pc(b.w) })}>
       <span className="iv-no"><b>{i.number}</b><span>{amount}</span></span>
       <div className={i.late === null ? 'iv-span' : 'iv-span late'}><i className={just === null ? 'iv-fill' : 'iv-fill fill'} ref={at({ '--paid': pc(share(i.settled, i.total)) })}></i></div>
       {i.late === null ? null : (
@@ -74,11 +75,11 @@ function Bar({ i, page, ping, waiting, just, onOpen }: { i: Invoice; page: Page;
           {ping ? <span className="iv-ping" aria-hidden="true"><i className="wave"></i><i className="wave"></i><i className="wave"></i></span> : null}</div>
       )}
       {i.dots.map((d) => (
-        <span key={d.letter} className={d.letter === just ? 'iv-dot drop' : 'iv-dot'} title={`${formatAmount(d.amount)} on ${formatDate(d.date)}, letter ${d.letter}`}
+        <span key={d.letter} className={d.letter === just ? 'iv-dot drop' : 'iv-dot'} title={tr`${formatAmount(d.amount)} on ${formatDate(d.date)}, letter ${d.letter}`}
           ref={at({ '--at': pc(Math.min(place(d.date, page), b.due)) })}>{d.letter}</span>
       ))}
-      {waiting ? <span className="iv-dot asks" title={`A ${waiting.credit ? 'credit' : 'payment'} of the same amount waits for its invoice`} ref={at({ '--at': pc(place(waiting.date, page)) })}>?</span> : null}
-      <button type="button" className="iv-open" aria-label={`Open ${i.number}`} onClick={onOpen}></button>
+      {waiting ? <span className="iv-dot asks" title={waiting.credit ? tr('A credit of the same amount waits for its invoice') : tr('A payment of the same amount waits for its invoice')} ref={at({ '--at': pc(place(waiting.date, page)) })}>?</span> : null}
+      <button type="button" className="iv-open" aria-label={tr`Open ${i.number}`} onClick={onOpen}></button>
     </div>
   );
 }
@@ -86,35 +87,35 @@ function Bar({ i, page, ping, waiting, just, onOpen }: { i: Invoice; page: Page;
 /** F4.76: a draft, dashed: nobody owes it yet. */
 function DraftBar({ d, page, typed, onOpen }: { d: Draft; page: Page; typed: boolean; onOpen: () => void }) {
   const b = barOf(d, page);
-  const name = d.piece_ref ?? 'Draft';
-  const said = d.status === 'rejected' ? 'sent back' : 'draft';
+  const name = d.piece_ref ?? tr('Draft');
+  const said = d.status === 'rejected' ? tr('sent back') : tr('draft');
   return (
-    <div className="iv-bar" title={`${name}, ${STATUS[d.status] ?? said}, ${formatAmount(d.total)}, due ${formatDate(d.due)}`} ref={at({ '--x': pc(b.x), '--w': pc(b.w) })}>
-      <span className="iv-no"><b>{name}</b><span className={d.status === 'rejected' ? 'back' : undefined}>{`${said}, ${formatAmount(d.total)}${typed ? ', not saved' : ''}`}</span></span>
+    <div className="iv-bar" title={tr`${name}, ${tr(STATUS[d.status] ?? '') || said}, ${formatAmount(d.total)}, due ${formatDate(d.due)}`} ref={at({ '--x': pc(b.x), '--w': pc(b.w) })}>
+      <span className="iv-no"><b>{name}</b><span className={d.status === 'rejected' ? 'back' : undefined}>{`${said}, ${formatAmount(d.total)}${typed ? tr(', not saved') : ''}`}</span></span>
       <div className="iv-span draft"></div>
-      <button type="button" className="iv-open" aria-label={`Open ${name}`} onClick={onOpen}></button>
+      <button type="button" className="iv-open" aria-label={tr`Open ${name}`} onClick={onOpen}></button>
     </div>
   );
 }
-const STATUS: Record<string, string> = { draft: 'draft not submitted', submitted: 'draft, waits for a stamp', rejected: 'draft sent back' };
+const STATUS: Record<string, string> = { draft: msg('draft not submitted'), submitted: msg('draft, waits for a stamp'), rejected: msg('draft sent back') };
 
 function Lane({ p, page, pinged, matched, kept, onOpen, onRemind }: {
   p: Party; page: Page; pinged: boolean; matched: Waiting | null; kept: ReadonlyMap<string, Typed>; onOpen: (id: string) => void; onRemind: (() => void) | null;
 }) {
   const even = isZero(p.open);
   const late = p.late !== null;
-  const note = p.invoices.length === 0 ? 'Not in the books yet' : even ? 'All paid' : late ? '' : `${formatAmount(p.open)} not due yet`;
+  const note = p.invoices.length === 0 ? tr('Not in the books yet') : even ? tr('All paid') : late ? '' : tr`${formatAmount(p.open)} not due yet`;
   return (
     <div className="iv-lane">
       <div className="iv-who">
         <div className="iv-name">{p.name}</div>
         <div className="iv-sums"><span>{formatAmount(p.invoiced)}</span>
-          <span role="img" aria-label={p.invoices.length === 0 ? 'Nothing owed yet' : even ? 'Fully paid' : 'Not fully paid'} className={even ? 'iv-mark even' : late ? 'iv-mark late' : 'iv-mark'}>
+          <span role="img" aria-label={p.invoices.length === 0 ? tr('Nothing owed yet') : even ? tr('Fully paid') : tr('Not fully paid')} className={even ? 'iv-mark even' : late ? 'iv-mark late' : 'iv-mark'}>
             {even ? <EqualsIcon size={12} stroke="3" /> : <UnequalIcon />}
           </span><span>{formatAmount(p.settled)}</span></div>
         <div className="iv-note"><span>{note}</span>
-          {onRemind && !p.reminded ? <button type="button" className="iv-remind" aria-label={`Remind ${p.name}`} onClick={onRemind}>Remind</button> : null}
-          {page.side === 'customers' && late && p.reminded ? <span className="iv-reminded">Reminded today</span> : null}
+          {onRemind && !p.reminded ? <button type="button" className="iv-remind" aria-label={tr`Remind ${p.name}`} onClick={onRemind}>{tr('Remind')}</button> : null}
+          {page.side === 'customers' && late && p.reminded ? <span className="iv-reminded">{tr('Reminded today')}</span> : null}
         </div>
       </div>
       <div className="iv-bars">
@@ -132,14 +133,14 @@ function Lane({ p, page, pinged, matched, kept, onOpen, onRemind }: {
 function Aged({ page, name }: { page: Page; name: string }) {
   const { aged } = page;
   const parts = [
-    { key: 'due', name: 'Not due yet', amount: aged.not_due }, { key: 'd30', name: '1 to 30 days late', amount: aged.d1_30 },
-    { key: 'd60', name: '31 to 60 days late', amount: aged.d31_60 }, { key: 'over', name: 'Over 60 days late', amount: aged.over_60 },
+    { key: 'due', name: tr('Not due yet'), amount: aged.not_due }, { key: 'd30', name: tr('1 to 30 days late'), amount: aged.d1_30 },
+    { key: 'd60', name: tr('31 to 60 days late'), amount: aged.d31_60 }, { key: 'over', name: tr('Over 60 days late'), amount: aged.over_60 },
   ];
   const of = (a: Amount) => (isZero(a) ? ' none' : '');
   return (
-    <section aria-label="Aged balance" className="iv-aged">
-      <div className="iv-aged-head"><h2>{`Aged balance, ${name.toLowerCase()}`}</h2>
-        <span>{`${formatAmount(aged.open)} open${isZero(aged.unapplied) ? '' : `, ${formatAmount(aged.unapplied)} not applied yet`}`}</span></div>
+    <section aria-label={tr('Aged balance')} className="iv-aged">
+      <div className="iv-aged-head"><h2>{tr`Aged balance, ${name.toLowerCase()}`}</h2>
+        <span>{tr`${formatAmount(aged.open)} open${isZero(aged.unapplied) ? '' : tr`, ${formatAmount(aged.unapplied)} not applied yet`}`}</span></div>
       <div className="iv-scale">{parts.map((g) => <i key={g.key} className={`${g.key}${of(g.amount)}`} ref={at({ '--f': String(weight(g.amount)) })}></i>)}</div>
       <div className="iv-parts">{parts.map((g) => (
         <div key={g.key} className="iv-part"><i aria-hidden="true" className={`${g.key}${of(g.amount)}`}></i>
@@ -151,21 +152,21 @@ function Aged({ page, name }: { page: Page; name: string }) {
 
 function Match({ w, side, folding, onMatch }: { w: Waiting; side: Side; folding: boolean; onMatch: (() => void) | null }) {
   return (
-    <section className={folding ? 'iv-wait fold' : 'iv-wait'} aria-label={w.credit ? 'Credit to use' : 'Payment to match'}>
+    <section className={folding ? 'iv-wait fold' : 'iv-wait'} aria-label={w.credit ? tr('Credit to use') : tr('Payment to match')}>
       <div className="iv-wait-head">
-        <h2>{w.credit ? 'Credit to use' : 'Payment to match'}</h2>
+        <h2>{w.credit ? tr('Credit to use') : tr('Payment to match')}</h2>
         <div className="iv-wait-line"><span>{`${w.ref} → ${w.number}`}</span><span>{`${formatAmount(w.amount)} = ${formatAmount(w.amount)}`}</span></div>
-        <span className="iv-same">Same amount</span>
+        <span className="iv-same">{tr('Same amount')}</span>
       </div>
       <div className="iv-rows">
         <div className="iv-row"><span className="iv-what">{`${w.party} `}<span>{w.label}</span></span><span className="iv-when">{formatDate(w.date)}</span>
           <span className="iv-amt">{`${side === 'customers' ? '+' : '−'}${formatAmount(w.amount)}`}</span></div>
-        <div className="iv-row"><span className="iv-what">{`${w.number} `}<span>{w.party}</span></span><span className="iv-when">{`due ${formatDate(w.due)}`}</span>
+        <div className="iv-row"><span className="iv-what">{`${w.number} `}<span>{w.party}</span></span><span className="iv-when">{tr`due ${formatDate(w.due)}`}</span>
           <span className="iv-amt">{formatAmount(w.amount)}</span></div>
       </div>
       <div className="iv-wait-acts">
-        <Link className="j-out" to="/journal" state={{ row: `e${w.entry_id}`, date: w.date } satisfies At}>Open in Journal</Link>
-        {onMatch ? <button type="button" className="iv-act" onClick={onMatch}>{w.credit ? 'Use it here' : `Match, letter ${w.letter}`}</button> : null}
+        <Link className="j-out" to="/journal" state={{ row: `e${w.entry_id}`, date: w.date } satisfies At}>{tr('Open in Journal')}</Link>
+        {onMatch ? <button type="button" className="iv-act" onClick={onMatch}>{w.credit ? tr('Use it here') : tr`Match, letter ${w.letter}`}</button> : null}
       </div>
     </section>
   );
@@ -243,7 +244,7 @@ export function InvoicesScreen({ session, at: to = null }: { session: Session; a
   const outcome = useOutcome(ACTIONS);
   const reading = useReading();
   const busy = outcome.busy || reading || folding !== null;
-  if (!customers.page || !suppliers.page) return <Header title="Invoices" headline="" period={monthYear(session.today)} />;
+  if (!customers.page || !suppliers.page) return <Header title={tr('Invoices')} headline="" period={monthYear(session.today)} />;
 
   const of = side === 'customers' ? customers : suppliers;
   const page = folding ?? of.page;
@@ -343,11 +344,11 @@ export function InvoicesScreen({ session, at: to = null }: { session: Session; a
   };
   const settle = (s: typeof settling) => { if (!outcome.busy) { setSettling(s); window.scrollTo({ top: 0 }); } };
   const one = () => {
-    const title = opened === NEW ? 'New invoice' : o?.number ?? o?.piece_ref ?? '';
-    const who = opened === NEW ? (typed?.customer.id ? `for ${typed.customer.text}` : '') : o ? (o.entry ? o.party.name : o.kind === 'sale' ? `draft for ${o.party.name}` : `draft from ${o.party.name}`) : '';
+    const title = opened === NEW ? tr('New invoice') : o?.number ?? o?.piece_ref ?? '';
+    const who = opened === NEW ? (typed?.customer.id ? tr`for ${typed.customer.text}` : '') : o ? (o.entry ? o.party.name : o.kind === 'sale' ? tr`draft for ${o.party.name}` : tr`draft from ${o.party.name}`) : '';
     const refused = outcome.refused;
     const started = kept0 !== null && opened === kept0 && (kept0 === NEW) === (settling === null) ? (
-      <div className="nv-note" role="note"><b>{kept0 === NEW ? 'An invoice you had started is here' : 'A payment you had started is here'}</b><span>Finish it or cancel it, then type the command again.</span></div>
+      <div className="nv-note" role="note"><b>{kept0 === NEW ? tr('An invoice you had started is here') : tr('A payment you had started is here')}</b><span>{tr('Finish it or cancel it, then type the command again.')}</span></div>
     ) : null;
     if (settling && o) {
       const back = () => { setSettling(null); setKept0(null); };
@@ -355,7 +356,7 @@ export function InvoicesScreen({ session, at: to = null }: { session: Session; a
       return (
         <>
           <div className="j-bar"><button type="button" className="nv-back" onClick={() => { settle(null); }}><BackIcon />{name}</button>
-            <span className="nv-name">{settling.what === 'payment' ? 'Record payment' : 'Credit note'}<span>{settling.what === 'credit' ? `on ${name}, ${o.party.name}` : `${o.kind === 'sale' ? 'from' : 'to'} ${o.party.name}`}</span></span></div>
+            <span className="nv-name">{settling.what === 'payment' ? tr('Record payment') : tr('Credit note')}<span>{settling.what === 'credit' ? tr`on ${name}, ${o.party.name}` : o.kind === 'sale' ? tr`from ${o.party.name}#person` : tr`to ${o.party.name}#person`}</span></span></div>
           {settling.what === 'payment' ? started : null}
           {settling.what === 'payment' ? <PaymentDesk o={o} outcome={outcome} busy={busy} onDone={back} /> : <CreditDesk invoiceId={o.id} id={settling.id} outcome={outcome} busy={busy} onDone={back} />}
         </>
@@ -364,8 +365,8 @@ export function InvoicesScreen({ session, at: to = null }: { session: Session; a
     const purchase = writes && o !== undefined && o.kind === 'purchase' && o.draft.mine && ['draft', 'rejected'].includes(o.draft.status);
     return (
       <>
-        <div className="j-bar"><button type="button" className="nv-back" onClick={() => { show(null); }}><BackIcon />All invoices</button><span className="nv-name">{title}<span>{who}</span></span></div>
-        {o?.draft.reason && opened !== NEW ? <div className="nv-note" role="note"><b>{`Sent back${o.draft.by === null ? '' : ` by ${firstName(o.draft.by)}`}`}</b><span>{o.draft.reason}</span></div> : null}
+        <div className="j-bar"><button type="button" className="nv-back" onClick={() => { show(null); }}><BackIcon />{tr('All invoices')}</button><span className="nv-name">{title}<span>{who}</span></span></div>
+        {o?.draft.reason && opened !== NEW ? <div className="nv-note" role="note"><b>{tr`Sent back${o.draft.by === null ? '' : tr` by ${firstName(o.draft.by)}`}`}</b><span>{o.draft.reason}</span></div> : null}
         {started}
         {typed && form && (opened === NEW || editable) ? (
           <InvoiceForm key={key} typed={typed} o={opened === NEW ? null : o ?? null} form={form} changed={base !== null && isChanged(typed, base)} busy={busy} held={making}
@@ -380,52 +381,52 @@ export function InvoicesScreen({ session, at: to = null }: { session: Session; a
               onPay={writes ? () => { settle({ what: 'payment' }); } : null} onCredit={writes ? (id) => { settle({ what: 'credit', id }); } : null}
               onSubmit={purchase ? submitPurchase : null} onDiscard={purchase ? discard : null} />
           </>
-        ) : <section className="nv nv-wait" aria-busy="true" aria-label="Opening"></section>}
+        ) : <section className="nv nv-wait" aria-busy="true" aria-label={tr('Opening')}></section>}
       </>
     );
   };
 
   return (
     <>
-      <Header title="Invoices" headline={words.headline} period={monthYear(page.as_of)} figures={
-        <Pair left={{ value: formatAmount(page.invoiced), label: 'Invoiced' }} right={{ value: formatAmount(page.settled), label: words.settled }}
-          mark={page.even ? <span className="pair-mark" role="img" aria-label="In sync"><EqualsIcon size={20} stroke="2.4" /></span>
-            : <span className="pair-mark differs" role="img" aria-label="Out of sync"><NotEqualsIcon size={20} /></span>} />
+      <Header title={tr('Invoices')} headline={tr(words.headline)} period={monthYear(page.as_of)} figures={
+        <Pair left={{ value: formatAmount(page.invoiced), label: tr('Invoiced') }} right={{ value: formatAmount(page.settled), label: tr(words.settled) }}
+          mark={page.even ? <span className="pair-mark" role="img" aria-label={tr('In sync')}><EqualsIcon size={20} stroke="2.4" /></span>
+            : <span className="pair-mark differs" role="img" aria-label={tr('Out of sync')}><NotEqualsIcon size={20} /></span>} />
       } />
       {opened !== null || coming !== null ? one() : <>
       <div className="j-bar">
-        <div role="tablist" aria-label="Side" className="j-tabs iv-sides">
-          {SIDES.map((s) => <button key={s.key} type="button" className="j-tab" role="tab" aria-selected={side === s.key} onClick={() => { pick(s.key); }}>{s.name}</button>)}
+        <div role="tablist" aria-label={tr('Side')} className="j-tabs iv-sides">
+          {SIDES.map((s) => <button key={s.key} type="button" className="j-tab" role="tab" aria-selected={side === s.key} onClick={() => { pick(s.key); }}>{tr(s.name)}</button>)}
         </div>
         {/* F4.77; a purchase starts from its paper (F2.10) */}
         {writes ? <><span className="j-space"></span>{side === 'customers'
-          ? <button type="button" className="j-all" onClick={() => { show(NEW); }}><PlusIcon />{kept.has(NEW) ? 'Go on with the new invoice' : 'New invoice'}</button>
-          : <Link className="j-all" to="/inbox"><PlusIcon />Add a paper</Link>}</> : null}
+          ? <button type="button" className="j-all" onClick={() => { show(NEW); }}><PlusIcon />{kept.has(NEW) ? tr('Go on with the new invoice') : tr('New invoice')}</button>
+          : <Link className="j-all" to="/inbox"><PlusIcon />{tr('Add a paper')}</Link>}</> : null}
       </div>
       {outcome.refused ? <Refusal sentence={outcome.refused.sentence} code={outcome.refused.code} /> : null}
-      <section className={`iv-lanes${swapped ? (side === 'customers' ? ' swapC' : ' swapS') : ''}`} aria-label="Invoice timeline">
+      <section className={`iv-lanes${swapped ? (side === 'customers' ? ' swapC' : ' swapS') : ''}`} aria-label={tr('Invoice timeline')}>
         <div className="iv-time" ref={at({ '--today': pc(place(page.as_of, page)) })}>
           <div className="iv-months"><span></span><div>{monthsOf(page).map((m) => <span key={m.name} ref={at({ '--at': pc(m.at) })}>{m.name}</span>)}</div></div>
           <div className="iv-grid" aria-hidden="true">{monthsOf(page).map((m) => <i key={m.name} ref={at({ '--at': pc(m.at) })}></i>)}
-            <span>{`Today, ${formatDate(page.as_of)}`}</span></div>
+            <span>{tr`Today, ${formatDate(page.as_of)}`}</span></div>
           {page.parties.map((p, n) => (
             <Lane key={n} p={p} page={page} pinged={pinged === p.party_id && outcome.moment && outcome.action === REMIND} matched={shown}
               kept={kept} onOpen={show} onRemind={side === 'customers' && p.late !== null && session.role !== 'auditor' ? () => { remind(p.party_id); } : null} />
           ))}
-          {page.parties.length ? null : <p className="iv-empty">{side === 'customers' ? 'No customer owes you anything this month' : 'You owe no supplier anything this month'}</p>}
+          {page.parties.length ? null : <p className="iv-empty">{side === 'customers' ? tr('No customer owes you anything this month') : tr('You owe no supplier anything this month')}</p>}
         </div>
       </section>
       {of.pages.length || page.next !== null ? (
         <div className="iv-more">
-          {of.pages.length ? <button type="button" className="j-out" onClick={() => { of.setPages([]); }}>First page</button> : null}
-          {page.next === null ? null : <button type="button" className="j-out" onClick={() => { if (page.next !== null) of.setPages([...of.pages, page.next]); }}>Next 50</button>}
+          {of.pages.length ? <button type="button" className="j-out" onClick={() => { of.setPages([]); }}>{tr('First page')}</button> : null}
+          {page.next === null ? null : <button type="button" className="j-out" onClick={() => { if (page.next !== null) of.setPages([...of.pages, page.next]); }}>{tr('Next 50')}</button>}
         </div>
       ) : null}
-      <Aged page={page} name={words.name} />
+      <Aged page={page} name={tr(words.name)} />
       {page.waiting ? <Match key={page.waiting.entry_id} w={page.waiting} side={side} folding={folding !== null} onMatch={session.role === 'accountant' ? () => { if (page.waiting) match(page.waiting); } : null} /> : null}
       {shown ? (
-        <div className="iv-done" role="status"><span className="iv-letter">{shown.letter}</span><span><b>{shown.number}</b>{` settled by ${shown.ref} of ${formatDate(shown.date)}`}</span>
-          <Link to="/journal" state={{ row: `e${shown.entry_id}`, date: shown.date } satisfies At}>See it in Journal</Link></div>
+        <div className="iv-done" role="status"><span className="iv-letter">{shown.letter}</span><span><b>{shown.number}</b>{tr` settled by ${shown.ref} of ${formatDate(shown.date)}`}</span>
+          <Link to="/journal" state={{ row: `e${shown.entry_id}`, date: shown.date } satisfies At}>{tr('See it in Journal')}</Link></div>
       ) : null}
       </>}
     </>

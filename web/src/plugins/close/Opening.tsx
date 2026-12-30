@@ -5,6 +5,7 @@ import { centsForDrawing, formatAmount, formatDate, type Amount, type IsoDate } 
 import { Refusal } from '../../core/Pages';
 import { vars } from '../../core/page/stage';
 import { blockName } from './names';
+import { tr } from '../../core/lang';
 
 /** F8.31: the opening entries the annual close made, as they stand; none when every balance is zero (F8.23). */
 export type Opened = { year: string; draft_id: string | null; entry_id: number | string | null; status: string | null; date: IsoDate | null; reason: string | null };
@@ -13,8 +14,8 @@ type Side = { have: Block[]; owe: Block[]; total: Amount };
 /** F8.34: close.opening(). */
 export type Blocks = { closed: Side | null; opens: Side | null; starts_on: IsoDate; version: number | null };
 
-export const openingLine = (o: Opened, stamps: boolean) => (o.status === 'posted' ? (year: string) => `${o.year} starts where ${year} ended` : o.status === 'rejected' ? () => 'The opening entries were sent back'
-  : o.draft_id === null ? () => `${o.year} starts from nothing` : () => (stamps ? `${o.year} waits for your stamp` : `${o.year} waits for its stamp`));
+export const openingLine = (o: Opened, stamps: boolean) => (o.status === 'posted' ? (year: string) => tr`${o.year} starts where ${year} ended` : o.status === 'rejected' ? () => tr('The opening entries were sent back')
+  : o.draft_id === null ? () => tr`${o.year} starts from nothing` : () => (stamps ? tr`${o.year} waits for your stamp` : tr`${o.year} waits for its stamp`));
 
 /** The tones of a side, from its first block down. */
 const TONES = ['t1', 't2', 't3', 't4', 't5', 't2', 't6'];
@@ -41,21 +42,21 @@ export function Opening({ o, blocks, year, just, busy, refused, onStamp, onRebui
   return (
     <>
       {refused ? <div className="st-why"><Refusal sentence={refused.sentence} code={refused.code} /></div> : null}
-      <section className="st-card cl-opening" aria-label={`Opening entries of ${o.year}`}>
+      <section className="st-card cl-opening" aria-label={tr`Opening entries of ${o.year}`}>
         <i aria-hidden="true"></i>
         <div className="cl-half">
-          <div className="cl-half-head">{head(year.label, closed?.total, `Closed ${formatDate(year.ends_on)}`)}</div>
+          <div className="cl-half-head">{head(year.label, closed?.total, tr`Closed ${formatDate(year.ends_on)}`)}</div>
           <div className="cl-stacks"><Stack list={closed?.have ?? []} year={year.label} debit wet={null} /><Stack list={closed?.owe ?? []} year={year.label} debit={false} wet={null} /></div>
         </div>
         <div className="cl-between">
-          <span className={posted ? 'cl-knot' : back ? 'cl-knot ne' : 'cl-knot asks'} role="img" aria-label={posted ? 'Both sides equal' : back ? 'Sent back' : 'Not stamped yet'}>{posted ? '=' : back ? '≠' : '?'}</span>
-          {posted ? <span className="cl-done">Stamped</span> : null}
-          {onStamp && o.status === 'submitted' && o.draft_id !== null && version !== null ? <button type="button" className="st-v" disabled={busy} onClick={() => { onStamp(o.draft_id ?? '', version); }}>Stamp them</button> : null}
+          <span className={posted ? 'cl-knot' : back ? 'cl-knot ne' : 'cl-knot asks'} role="img" aria-label={posted ? tr('Both sides equal') : back ? tr('Sent back') : tr('Not stamped yet')}>{posted ? '=' : back ? '≠' : '?'}</span>
+          {posted ? <span className="cl-done">{tr('Stamped')}</span> : null}
+          {onStamp && o.status === 'submitted' && o.draft_id !== null && version !== null ? <button type="button" className="st-v" disabled={busy} onClick={() => { onStamp(o.draft_id ?? '', version); }}>{tr('Stamp them')}</button> : null}
           {back && o.reason ? <span className="cl-reason">{o.reason}</span> : null}
-          {back && onRebuild ? <button type="button" className="st-v" disabled={busy} onClick={onRebuild}>Build again</button> : null}
+          {back && onRebuild ? <button type="button" className="st-v" disabled={busy} onClick={onRebuild}>{tr('Build again')}</button> : null}
         </div>
         <div className={posted ? just ? 'cl-half next in' : 'cl-half' : 'cl-half next'}>
-          <div className="cl-half-head">{head(o.year, opens?.total, `Opens ${formatDate(blocks.starts_on)}`)}</div>
+          <div className="cl-half-head">{head(o.year, opens?.total, tr`Opens ${formatDate(blocks.starts_on)}`)}</div>
           <div className="cl-stacks"><Stack list={opens?.have ?? []} year={year.label} debit wet={just ? 0 : null} /><Stack list={opens?.owe ?? []} year={year.label} debit={false} wet={just ? 1 : null} /></div>
         </div>
       </section>
@@ -67,5 +68,5 @@ export function Opening({ o, blocks, year, just, busy, refused, onStamp, onRebui
 export const useBlocks = (year_id: number | null) => useRpc<Blocks | null>('close', 'opening', year_id === null ? null : { year_id });
 
 export function SeeThem({ o }: { o: Opened }) {
-  return o.draft_id !== null && o.date !== null ? <Link className="st-o cl-see" to="/journal" state={{ row: o.entry_id === null ? `d${o.draft_id}` : `e${o.entry_id}`, date: o.date }}>See them in the Journal</Link> : null;
+  return o.draft_id !== null && o.date !== null ? <Link className="st-o cl-see" to="/journal" state={{ row: o.entry_id === null ? `d${o.draft_id}` : `e${o.entry_id}`, date: o.date }}>{tr('See them in the Journal')}</Link> : null;
 }

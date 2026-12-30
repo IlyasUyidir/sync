@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { said, type Said } from '../api/action';
 import { ApiError, currentEpoch, rpc } from '../api/client';
 import { fileName, linesOf, PDF_LINES, type Doc, type Ext, type Kind, type Stamp } from './doc';
+import { tr } from '../lang';
 
 /** C5.2: what a file's first line says of the company. */
 export type Company = {
@@ -36,7 +37,7 @@ async function make(file: FileOf, ext: Ext): Promise<void> {
     if (!file.read) throw new Error(`Nothing to put in ${file.kind}`);
     const [doc, company] = await Promise.all([file.read(stamp), file.kind === 'security_log' ? null : rpc<Company>('core', 'company_card')]);
     // F11.7
-    if (ext === 'pdf' && linesOf(doc) > PDF_LINES) throw new ApiError(422, 'PT422', 'Too many lines for PDF; use Excel or CSV', 'SYNC-EXP-03');
+    if (ext === 'pdf' && linesOf(doc) > PDF_LINES) throw new ApiError(422, 'PT422', tr('Too many lines for PDF; use Excel or CSV'), 'SYNC-EXP-03');
     const name = company?.name ?? '';
     // F11.1, W.9: the engine comes with the first file
     blob = ext === 'pdf' ? await (await import('./TablePdf')).toPdf(doc, stamp, name) : ext === 'xlsx' ? await (await import('./excel')).toExcel(doc, stamp, name) : (await import('./csv')).toCsv(doc);
@@ -51,7 +52,7 @@ export function useExport() {
   const run = (file: FileOf, ext: Ext) => {
     if (state.busy !== null) return;
     setState({ busy: ext, refused: null });
-    make(file, ext).then(() => { setState({ busy: null, refused: null }); }, (e: unknown) => { setState({ busy: null, refused: said(e, 'The file could not be made, try again') }); });
+    make(file, ext).then(() => { setState({ busy: null, refused: null }); }, (e: unknown) => { setState({ busy: null, refused: said(e, tr('The file could not be made, try again')) }); });
   };
   return { ...state, run };
 }

@@ -6,9 +6,10 @@ import type { Session } from '../session/session';
 import { Slot, type Slots } from './frame';
 import '../page/stage.css';
 import './settings.css';
+import { msg, tr } from '../lang';
 
 const NAMES: Record<string, string> = {
-  company: 'Company', parties: 'Customers and suppliers', accounts: 'Accounts', journals: 'Journals', bank: 'Bank', tva: 'TVA', templates: 'Templates', checklist: 'Checklist',
+  company: msg('Company'), parties: msg('Customers and suppliers'), accounts: msg('Accounts'), journals: msg('Journals'), bank: msg('Bank'), tva: 'TVA', templates: msg('Templates'), checklist: msg('Checklist'),
 };
 
 /** F1.14, F1.15: the settings of the role, a part at a time. `parts`: what each opens; the router gives them, so the core knows no plugin (P8.2). */
@@ -23,9 +24,9 @@ export function SettingsScreen({ session, parts }: { session: Session; parts: Re
   if (!part && mine[0]) return <Navigate to={`/settings/${mine[0]}`} replace />;
   return (
     <Slot value={slots}>
-      <Header title="Settings" headline={headline} tools={<div className="st-tools" ref={setTools}></div>} />
+      <Header title={tr('Settings')} headline={headline} tools={<div className="st-tools" ref={setTools}></div>} />
       <div className="st-bar">
-        <nav className="st-tabs" aria-label="Settings">{mine.map((p) => <NavLink key={p} to={`/settings/${p}`}>{NAMES[p] ?? p}</NavLink>)}</nav>
+        <nav className="st-tabs" aria-label={tr('Settings')}>{mine.map((p) => <NavLink key={p} to={`/settings/${p}`}>{tr(NAMES[p] ?? p)}</NavLink>)}</nav>
         <div className="st-acts" ref={setBar}></div>
       </div>
       <div className="st-why" ref={setUnder}></div>

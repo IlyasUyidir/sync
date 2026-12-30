@@ -1,26 +1,31 @@
 import { formatStamp } from '../format';
+import { msg, tr } from '../lang';
 
 /** Names as the database writes them, as words: login_failure → Login failure. */
-export const words = (s: string | null) => (s ? `${s[0]?.toUpperCase() ?? ''}${s.slice(1).replaceAll('_', ' ')}`.replace(/\btva\b/gi, 'TVA') : '');
+export const words = (s: string | null) => (s ? tr(`${s[0]?.toUpperCase() ?? ''}${s.slice(1).replaceAll('_', ' ')}`.replace(/\btva\b/gi, 'TVA')) : '');
 
 /** The security events, in words (C1.43, C2.9). */
 export const EVENTS: Record<string, string> = {
-  login_success: 'Signed in', login_failure: 'Wrong password or email', login_lock: 'Locked after wrong passwords', login_locked: 'Tried while locked', logout: 'Signed out', password_change: 'Changed their password',
-  session_revoke: 'Session ended by the administrator', refresh_reuse: 'An old session was used again', permission_denied: 'Refused by the database', refusal: 'Refused',
-  user_create: 'User created', user_set_role: 'Role changed', user_set_active: 'User deactivated or reactivated', user_reset_password: 'Password reset',
+  login_success: msg('Signed in'), login_failure: msg('Wrong password or email'), login_lock: msg('Locked after wrong passwords'), login_locked: msg('Tried while locked'), logout: msg('Signed out'), password_change: msg('Changed their password'),
+  session_revoke: msg('Session ended by the administrator'), refresh_reuse: msg('An old session was used again'), permission_denied: msg('Refused by the database'), refusal: msg('Refused'),
+  user_create: msg('User created'), user_set_role: msg('Role changed'), user_set_active: msg('User deactivated or reactivated'), user_reset_password: msg('Password reset'),
 };
 
 const DONE: Record<string, string> = {
-  insert: 'added', add: 'added', update: 'changed', set: 'changed', create: 'created', submit: 'submitted', validate: 'validated', reject: 'sent back', withdraw: 'taken back', discard: 'discarded', regenerate: 'made again',
-  reverse: 'reversed', import: 'imported', void: 'voided', match: 'matched', unmatch: 'unmatched', prepare: 'prepared', refresh: 'refreshed', filing: 'filed', dismiss: 'dismissed', restore: 'restored', close: 'closed', reopen: 'reopened',
-  open: 'opened', tick: 'ticked', publish: 'published', retire: 'retired', remind: 'reminded', link: 'linked', allocate: 'matched', seed: 'filled in by Sync', start: 'started',
+  insert: msg('{0} added'), add: msg('{0} added'), update: msg('{0} changed'), set: msg('{0} changed'), create: msg('{0} created'), submit: msg('{0} submitted'), validate: msg('{0} validated'), reject: msg('{0} sent back'),
+  withdraw: msg('{0} taken back'), discard: msg('{0} discarded'), regenerate: msg('{0} made again'), reverse: msg('{0} reversed'), import: msg('{0} imported'), void: msg('{0} voided'), match: msg('{0} matched'), unmatch: msg('{0} unmatched'),
+  prepare: msg('{0} prepared'), refresh: msg('{0} refreshed'), filing: msg('{0} filed'), dismiss: msg('{0} dismissed'), restore: msg('{0} restored'), close: msg('{0} closed'), reopen: msg('{0} reopened'), open: msg('{0} opened'), tick: msg('{0} ticked'),
+  publish: msg('{0} published'), retire: msg('{0} retired'), remind: msg('{0} reminded'), link: msg('{0} linked'), allocate: msg('{0} matched'), seed: msg('{0} filled in by Sync'), start: msg('{0} started'),
 };
 /** What was done, as a sentence would end: company_update → Company changed. */
 export function done(action: string): string {
-  if (EVENTS[action]) return EVENTS[action];
+  const event = EVENTS[action];
+  if (event) return tr(event);
   const parts = action.split('_');
   const last = DONE[parts.at(-1) ?? ''];
-  return last ? words([...parts.slice(0, -1), last].join('_')) : words(action);
+  if (!last) return words(action);
+  const said = tr(last, words(parts.slice(0, -1).join('_'))).replace(/^[ :]+/, '');
+  return `${said[0]?.toUpperCase() ?? ''}${said.slice(1)}`;
 }
 
 /** A moment as its day and its hour, in Casablanca; `today`: the day is this one. */
@@ -31,7 +36,7 @@ export function clock(iso: string, now = new Date().toISOString()): { day: strin
 
 /** The browser and the machine a session says it is on: Chrome, Mac. */
 export function browser(agent: string | null): string {
-  if (!agent) return 'Unknown browser';
+  if (!agent) return tr('Unknown browser');
   const app = /Edg\//.test(agent) ? 'Edge' : /OPR\//.test(agent) ? 'Opera' : /Firefox\//.test(agent) ? 'Firefox' : /Chrome\//.test(agent) ? 'Chrome' : /Safari\//.test(agent) ? 'Safari' : null;
   const on = /iPhone|iPad/.test(agent) ? 'iPhone' : /Android/.test(agent) ? 'Android' : /Mac OS X|Macintosh/.test(agent) ? 'Mac' : /Windows/.test(agent) ? 'Windows' : /Linux/.test(agent) ? 'Linux' : null;
   return app ? [app, on].filter(Boolean).join(', ') : agent.slice(0, 40);

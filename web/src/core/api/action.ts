@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ApiError, currentEpoch } from './client';
 import { announce, isReading, reread, settled, useReading } from './useRpc';
+import { msg } from '../lang';
 
 export type Said = { sentence: string; code: string };
 /** The last action of the session: running, or ended on its first refusal, or with every call accepted. `moment`: every
@@ -14,7 +15,7 @@ const STALE = new Set(['SYNC-ECR-09', 'SYNC-ECR-10', 'SYNC-ECR-11', 'SYNC-INV-23
 const IDLE: Outcome = { action: '', busy: false, refused: null, moment: false };
 // P8.7: no answer, a gateway's error without the database's code, or an answer the database did not write: the call may
 // have been done. It is never sent again; the books are read again before anything can act on them.
-const LOST: Said = { sentence: 'No answer from the server: check the books before trying again', code: '' };
+const LOST: Said = { sentence: msg('No answer from the server: check the books before trying again'), code: '' };
 
 const answered = (e: unknown): e is ApiError => e instanceof ApiError && !(e.status >= 500 && e.code === '');
 

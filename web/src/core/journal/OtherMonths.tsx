@@ -1,6 +1,7 @@
-import { monthName, monthYear, plural } from '../format';
+import { monthName, monthYear, plural, shortMonth, type IsoDate } from '../format';
 import { BackIcon, ForwardIcon } from '../icons';
 import { barHeight, dayOf, Item, weekday, WEEKDAYS, type Row } from './rows';
+import { tr } from '../lang';
 
 export type Beside = 'before' | 'after';
 const BARS = 3;
@@ -13,7 +14,7 @@ function byMonth(rows: Row[]): Row[][] {
 }
 
 /** Short enough for its place: June, Sep. */
-const short = (name: string) => (name.length > 5 ? name.slice(0, 3) : name);
+const short = (d: IsoDate) => (monthName(d).length > 5 ? shortMonth(d) : monthName(d));
 
 /** F3.23: the drafts dated before or after the month, at that end of its strip: a dashed bar each, three at most, and their
  * month, or Earlier and Later when they are of several. `drawn`: those of the tab. */
@@ -21,7 +22,7 @@ export function MonthBeside({ side, rows, drawn, picked, onPick }: { side: Besid
   const [first, second] = byMonth(rows);
   const at = first?.[0];
   if (!at) return null;
-  const name = second ? (side === 'before' ? 'Earlier' : 'Later') : short(monthName(at.date));
+  const name = second ? (side === 'before' ? tr('Earlier') : tr('Later')) : short(at.date);
   return (
     <button type="button" className="near" aria-pressed={picked} title={`${second ? name : monthYear(at.date)}, ${plural(rows.length, 'draft', 'drafts')}`} onClick={onPick}>
       <span className="strip-bars">
@@ -47,7 +48,7 @@ export function MonthsBeside({ rows, year, selected, onPick }: { rows: Row[]; ye
             <div className="week-head"><span className="week-title">{at.date.startsWith(year) ? monthName(at.date) : monthYear(at.date)}</span><span className="week-sub">{plural(of.length, 'draft', 'drafts')}</span></div>
             {days.map((d) => (
               <div key={d} className="wday">
-                <div className="wday-date"><span className="wday-d">{dayOf(d)}</span><span className="wday-wd">{WEEKDAYS[weekday(first, dayOf(d))]}</span></div>
+                <div className="wday-date"><span className="wday-d">{dayOf(d)}</span><span className="wday-wd">{tr(WEEKDAYS[weekday(first, dayOf(d))] ?? '')}</span></div>
                 <div className="wday-items">{of.filter((r) => r.date === d).map((r) => <Item key={r.key} r={r} picked={r === selected} stamp={null} onPick={() => { onPick(r); }} />)}</div>
               </div>
             ))}

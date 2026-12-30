@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation, type RouteObject } from 'react-router';
 import './core/tokens.css';
@@ -10,6 +10,7 @@ import { SecurityScreen } from './core/admin/SecurityScreen';
 import { UsersScreen } from './core/admin/UsersScreen';
 import { JournalScreen, type At } from './core/journal/JournalScreen';
 import type { ToInvoice } from './core/journal/rows';
+import { useLang } from './core/lang';
 import type { ToMonth } from './core/month';
 import { Failed, Unbuilt } from './core/Pages';
 import { PAGES, type Screen } from './core/routes';
@@ -88,22 +89,28 @@ function Settings() {
   );
 }
 
+/** The router keeps its elements as they are: a screen is drawn again, in the other language, from here. */
+function Page({ of: Of }: { of: ComponentType }) {
+  useLang();
+  return <Of />;
+}
+
 // P8.6: every route; the shell lets each role open only its own (F1.10). A screen whose slice is not built shows its title.
 const BUILT: Partial<Record<Screen, RouteObject>> = {
-  audit: { element: <Audit /> },
-  bank: { element: <Bank /> },
-  close: { element: <Close /> },
-  home: { element: <Home /> },
-  inbox: { element: <Inbox /> },
-  integrity: { element: <IntegrityScreen /> },
-  invoices: { element: <Invoices /> },
-  journal: { element: <Journal /> },
-  logs: { element: <LogsScreen /> },
-  reports: { element: <Reports /> },
-  security: { element: <SecurityScreen /> },
-  settings: { element: <Settings /> },
-  tva: { element: <Tva /> },
-  users: { element: <UsersScreen /> },
+  audit: { element: <Page of={Audit} /> },
+  bank: { element: <Page of={Bank} /> },
+  close: { element: <Page of={Close} /> },
+  home: { element: <Page of={Home} /> },
+  inbox: { element: <Page of={Inbox} /> },
+  integrity: { element: <Page of={IntegrityScreen} /> },
+  invoices: { element: <Page of={Invoices} /> },
+  journal: { element: <Page of={Journal} /> },
+  logs: { element: <Page of={LogsScreen} /> },
+  reports: { element: <Page of={Reports} /> },
+  security: { element: <Page of={SecurityScreen} /> },
+  settings: { element: <Page of={Settings} /> },
+  tva: { element: <Page of={Tva} /> },
+  users: { element: <Page of={UsersScreen} /> },
 };
 
 const pages: RouteObject[] = PAGES.map(({ path, screen }) =>

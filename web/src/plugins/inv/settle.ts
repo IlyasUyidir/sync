@@ -3,6 +3,7 @@ import { formatAmount, formatDate, type Amount, type IsoDate } from '../../core/
 import { amountArg, dateArg } from '../../core/journal/JournalList';
 import { numberArg, type BookLine, type Opened, type Tax } from './desk';
 import { keep } from '../../core/kept';
+import { msg, tr } from '../../core/lang';
 
 export type Problem = { severity: 'block' | 'warn'; code: string | null; message: string };
 /** The paper it is booked from, attached to its draft (C17). */
@@ -12,8 +13,8 @@ export type Attached = { id: string; name: string };
 
 /** F4.26: how it was paid, and the name of its proof (F4.27); cash has none. A compensation is posted by hand (F4.28). */
 export const METHODS = [
-  { key: 'transfer', name: 'Transfer', proof: 'Transfer reference' }, { key: 'cheque', name: 'Cheque', proof: 'Cheque number' },
-  { key: 'card', name: 'Card', proof: 'Authorisation number' }, { key: 'bill', name: 'Bill', proof: 'Bill number' }, { key: 'cash', name: 'Cash', proof: null },
+  { key: 'transfer', name: msg('Transfer'), proof: msg('Transfer reference') }, { key: 'cheque', name: msg('Cheque'), proof: msg('Cheque number') },
+  { key: 'card', name: msg('Card'), proof: msg('Authorisation number') }, { key: 'bill', name: msg('Bill'), proof: msg('Bill number') }, { key: 'cash', name: msg('Cash'), proof: null },
 ] as const;
 export type Method = (typeof METHODS)[number]['key'];
 
@@ -87,7 +88,7 @@ export function openedCredit(f: CreditForm): TypedCredit {
   });
   return {
     version: note?.draft.version ?? null, date: formatDate(note?.date ?? f.today), number: note?.supplier_number ?? '', notes: note?.notes ?? '',
-    document: note?.document_id ? { id: note.document_id, name: 'The paper it was booked from' } : null, rows,
+    document: note?.document_id ? { id: note.document_id, name: tr('The paper it was booked from') } : null, rows,
   };
 }
 

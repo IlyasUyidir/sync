@@ -18,8 +18,9 @@ import { nameOf, now, people, stages, taken, type Act } from './steps';
 import type { Page, Period, Signers } from './types';
 import { Year } from './Year';
 import './tva.css';
+import { msg, sayDb, tr } from '../../core/lang';
 
-const WORDS: Record<Period['status'], string> = { running: 'Not over yet', to_prepare: 'To prepare', preparing: 'Prepared', submitted: 'Waits for a stamp', validated: 'To file', filed: 'To pay', paid: 'Paid' };
+const WORDS: Record<Period['status'], string> = { running: msg('Not over yet'), to_prepare: msg('To prepare'), preparing: msg('Prepared'), submitted: msg('Waits for a stamp'), validated: msg('To file'), filed: msg('To pay'), paid: msg('Paid') };
 const DO = 'tva-step';
 const FILE = 'tva-file';
 const PAY = 'tva-pay';
@@ -75,38 +76,38 @@ function Return({ page, signers, session, picked, onPick, onAct }: { page: Page;
     else run(DO, [calls[waits.next.act]]);
   };
   const why = refused(DO);
-  const mark = <span className={synced ? 'pair-mark' : 'pair-mark differs'} role="img" aria-label={synced ? 'In sync' : 'Not in sync'}>{synced ? <EqualsIcon size={20} stroke="2.4" /> : <NotEqualsIcon size={20} />}</span>;
+  const mark = <span className={synced ? 'pair-mark' : 'pair-mark differs'} role="img" aria-label={synced ? tr('In sync') : tr('Not in sync')}>{synced ? <EqualsIcon size={20} stroke="2.4" /> : <NotEqualsIcon size={20} />}</span>;
   const tabs: { value: Tab; label: string }[] = [
-    { value: 'all', label: `All ${items.length + page.items_more}` }, { value: 'collected', label: `Collected ${items.filter((i) => isSide(i, 'collected')).length}` },
-    { value: 'deducted', label: `Deducted ${items.filter((i) => isSide(i, 'deducted')).length}` }, { value: 'rate', label: 'By rate' }];
+    { value: 'all', label: tr`All ${items.length + page.items_more}` }, { value: 'collected', label: tr`Collected ${items.filter((i) => isSide(i, 'collected')).length}` },
+    { value: 'deducted', label: tr`Deducted ${items.filter((i) => isSide(i, 'deducted')).length}` }, { value: 'rate', label: tr('By rate') }];
   const listed = tab === 'collected' || tab === 'deducted' ? items.filter((i) => isSide(i, tab)) : items;
   return (
     <>
-      <Header title="TVA" headline={synced ? `${name} is done` : left < 0 ? `${name} is ${plural(-left, 'day', 'days')} late` : left === 0 ? `${name} is due today` : `${name} is due in ${plural(left, 'day', 'days')}`} period={monthYear(page.period_from)}
-        periods={{ options: page.periods.map((x) => ({ value: x.period_from, label: `${nameOf(x)}, ${WORDS[x.status].toLowerCase()}` })), value: page.period_from, onPick: (x) => { onPick(x as IsoDate); } }}
-        figures={<div className="tv-pair"><Pair left={{ value: formatAmount(credit ? page.new_credit : page.due), label: credit ? 'Your credit' : page.status === 'running' ? 'So far' : 'You owe' }} right={{ value: formatAmount(settled(page, synced)), label: credit ? 'Carried' : 'Paid' }} mark={mark} /></div>} />
+      <Header title="TVA" headline={synced ? tr`${name} is done` : left < 0 ? tr`${name} is ${plural(-left, 'day', 'days')} late` : left === 0 ? tr`${name} is due today` : tr`${name} is due in ${plural(left, 'day', 'days')}`} period={monthYear(page.period_from)}
+        periods={{ options: page.periods.map((x) => ({ value: x.period_from, label: `${nameOf(x)}, ${tr(WORDS[x.status]).toLowerCase()}` })), value: page.period_from, onPick: (x) => { onPick(x as IsoDate); } }}
+        figures={<div className="tv-pair"><Pair left={{ value: formatAmount(credit ? page.new_credit : page.due), label: credit ? tr('Your credit') : page.status === 'running' ? tr('So far') : tr('You owe') }} right={{ value: formatAmount(settled(page, synced)), label: credit ? tr('Carried') : tr('Paid') }} mark={mark} /></div>} />
       <div className="tv-bar">
-        <div className="tv-tabs" role="group" aria-label="What the climb shows">{tabs.map((t) => <button key={t.value} type="button" aria-pressed={tab === t.value} onClick={() => { setTab(t.value); }}>{t.label}</button>)}</div>
-        {page.unmatched.length ? <button type="button" className="tv-flag" data-pops onClick={() => { setOpen({ on: 'unmatched' }); }}>{`${page.unmatched.length} not matched`}</button> : null}
-        {out.length ? <button type="button" className="tv-flag" data-pops onClick={() => { setOpen({ on: 'out' }); }}>{`${out.length} left out`}</button> : null}
-        {page.validated && !isZero(page.refused) ? <button type="button" className={page.nonded ? 'tv-flag settled' : 'tv-flag'} data-pops onClick={() => { setOpen({ on: 'lost' }); }}>{`${formatAmount(page.refused)} not deductible`}</button> : null}
+        <div className="tv-tabs" role="group" aria-label={tr('What the climb shows')}>{tabs.map((t) => <button key={t.value} type="button" aria-pressed={tab === t.value} onClick={() => { setTab(t.value); }}>{t.label}</button>)}</div>
+        {page.unmatched.length ? <button type="button" className="tv-flag" data-pops onClick={() => { setOpen({ on: 'unmatched' }); }}>{tr`${page.unmatched.length} not matched`}</button> : null}
+        {out.length ? <button type="button" className="tv-flag" data-pops onClick={() => { setOpen({ on: 'out' }); }}>{tr`${out.length} left out`}</button> : null}
+        {page.validated && !isZero(page.refused) ? <button type="button" className={page.nonded ? 'tv-flag settled' : 'tv-flag'} data-pops onClick={() => { setOpen({ on: 'lost' }); }}>{tr`${formatAmount(page.refused)} not deductible`}</button> : null}
         <ExportButtons files={returnFile(page, name)} off={notYet(page)} />
       </div>
       {why ? <Refusal sentence={why.sentence} code={why.code} /> : null}
       <div className="tv-stand">
-        <Climb page={page} name={name} tab={tab} stages={stages(page, signers)} now={waits} busy={busy} synced={synced} gap={synced ? 'In sync' : isZero(page.due) ? 'To file' : `${formatAmount(page.due)} apart`}
+        <Climb page={page} name={name} tab={tab} stages={stages(page, signers)} now={waits} busy={busy} synced={synced} gap={synced ? tr('In sync') : isZero(page.due) ? tr('To file') : tr`${formatAmount(page.due)} apart`}
           onStep={(step) => { setOpen({ on: 'step', step }); }} onAll={() => { setOpen({ on: 'all' }); }} onStage={(n) => { setOpen({ on: 'stage', n }); }} onNext={next} onAlso={() => { if (waits.also) run(DO, [calls[waits.also.act]]); }} />
         {open === null ? null : open.on === 'file' ? <Filing page={page} name={name} busy={busy} refused={refused(FILE)} onClose={close} onFile={(on, receipt) => { run(FILE, [() => rpc('tva', 'record_filing', { return_id: id, filed_on: on, receipt_ref: receipt })], close); }} />
           : open.on === 'pay' ? <Paying page={page} name={name} busy={busy} refused={refused(PAY)} onClose={close} onPay={(journal) => { run(PAY, [() => rpc('tva', 'payment_draft', { return_id: id, journal })], close); }} />
             : open.on === 'lost' ? <Lost page={page} writes={writes} busy={busy} refused={refused(NONDED)} onClose={close} onMove={(account) => { run(NONDED, [() => rpc('tva', 'nonded_draft', { return_id: id, account_no: account })], close); }} />
               : open.on === 'stage' ? <Taken page={page} signers={signers} n={open.n} onClose={close} />
                 : open.on === 'unmatched' ? (
-                  <Pop label="Not matched" place="step" title="Paid, but matched to no invoice" onClose={close}>
+                  <Pop label={tr('Not matched')} place="step" title={tr('Paid, but matched to no invoice')} onClose={close}>
                     <ul className="tv-list">{page.unmatched.map((u) => <li key={u.line_id}><span>{formatDate(u.date)}</span><span>{u.party}<small>{u.ref}</small></span><b>{formatAmount(u.open_amount)}</b></li>)}</ul>
                   </Pop>
-                ) : open.on === 'out' ? <Pop label="Left out" place="wide" title="Left out of this return" onClose={close}><Items rows={out} writes={writes} /></Pop>
+                ) : open.on === 'out' ? <Pop label={tr('Left out')} place="wide" title={tr('Left out of this return')} onClose={close}><Items rows={out} writes={writes} /></Pop>
                   : open.on === 'step' && open.step.items.length === 1 && open.step.items[0] ? <Pop label={open.step.name} place="step" title={open.step.name} onClose={close}><One i={open.step.items[0]} page={page} /></Pop>
-                    : <Pop label="Payments" place="wide" title={open.on === 'step' ? `${open.step.name}, ${open.step.foot}` : `Payments of ${name}`} onClose={close}><Items rows={open.on === 'step' ? open.step.items : listed} more={page.items_more} writes={writes} /></Pop>}
+                    : <Pop label={tr('Payments')} place="wide" title={open.on === 'step' ? `${open.step.name}, ${open.step.foot}` : tr`Payments of ${name}`} onClose={close}><Items rows={open.on === 'step' ? open.step.items : listed} more={page.items_more} writes={writes} /></Pop>}
       </div>
       <Year page={page} picked={picked} onPick={onPick} />
     </>
@@ -121,10 +122,10 @@ function Filing({ page, name, busy, refused, onFile, onClose }: { page: Page; na
   const [receipt, setReceipt] = useState('');
   const on = dateArg(filed);
   return (
-    <Pop label="Record the filing" place="ask" title={`${name} on SIMPL`} onClose={onClose}>
-      <Form label="Record the filing" submit="Record the filing" busy={busy} ready={typeof on === 'string' && receipt.trim() !== ''} refused={refused} onSubmit={() => { if (typeof on === 'string') onFile(on, receipt.trim()); }}>
-        <Field label="Receipt number" value={receipt} onChange={setReceipt} />
-        <Field label="Filed on" size="s" value={filed} placeholder="dd/mm/yyyy" invalid={typeof on !== 'string'} onChange={setFiled} />
+    <Pop label={tr('Record the filing')} place="ask" title={tr`${name} on SIMPL`} onClose={onClose}>
+      <Form label={tr('Record the filing')} submit={tr('Record the filing')} busy={busy} ready={typeof on === 'string' && receipt.trim() !== ''} refused={refused} onSubmit={() => { if (typeof on === 'string') onFile(on, receipt.trim()); }}>
+        <Field label={tr('Receipt number')} value={receipt} onChange={setReceipt} />
+        <Field label={tr('Filed on')} size="s" value={filed} placeholder={tr('dd/mm/yyyy')} invalid={typeof on !== 'string'} onChange={setFiled} />
       </Form>
     </Pop>
   );
@@ -134,9 +135,9 @@ function Filing({ page, name, busy, refused, onFile, onClose }: { page: Page; na
 function Paying({ page, name, busy, refused, onPay, onClose }: { page: Page; name: string; busy: boolean; refused: Said; onPay: (journal: string) => void; onClose: () => void }) {
   const [journal, setJournal] = useState(page.journals[0]?.code ?? '');
   return (
-    <Pop label="Record the payment" place="ask" title={`Pay the TVA of ${name}`} onClose={onClose}>
-      <Form label="Record the payment" submit={`Pay ${formatAmount(page.due)}`} busy={busy} ready={journal !== ''} refused={refused} onSubmit={() => { onPay(journal); }}>
-        <Field label="From" value={journal} options={page.journals.map((j) => ({ value: j.code, label: j.label }))} onChange={setJournal} />
+    <Pop label={tr('Record the payment')} place="ask" title={tr`Pay the TVA of ${name}`} onClose={onClose}>
+      <Form label={tr('Record the payment')} submit={tr`Pay ${formatAmount(page.due)}`} busy={busy} ready={journal !== ''} refused={refused} onSubmit={() => { onPay(journal); }}>
+        <Field label={tr('From#place')} value={journal} options={page.journals.map((j) => ({ value: j.code, label: sayDb(j.label) }))} onChange={setJournal} />
       </Form>
     </Pop>
   );
@@ -146,12 +147,12 @@ function Paying({ page, name, busy, refused, onPay, onClose }: { page: Page; nam
 function Lost({ page, writes, busy, refused, onMove, onClose }: { page: Page; writes: boolean; busy: boolean; refused: Said; onMove: (account: string) => void; onClose: () => void }) {
   const [account, setAccount] = useState('');
   return (
-    <Pop label="Not deductible" place="step" title={`${formatAmount(page.refused)} can't be deducted`} onClose={onClose}>
-      {page.nonded ? <p><DraftLink d={page.nonded}>Its entry</DraftLink> moves it to a cost.</p> : writes ? (
-        <Form label="Move it to a cost" submit="Make the entry" busy={busy} ready={/^6\d{3,}$/.test(account.trim())} refused={refused} onSubmit={() => { onMove(account.trim()); }}>
-          <Field label="Expense account" size="s" value={account} placeholder="6…" numeric onChange={setAccount} />
+    <Pop label={tr('Not deductible')} place="step" title={tr`${formatAmount(page.refused)} can't be deducted`} onClose={onClose}>
+      {page.nonded ? <p><DraftLink d={page.nonded}>{tr('Its entry')}</DraftLink>{' '}{tr('moves it to a cost.')}</p> : writes ? (
+        <Form label={tr('Move it to a cost')} submit={tr('Make the entry')} busy={busy} ready={/^6\d{3,}$/.test(account.trim())} refused={refused} onSubmit={() => { onMove(account.trim()); }}>
+          <Field label={tr('Expense account')} size="s" value={account} placeholder="6…" numeric onChange={setAccount} />
         </Form>
-      ) : <p className="pg-soft">Paid in cash above the limit: the accountant moves it to a cost.</p>}
+      ) : <p className="pg-soft">{tr('Paid in cash above the limit: the accountant moves it to a cost.')}</p>}
     </Pop>
   );
 }
@@ -159,15 +160,15 @@ function Lost({ page, writes, busy, refused, onMove, onClose }: { page: Page; wr
 /** A step taken: by whom, when, and its entry or its receipt. */
 function Taken({ page, signers, n, onClose }: { page: Page; signers: Signers; n: number; onClose: () => void }) {
   const { settlement: s, payment: p } = page;
-  const [title, by, on] = n === 0 ? ['Prepared', signers.prepared?.by ?? s?.maker, signers.prepared?.on] : n === 1 ? ['Stamped', signers.stamped?.by, signers.stamped?.on] : n === 2 ? ['Filed on SIMPL', signers.filed?.by, page.filed_on] : [page.paid_on ? 'Paid' : 'Its payment', p?.maker, page.paid_on];
+  const [title, by, on] = n === 0 ? [tr('Prepared'), signers.prepared?.by ?? s?.maker, signers.prepared?.on] : n === 1 ? [tr('Stamped'), signers.stamped?.by, signers.stamped?.on] : n === 2 ? [tr('Filed on SIMPL'), signers.filed?.by, page.filed_on] : [page.paid_on ? tr('Paid') : tr('Its payment'), p?.maker, page.paid_on];
   return (
     <Pop label={title} place="stage" title={title} onClose={onClose}>
       <dl className="pg-dl">
-        {by ? <><dt>By</dt><dd>{by}</dd></> : null}
-        {on ? <><dt>On</dt><dd>{formatDate(on)}</dd></> : null}
-        {n < 2 ? <><dt>Entry</dt><dd>{s ? <DraftLink d={s}>See the draft</DraftLink> : 'None: nothing to pay or carry'}</dd></> : null}
-        {n === 2 ? <><dt>Receipt</dt><dd>{page.receipt}</dd></> : null}
-        {n === 3 && p ? <><dt>Entry</dt><dd><DraftLink d={p}>See the draft</DraftLink></dd></> : null}
+        {by ? <><dt>{tr('By')}</dt><dd>{by}</dd></> : null}
+        {on ? <><dt>{tr('On')}</dt><dd>{formatDate(on)}</dd></> : null}
+        {n < 2 ? <><dt>{tr('Entry')}</dt><dd>{s ? <DraftLink d={s}>{tr('See the draft')}</DraftLink> : tr('None: nothing to pay or carry')}</dd></> : null}
+        {n === 2 ? <><dt>{tr('Receipt')}</dt><dd>{page.receipt}</dd></> : null}
+        {n === 3 && p ? <><dt>{tr('Entry')}</dt><dd><DraftLink d={p}>{tr('See the draft')}</DraftLink></dd></> : null}
       </dl>
     </Pop>
   );

@@ -1,9 +1,10 @@
 // F4.77, F4.80: what is typed of each invoice, as its accountant types it and as the database takes it.
-import { formatAmount, formatDate, isZero, type Amount, type IsoDate } from '../../core/format';
+import { formatAmount, formatDate, isZero, type Amount, type IsoDate, plural } from '../../core/format';
 import { accountText, NONE, type Chosen } from '../../core/journal/draft';
 import { amountArg, dateArg } from '../../core/journal/JournalList';
 import type { NewParty } from '../../core/journal/NewParty';
 import { keep } from '../../core/kept';
+import { tr } from '../../core/lang';
 
 export type Company = {
   name: string; address: string | null; city: string | null; ice: string | null; if_number: string | null; rc_number: string | null; tp_number: string | null; capital: Amount | null;
@@ -133,6 +134,6 @@ export function isChanged(t: Typed | undefined, from: Typed): boolean {
 
 /** What a customer owes, beside its name in the list. */
 export function owes(c: Customer): { hint?: string; late?: boolean } {
-  if (!isZero(c.late)) return { hint: `${formatAmount(c.late)} late, ${c.late_days ?? 0} ${c.late_days === 1 ? 'day' : 'days'}`, late: true };
-  return isZero(c.not_due) ? {} : { hint: `${formatAmount(c.not_due)} not due yet` };
+  if (!isZero(c.late)) return { hint: tr`${formatAmount(c.late)} late, ${plural(c.late_days ?? 0, 'day', 'days')}`, late: true };
+  return isZero(c.not_due) ? {} : { hint: tr`${formatAmount(c.not_due)} not due yet` };
 }

@@ -1,5 +1,6 @@
 import type { Cell as ExcelCell } from 'exceljs';
 import { stampLines, type Cell, type Column, type Doc, type Stamp } from './doc';
+import { tr } from '../lang';
 
 const AMOUNT = '#,##0.00';
 
@@ -59,7 +60,7 @@ export async function toExcel(doc: Doc, stamp: Stamp, company: string): Promise<
       });
     });
   }
-  const sheet = book.addWorksheet('Stamp');
+  const sheet = book.addWorksheet(tr('Stamp'));
   sheet.getColumn(1).width = 18;
   sheet.getColumn(2).width = 72;
   lines.forEach(([k, v], i) => { sheet.getCell(i + 1, 1).value = k; sheet.getCell(i + 1, 1).font = { bold: true }; sheet.getCell(i + 1, 2).value = v; });
