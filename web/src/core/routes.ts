@@ -1,6 +1,7 @@
 // P8.6, F1.6 to F1.10: every route, the roles that may open it, and each role's rail in its order.
 import { matchRoutes } from 'react-router';
 import type { Role } from './session/session';
+import { msg } from './lang';
 
 export type Screen =
   | 'home' | 'inbox' | 'journal' | 'invoices' | 'bank' | 'tva' | 'reports' | 'close' | 'settings' | 'users' | 'security'
@@ -12,20 +13,20 @@ const READERS: Role[] = ['accountant', 'finance_manager', 'auditor'];
 /** Who may open each screen. TVA opens from Close and the command bar for the book roles (F1.6, F1.7); the audit viewer
  * is the auditor's, and the sysadmin's for `security` and `admin` rows (F1.19). */
 export const SCREENS: Record<Screen, { path: string; label: string; roles: Role[] }> = {
-  home: { path: '/home', label: 'Home', roles: BOOKS },
-  inbox: { path: '/inbox', label: 'Inbox', roles: BOOKS },
-  journal: { path: '/journal', label: 'Journal', roles: READERS },
-  invoices: { path: '/invoices', label: 'Invoices', roles: READERS },
-  bank: { path: '/bank', label: 'Bank', roles: READERS },
+  home: { path: '/home', label: msg('Home'), roles: BOOKS },
+  inbox: { path: '/inbox', label: msg('Inbox'), roles: BOOKS },
+  journal: { path: '/journal', label: msg('Journal'), roles: READERS },
+  invoices: { path: '/invoices', label: msg('Invoices'), roles: READERS },
+  bank: { path: '/bank', label: msg('Bank'), roles: READERS },
   tva: { path: '/tva', label: 'TVA', roles: READERS },
-  reports: { path: '/reports', label: 'Reports', roles: READERS },
-  close: { path: '/close', label: 'Close', roles: READERS },
-  settings: { path: '/settings', label: 'Settings', roles: BOOKS },
-  users: { path: '/users', label: 'Users', roles: ['sysadmin'] },
-  security: { path: '/security', label: 'Security', roles: ['sysadmin'] },
-  audit: { path: '/audit', label: 'Audit', roles: ['auditor', 'sysadmin'] },
-  integrity: { path: '/integrity', label: 'Integrity', roles: ['auditor'] },
-  logs: { path: '/logs', label: 'Technical logs', roles: ['sysadmin'] },
+  reports: { path: '/reports', label: msg('Reports'), roles: READERS },
+  close: { path: '/close', label: msg('Close'), roles: READERS },
+  settings: { path: '/settings', label: msg('Settings'), roles: BOOKS },
+  users: { path: '/users', label: msg('Users'), roles: ['sysadmin'] },
+  security: { path: '/security', label: msg('Security'), roles: ['sysadmin'] },
+  audit: { path: '/audit', label: msg('Audit'), roles: ['auditor', 'sysadmin'] },
+  integrity: { path: '/integrity', label: msg('Integrity'), roles: ['auditor'] },
+  logs: { path: '/logs', label: msg('Technical logs'), roles: ['sysadmin'] },
 };
 
 const RAILS: Record<Role, Screen[]> = {

@@ -1,4 +1,5 @@
 import type { Amount } from '../../core/format';
+import { msg, tr } from '../../core/lang';
 
 export type Candidate = { id: string; name: string; kind: string; ice: string | null; city: string | null; exact: boolean };
 /** F10.5: one way to read a command: whose it is, and how much; `amount` null while none is written. */
@@ -23,12 +24,12 @@ export function chosenOf(readings: Reading[] | null, added: { id: string; name: 
   return all.length ? { kind: 'several', choices: all } : { kind: 'none', typed: first.party_text };
 }
 
-const KINDS: Record<string, string> = { customer: 'Customer', supplier: 'Supplier', both: 'Customer' };
+const KINDS: Record<string, string> = { customer: msg('Customer'), supplier: msg('Supplier'), both: msg('Customer') };
 /** A hit in the slip's words: what it is, and the little that tells it from another. */
 export function says(h: Hit): { kind: string; more: string } {
   const parts = (h.detail ?? '').split(' · ').filter((x) => x !== '');
-  if (h.kind === 'party') return { kind: KINDS[parts[0] ?? ''] ?? 'Customer', more: parts.slice(1).findLast((x) => !/^\d+$/.test(x)) ?? '' };
-  if (h.kind === 'invoice') return { kind: 'Invoice', more: parts.slice(0, -1).join(', ') };
-  if (h.kind === 'entry') return { kind: 'Entry', more: parts.slice(1).join(', ') };
-  return { kind: 'Account', more: '' };
+  if (h.kind === 'party') return { kind: tr(KINDS[parts[0] ?? ''] ?? 'Customer'), more: parts.slice(1).findLast((x) => !/^\d+$/.test(x)) ?? '' };
+  if (h.kind === 'invoice') return { kind: tr('Invoice'), more: parts.slice(0, -1).join(', ') };
+  if (h.kind === 'entry') return { kind: tr('Entry'), more: parts.slice(1).join(', ') };
+  return { kind: tr('Account'), more: '' };
 }

@@ -5,6 +5,7 @@ import { Refusal } from '../../core/Pages';
 import { vars } from '../../core/page/stage';
 import { dayMonth, fit, itemsOf, place, type Placed } from './desk';
 import type { Row } from './types';
+import { tr } from '../../core/lang';
 
 /** F5.47: bank.match_check(). */
 type Told = { statement: Amount; books: Amount; apart: Amount; ready: boolean };
@@ -40,14 +41,14 @@ export function HandDesk({ rows, busy, onMatch, onLeave }: { rows: Row[]; busy: 
     <>
       <div className="st-bar bk-bar">
         <span className="st-gap"></span>
-        <input className="bk-line bk-note" aria-label="Note" placeholder="Note" value={note} onChange={(e) => { setNote(e.target.value); }} />
-        <button type="button" className="st-o" onClick={onLeave}>Cancel</button>
+        <input className="bk-line bk-note" aria-label={tr('Note')} placeholder={tr('Note')} value={note} onChange={(e) => { setNote(e.target.value); }} />
+        <button type="button" className="st-o" onClick={onLeave}>{tr('Cancel')}</button>
       </div>
       {check.refused ? <Refusal sentence={check.refused.sentence} code={check.refused.code} /> : null}
       <div className="bk-over">
-        <section className="st-card bk-hand" aria-label="Match by hand" ref={vars({ '--tall': `${height}px`, '--frame': `${frame}px` })}>
+        <section className="st-card bk-hand" aria-label={tr('Match by hand')} ref={vars({ '--tall': `${height}px`, '--frame': `${frame}px` })}>
           <i className="bk-mid-line" aria-hidden="true"></i>
-          <h2 className="left">Statement</h2><h2 className="right">Your books</h2>
+          <h2 className="left">{tr('Statement')}</h2><h2 className="right">{tr('Your books')}</h2>
           <b className={`bk-side-sum left ${statement.length ? '' : 'none'} ${fit(left)}`}>{left}</b>
           <b className={`bk-side-sum right ${books.length ? '' : 'none'} ${fit(right)}`}>{right}</b>
           <i className="bk-frame left" aria-hidden="true"></i><i className="bk-frame right" aria-hidden="true"></i>
@@ -56,10 +57,10 @@ export function HandDesk({ rows, busy, onMatch, onLeave }: { rows: Row[]; busy: 
               <span>{nameOf(i)}</span><b>{formatAmount(i.amount, true)}</b>
             </button>
           ))}
-          <span className={`bk-knot ${mark}`} role="img" aria-label={mark === 'even' ? 'In sync' : mark === 'ne' ? 'Out of sync' : 'Pick a line on each side'}>{mark === 'even' ? '=' : mark === 'ne' ? '≠' : '?'}</span>
+          <span className={`bk-knot ${mark}`} role="img" aria-label={mark === 'even' ? tr('In sync') : mark === 'ne' ? tr('Out of sync') : tr('Pick a line on each side')}>{mark === 'even' ? '=' : mark === 'ne' ? '≠' : '?'}</span>
           <div className={check.fresh ? 'bk-verdict' : 'bk-verdict old'}>
-            {mark === 'ne' && told ? <span>{many && /^0+\.0+$/.test(String(told.apart)) ? 'One line on one side' : `${formatAmount(told.apart)} apart`}</span> : <span></span>}
-            {mark === 'even' ? <button type="button" className="st-v" disabled={busy || !check.fresh} onClick={() => { onMatch(statement, books, note.trim()); }}>Match them</button> : null}
+            {mark === 'ne' && told ? <span>{many && /^0+\.0+$/.test(String(told.apart)) ? tr('One line on one side') : tr`${formatAmount(told.apart)} apart`}</span> : <span></span>}
+            {mark === 'even' ? <button type="button" className="st-v" disabled={busy || !check.fresh} onClick={() => { onMatch(statement, books, note.trim()); }}>{tr('Match them')}</button> : null}
           </div>
         </section>
       </div>

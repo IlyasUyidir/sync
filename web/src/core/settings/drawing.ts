@@ -1,9 +1,11 @@
+import { plural } from '../format';
 import type { Core } from './core';
+import { msg, sayDb, tr } from '../lang';
 
 type Code = Core['codes'][number];
 /** What each code is for, in a word or two; one the books add later keeps its own label. */
-const SHORT: Record<string, string> = { T20: 'Normal', T10: 'Reduced', T14: 'Electricity, transport', T7_EM: 'Meter rental', T14_RI: 'Green electricity', T14_TR: 'Urban transport', T7: 'Sugar, water', EXPORT: 'Export', EXO: 'Exempt', EXO_D: 'Exempt', SUSP: 'Suspended', HC: 'Out of scope' };
-export const shortOf = (c: { code: string; label: string }) => SHORT[c.code] ?? c.label;
+const SHORT: Record<string, string> = { T20: msg('Normal'), T10: msg('Reduced'), T14: msg('Electricity, transport'), T7_EM: msg('Meter rental'), T14_RI: msg('Green electricity'), T14_TR: msg('Urban transport'), T7: msg('Sugar, water'), EXPORT: msg('Export'), EXO: msg('Exempt'), EXO_D: msg('Exempt'), SUSP: msg('Suspended'), HC: msg('Out of scope') };
+export const shortOf = (c: { code: string; label: string }) => { const name = SHORT[c.code]; return name === undefined ? sayDb(c.label) : tr(name); };
 /** 12.5, as 12,5 %. */
 export const percentOf = (rate: string) => `${rate.replace('.', ',')} %`;
 const at = (c: Code, on: string) => c.rates.find((r) => r.valid_from <= on)?.rate ?? c.rates.at(-1)?.rate ?? '0';
@@ -45,7 +47,7 @@ export function drawing(core: Pick<Core, 'codes' | 'as_of'>): Drawing {
 /** 7 rates become 2 in 2026; once no change is to come, how many there are. */
 export function headline(d: Drawing): string {
   const next = d.steps.find((s) => s.later);
-  if (!next) return `${d.ends.length} ${d.ends.length === 1 ? 'rate' : 'rates'}`;
+  if (!next) return plural(d.ends.length, 'rate', 'rates');
   const last = d.steps.at(-1);
-  return `${d.paths.length} rates become ${d.ends.length} in ${last?.label ?? ''}`;
+  return tr`${d.paths.length} rates become ${d.ends.length} in ${last?.label ?? ''}`;
 }

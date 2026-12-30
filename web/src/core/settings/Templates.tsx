@@ -7,11 +7,12 @@ import { useRun } from '../page/parts';
 import { useCore, type Core, type TemplateLine } from './core';
 import { Line, Round, vars } from '../page/stage';
 import { Bar, Changes, Save, useHeadline, Why } from './frame';
+import { inWords, msg, sayDb, tr } from '../lang';
 
 type Template = Core['templates'][number];
 type Typed = { key: number; side: string; source: string; account: string; param: string; prefix: string; kind: string; party: boolean };
-const KINDS = [{ value: 'ht', label: 'Before TVA' }, { value: 'tva', label: 'The TVA' }, { value: 'ttc', label: 'With TVA' }, { value: 'amount', label: 'One amount' }];
-const SOURCES = [{ value: 'fixed', label: 'This account' }, { value: 'journal', label: "The journal's account" }, { value: 'param', label: 'Chosen each time' }];
+const KINDS = [{ value: 'ht', label: msg('Before TVA') }, { value: 'tva', label: msg('The TVA') }, { value: 'ttc', label: msg('With TVA') }, { value: 'amount', label: msg('One amount') }];
+const SOURCES = [{ value: 'fixed', label: msg('This account') }, { value: 'journal', label: msg('The journal\'s account') }, { value: 'param', label: msg('Chosen each time') }];
 const PUBLISH = 'template-publish';
 const RETIRE = 'template-retire';
 /** The example every template is drawn with: 1 000,00 and its TVA at 20 %, in cents. */
@@ -24,12 +25,12 @@ const paramOf = (prefix: string) => (prefix.startsWith('2') ? 'asset' : prefix.s
 const typedOf = (l: TemplateLine, key: number): Typed => ({ key, side: l.side, source: l.account_source, account: l.account_no ?? '', param: l.account_param ?? '', prefix: l.allowed_prefix ?? '', kind: l.amount_kind, party: l.with_party });
 const blank = (key: number, side: string): Typed => ({ key, side, source: 'fixed', account: '', param: '', prefix: '', kind: 'amount', party: false });
 const whole = (l: Typed) => (l.source === 'fixed' ? /^\d{4,8}$/.test(l.account) : l.source === 'journal' || /^[1-8]\d{0,7}$/.test(l.prefix));
-const whose = (account: string) => (/^(34|442)/.test(account) ? 'the customer' : /^4/.test(account) ? 'the supplier' : 'the party');
+const whose = (account: string) => (/^(34|442)/.test(account) ? tr('the customer') : /^4/.test(account) ? tr('the supplier') : tr('the party'));
 /** What a block of the T is called. */
 export function nameOf(l: TemplateLine, journal: Core['journals'][number] | undefined): string {
   const who = l.with_party ? `, ${whose(l.account_no ?? '')}` : '';
-  if (l.account_source === 'param') return `${l.allowed_prefix ?? ''}…, chosen each time`;
-  return l.account_source === 'journal' ? `${journal?.account_no ?? journal?.code ?? ''}, the ${journal?.kind === 'cash' ? 'cash' : 'bank'}${who}` : `${l.account_no ?? ''}${who}`;
+  if (l.account_source === 'param') return tr`${l.allowed_prefix ?? ''}…, chosen each time`;
+  return l.account_source === 'journal' ? `${journal?.account_no ?? journal?.code ?? ''}, ${journal?.kind === 'cash' ? tr('the cash') : tr('the bank')}${who}` : `${l.account_no ?? ''}${who}`;
 }
 
 /** The two sides of the T, each block as tall as its share of 1 200,00. */
@@ -47,7 +48,7 @@ export function Templates() {
   const [picked, setPicked] = useState<string | null>(asked?.code ?? null);
   const [writing, setWriting] = useState<'new' | 'version' | null>(null);
   const { busy, run, refused } = useRun([PUBLISH, RETIRE]);
-  useHeadline(core ? `${plural(core.templates.length, 'way', 'ways')} to write an entry` : '');
+  useHeadline(core ? tr`${plural(core.templates.length, 'way', 'ways')} to write an entry` : '');
   if (!core) return null;
   const ordered = [...core.templates].sort((a, b) => Number(b.active) - Number(a.active) || (ORDER.indexOf(a.code) + 1 || 99) - (ORDER.indexOf(b.code) + 1 || 99));
   const t = ordered.find((x) => x.code === picked) ?? ordered[0];
@@ -62,23 +63,23 @@ export function Templates() {
   const journal = core.journals.find((j) => j.code === t?.journal);
   return (
     <div className="st-ts">
-      <Bar><button type="button" className="st-v" onClick={() => { setWriting('new'); }}>New template</button></Bar>
+      <Bar><button type="button" className="st-v" onClick={() => { setWriting('new'); }}>{tr('New template')}</button></Bar>
       {change}<Why refused={refused(RETIRE)} />
-      <section className="st-card st-grid" aria-label="Templates">{ordered.map((x) => (
-        <button key={x.code} type="button" className={x.active ? undefined : 'off'} aria-pressed={x === t} onClick={() => { setPicked(x.code); }}><Mini lines={drawn(x)} /><b>{x.label}</b><span>{x.active ? x.journal : 'Retired'}</span></button>
+      <section className="st-card st-grid" aria-label={tr('Templates')}>{ordered.map((x) => (
+        <button key={x.code} type="button" className={x.active ? undefined : 'off'} aria-pressed={x === t} onClick={() => { setPicked(x.code); }}><Mini lines={drawn(x)} /><b>{sayDb(x.label)}</b><span>{x.active ? x.journal : tr('Retired')}</span></button>
       ))}</section>
       {t ? (
-        <section className="st-card st-t" aria-label={t.label}>
-          <div className="st-t-head"><h2>{t.label}</h2><span>{`Version ${t.version}`}</span></div>
+        <section className="st-card st-t" aria-label={sayDb(t.label)}>
+          <div className="st-t-head"><h2>{sayDb(t.label)}</h2><span>{tr`Version ${t.version}`}</span></div>
           <Sums lines={drawn(t)} />
-          <div className="st-t-sides"><span>Debit</span><span>Credit</span></div>
+          <div className="st-t-sides"><span>{tr('Debit')}</span><span>{tr('Credit')}</span></div>
           <div className="st-t-body">{(['D', 'C'] as const).map((s) => (
             <div key={s} className={s}>{t.lines.filter((l) => l.side === s).map((l, n) => (
-              <div key={n} className={`st-block ${l.amount_kind}`}><b>{nameOf(l, journal)}</b><span><small>{KINDS.find((k) => k.value === l.amount_kind)?.label}</small><em>{say(PART[l.amount_kind] ?? 0)}</em></span></div>
+              <div key={n} className={`st-block ${l.amount_kind}`}><b>{nameOf(l, journal)}</b><span><small>{tr(KINDS.find((k) => k.value === l.amount_kind)?.label ?? '')}</small><em>{say(PART[l.amount_kind] ?? 0)}</em></span></div>
             ))}</div>
           ))}</div>
-          <div className="st-t-acts"><button type="button" className="st-v" onClick={() => { setWriting('version'); }}>{t.active ? 'Change it' : 'Bring it back'}</button>
-            {t.active ? <button type="button" className="st-o" disabled={busy} onClick={() => { run(RETIRE, [() => rpc('core', 'template_retire', { code: t.code })]); }}>Retire</button> : null}</div>
+          <div className="st-t-acts"><button type="button" className="st-v" onClick={() => { setWriting('version'); }}>{t.active ? tr('Change it') : tr('Bring it back')}</button>
+            {t.active ? <button type="button" className="st-o" disabled={busy} onClick={() => { run(RETIRE, [() => rpc('core', 'template_retire', { code: t.code })]); }}>{tr('Retire')}</button> : null}</div>
         </section>
       ) : null}
     </div>
@@ -95,38 +96,38 @@ function Sums({ lines }: { lines: { side: string; kind: string }[] }) {
 function Editor({ t, core, busy, onCancel, onPublish }: { t: Template | null; core: Core; busy: boolean; onCancel: () => void;
   onPublish: (x: { code: string; label: string; journal: string; lines: Record<string, unknown>[] }) => void }) {
   const [code, setCode] = useState(t?.code ?? '');
-  const [label, setLabel] = useState(t?.label ?? '');
+  const [label, setLabel] = useState(sayDb(t?.label ?? ''));
   const [journal, setJournal] = useState(t?.journal ?? 'OD');
   const [lines, setLines] = useState<Typed[]>(() => (t ? t.lines.map(typedOf) : [blank(0, 'D'), blank(1, 'C')]));
   const change = (key: number, more: Partial<Typed>) => { setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...more } : l))); };
   const ready = /^[A-Z0-9_]{2,30}$/.test(code) && label.trim() !== '' && lines.length > 1 && lines.every(whole);
   return (
-    <form id="template" className="st-card st-write-t" aria-label={t ? t.label : 'New template'} onSubmit={(e) => {
+    <form id="template" className="st-card st-write-t" aria-label={t ? sayDb(t.label) : tr('New template')} onSubmit={(e) => {
       e.preventDefault();
       if (ready && !busy) onPublish({ code, label: label.trim(), journal, lines: lines.map((l) => ({ side: l.side, account_source: l.source, account_no: l.source === 'fixed' ? l.account : null, account_param: l.source === 'param' ? l.param || paramOf(l.prefix) : null,
         allowed_prefix: l.source === 'param' ? l.prefix : null, amount_kind: l.kind, with_party: l.party })) });
     }}>
-      <Bar><button type="button" className="st-o" onClick={onCancel}>Cancel</button></Bar>
-      <Save form="template" busy={busy} ready={ready}>{t ? `Publish version ${t.version + 1}` : 'Publish'}</Save>
+      <Bar><button type="button" className="st-o" onClick={onCancel}>{tr('Cancel')}</button></Bar>
+      <Save form="template" busy={busy} ready={ready}>{t ? tr`Publish version ${t.version + 1}` : tr('Publish')}</Save>
       <div className="st-write-head">
-        <Line label="Name" look="label" autoFocus value={label} onChange={setLabel} />
-        <Line label="Code, for good" look="code" value={code} disabled={t !== null} placeholder="RENT" onChange={(v) => { setCode(v.replace(/[^a-z0-9_]/gi, '').toUpperCase()); }} />
-        <Line label="Journal" look="journal" value={journal} options={core.journals.filter((j) => (j.active && !j.system) || j.code === journal).map((j) => ({ value: j.code, label: `${j.code} ${j.label}` }))} onChange={setJournal} />
+        <Line label={tr('Name')} look="label" autoFocus value={label} onChange={setLabel} />
+        <Line label={tr('Code, for good')} look="code" value={code} disabled={t !== null} placeholder="RENT" onChange={(v) => { setCode(v.replace(/[^a-z0-9_]/gi, '').toUpperCase()); }} />
+        <Line label={tr('Journal')} look="journal" value={journal} options={core.journals.filter((j) => (j.active && !j.system) || j.code === journal).map((j) => ({ value: j.code, label: `${j.code} ${sayDb(j.label)}` }))} onChange={setJournal} />
         <Sums lines={lines} />
       </div>
-      <div className="st-t-sides"><span>Debit</span><span>Credit</span></div>
+      <div className="st-t-sides"><span>{tr('Debit')}</span><span>{tr('Credit')}</span></div>
       <div className="st-t-body wide">{(['D', 'C'] as const).map((s) => (
         <div key={s} className={s}>
           {lines.map((l, n) => (l.side === s ? (
-            <fieldset key={l.key} className={`st-edit ${l.kind}`} aria-label={`Line ${n + 1}`}>
-              <Line label="Account" look="source" value={l.source} options={SOURCES} onChange={(source) => { change(l.key, { source }); }} />
-              {l.source === 'fixed' ? <Line label="Number" look="no" numeric value={l.account} placeholder="6147" onChange={(v) => { change(l.key, { account: v.trim() }); }} /> : l.source === 'param' ? <Line label="Under" look="no" numeric value={l.prefix} placeholder="6" onChange={(v) => { change(l.key, { prefix: v.trim(), param: '' }); }} /> : <span className="st-line no"></span>}
-              <Line label="Amount" look="kind" value={l.kind} options={KINDS} onChange={(kind) => { change(l.key, { kind }); }} />
-              <label className="st-tie"><input type="checkbox" checked={l.party} onChange={(e) => { change(l.key, { party: e.target.checked }); }} />With the party</label>
-              {lines.length > 2 ? <button type="button" className="pg-x" aria-label={`Remove line ${n + 1}`} onClick={() => { setLines((ls) => ls.filter((x) => x.key !== l.key)); }}><CrossIcon /></button> : <span></span>}
+            <fieldset key={l.key} className={`st-edit ${l.kind}`} aria-label={tr`Line ${n + 1}`}>
+              <Line label={tr('Account')} look="source" value={l.source} options={inWords(SOURCES)} onChange={(source) => { change(l.key, { source }); }} />
+              {l.source === 'fixed' ? <Line label={tr('Number')} look="no" numeric value={l.account} placeholder="6147" onChange={(v) => { change(l.key, { account: v.trim() }); }} /> : l.source === 'param' ? <Line label={tr('Under')} look="no" numeric value={l.prefix} placeholder="6" onChange={(v) => { change(l.key, { prefix: v.trim(), param: '' }); }} /> : <span className="st-line no"></span>}
+              <Line label={tr('Amount')} look="kind" value={l.kind} options={inWords(KINDS)} onChange={(kind) => { change(l.key, { kind }); }} />
+              <label className="st-tie"><input type="checkbox" checked={l.party} onChange={(e) => { change(l.key, { party: e.target.checked }); }} />{tr('With the party')}</label>
+              {lines.length > 2 ? <button type="button" className="pg-x" aria-label={tr`Remove line ${n + 1}`} onClick={() => { setLines((ls) => ls.filter((x) => x.key !== l.key)); }}><CrossIcon /></button> : <span></span>}
             </fieldset>
           ) : null))}
-          <button type="button" className="st-add" onClick={() => { setLines((ls) => [...ls, blank(Math.max(...ls.map((x) => x.key)) + 1, s)]); }}>{s === 'D' ? 'One more debit' : 'One more credit'}</button>
+          <button type="button" className="st-add" onClick={() => { setLines((ls) => [...ls, blank(Math.max(...ls.map((x) => x.key)) + 1, s)]); }}>{s === 'D' ? tr('One more debit') : tr('One more credit')}</button>
         </div>
       ))}</div>
     </form>

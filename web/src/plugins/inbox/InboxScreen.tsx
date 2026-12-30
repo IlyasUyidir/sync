@@ -20,10 +20,11 @@ import { Mark, PaperForm, Seam, type Preview } from './PaperForm';
 import '../../core/journal/journal.css';
 import '../../core/journal/editor.css';
 import './inbox.css';
+import { msg, sayDb, tr } from '../../core/lang';
 
 const STATES = ['new', 'drafted', 'posted', 'dismissed'] as const;
 type State = (typeof STATES)[number];
-const TITLES: Record<State, string> = { new: 'New', drafted: 'Drafted', posted: 'Posted', dismissed: 'Dismissed' };
+const TITLES: Record<State, string> = { new: msg('New'), drafted: msg('Drafted'), posted: msg('Posted'), dismissed: msg('Dismissed') };
 
 /** F2.24: a draft or an entry that carries the paper; `key`: the Journal's row (F3.25). */
 type LinkRow = { key: string; ref: string | null; status: string; date: IsoDate; label: string; piece_ref: string | null; maker: string | null };
@@ -38,15 +39,15 @@ export type Page = { as_of: IsoDate; read_at: string; state: State; counts: Reco
 const MAKE = 'inbox-make';
 const PARTY = 'inbox-party';
 const ACTIONS = [MAKE, PARTY, 'inbox-dismiss', 'inbox-restore'] as const;
-const REASONS = ['A quote', 'Not ours', 'Already booked'];
-const STATUS: Record<string, string> = { draft: 'not submitted', submitted: 'waits for a stamp', rejected: 'sent back', posted: 'validated' };
+const REASONS = [msg('A quote'), msg('Not ours'), msg('Already booked')];
+const STATUS: Record<string, string> = { draft: msg('not submitted'), submitted: msg('waits for a stamp'), rejected: msg('sent back'), posted: msg('validated') };
 /** P9.6: how long the two halves take to meet. */
 const MEET = 520;
 
 /** F2.6: the reason as inbox.dismiss counts it. */
 const reasonLength = (r: string) => [...r.trim()].length;
 const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const from = (i: Item) => (i.received_by_name === null ? '' : `from ${firstName(i.received_by_name)}`);
+const from = (i: Item) => (i.received_by_name === null ? '' : tr`from ${firstName(i.received_by_name)}#maker`);
 
 /** F2.27: what became of a file that made no new paper. */
 type News = { key: number; name: string; text: string; code: string; bad: boolean; id: string | null };
@@ -78,13 +79,13 @@ function useDrop(onFiles: ((files: File[]) => void) | null): boolean {
 
 function AddButton({ className, sending, onFiles }: { className: string; sending: string | null; onFiles: (files: File[]) => void }) {
   return (
-    <label className={sending === null ? className : `${className} held`}><PlusIcon />{sending ?? 'Add papers'}
+    <label className={sending === null ? className : `${className} held`}><PlusIcon />{sending ?? tr('Add papers')}
       <input type="file" accept={FILES} multiple disabled={sending !== null} onChange={(e) => { onFiles([...e.target.files ?? []]); e.target.value = ''; }} /></label>
   );
 }
 
 function Slip({ item, started, selected, onPick }: { item: Item; started: boolean; selected: boolean; onPick: () => void }) {
-  const small = started ? 'Started' : item.state === 'drafted' ? plural(item.links.length, 'draft', 'drafts') : TITLES[item.state];
+  const small = started ? tr('Started') : item.state === 'drafted' ? plural(item.links.length, 'draft', 'drafts') : tr(TITLES[item.state]);
   return (
     <button type="button" className="ib-slip" role="tab" aria-selected={selected} onClick={onPick}>
       <span className="ib-mini" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -96,18 +97,18 @@ function Slip({ item, started, selected, onPick }: { item: Item; started: boolea
 /** F2.13: the drafts and entries that carry the paper. */
 function Links({ item, onAgain }: { item: Item; onAgain: (() => void) | null }) {
   return (
-    <article className="ib-card solid" aria-label="Made from this paper">
-      <h2 className="ib-h">Made from this paper</h2>
+    <article className="ib-card solid" aria-label={tr('Made from this paper')}>
+      <h2 className="ib-h">{tr('Made from this paper')}</h2>
       <div className="ib-links">
         {item.links.map((l) => (
           <div key={l.key} className="ib-link">
-            <span className="maker" title={l.maker === null ? undefined : `Made by ${firstName(l.maker)}`}>{l.maker === null ? '' : initials(l.maker)}</span>
-            <span><b>{l.ref ?? l.piece_ref ?? 'No number'}</b><small>{l.label}</small><small>{`${formatDate(l.date)}, ${STATUS[l.status] ?? l.status}`}</small></span>
-            <Link to="/journal" state={{ row: l.key, date: l.date } satisfies At}>Open in Journal</Link>
+            <span className="maker" title={l.maker === null ? undefined : tr`Made by ${firstName(l.maker)}`}>{l.maker === null ? '' : initials(l.maker)}</span>
+            <span><b>{l.ref ?? l.piece_ref ?? tr('No number')}</b><small>{l.label}</small><small>{`${formatDate(l.date)}, ${tr(STATUS[l.status] ?? l.status)}`}</small></span>
+            <Link to="/journal" state={{ row: l.key, date: l.date } satisfies At}>{tr('Open in Journal')}</Link>
           </div>
         ))}
       </div>
-      {onAgain ? <button type="button" className="t-link ib-more" onClick={onAgain}><PlusIcon />Another draft from this paper</button> : null}
+      {onAgain ? <button type="button" className="t-link ib-more" onClick={onAgain}><PlusIcon />{tr('Another draft from this paper')}</button> : null}
     </article>
   );
 }
@@ -181,20 +182,20 @@ export function InboxScreen({ session }: { session: Session }) {
       let lost = false;
       setNews([]);
       for (const [n, file] of all.entries()) {
-        setSending(all.length === 1 ? 'Sending' : `Sending ${n + 1} of ${all.length}`);
+        setSending(all.length === 1 ? tr('Sending') : tr`Sending ${n + 1} of ${all.length}`);
         const tell = (more: Partial<News>) => { made += 1; told.push({ key: made, name: file.name, text: '', code: '', bad: true, id: null, ...more }); };
         try {
           const doc = await upload(file);
           // C17.3, F2.2: what was in the books before this page read them, came from someone else, or came twice in one go, is
           // not new
           const was = await rpc<Item>('inbox', 'item', { document_id: doc });
-          if (ids.includes(doc)) tell({ bad: false, id: doc, text: 'came twice, it is one paper' });
-          else if (was.received_by !== session.userId || Date.parse(was.received_at) <= readAt) tell({ bad: false, id: doc, text: `is already here, ${was.state === 'new' ? from(was) : was.state}` });
+          if (ids.includes(doc)) tell({ bad: false, id: doc, text: tr('came twice, it is one paper') });
+          else if (was.received_by !== session.userId || Date.parse(was.received_at) <= readAt) tell({ bad: false, id: doc, text: tr`is already here, ${was.state === 'new' ? from(was) : tr(TITLES[was.state]).toLowerCase()}` });
           else ids.push(doc);
         } catch (e) {
-          const why = said(e, 'did not arrive: add it again');
+          const why = said(e, tr('did not arrive: add it again'));
           if (!(e instanceof ApiError)) lost = true;
-          tell({ text: why.sentence, code: why.code });
+          tell({ text: sayDb(why.sentence), code: why.code });
         }
         if (epoch !== currentEpoch()) { queue.current = null; return; }
       }
@@ -207,7 +208,7 @@ export function InboxScreen({ session }: { session: Session }) {
   };
   const over = useDrop(writes ? add : null);
 
-  if (!d) return <Header title="Inbox" headline="" period={monthYear(session.today)} />;
+  if (!d) return <Header title={tr('Inbox')} headline="" period={monthYear(session.today)} />;
   const { counts } = d;
   const open = (state: State, doc: string | null) => { setTab(state); setPages([]); setPicked(doc); setAsking(null); };
   const pick = (doc: string) => { if (!meeting) { setPicked(doc); setAsking(null); } };
@@ -280,33 +281,33 @@ export function InboxScreen({ session }: { session: Session }) {
   const who = kind?.party === 'customer' ? 'customer' : 'supplier';
   const middle = () => {
     if (!item) return null;
-    if (asking?.id === id || item.state === 'dismissed') return <Mark is="waits" label="Not booked" />;
+    if (asking?.id === id || item.state === 'dismissed') return <Mark is="waits" label={tr('Not booked')} />;
     if (typed && kind) {
       return (
         <Seam typed={typed} kind={kind} preview={preview} fresh={fresh} ready={call !== null && adding === null} busy={busy} onTyped={change}>
-          {item.state !== 'new' ? <button type="button" className="ib-ghost" disabled={busy} onClick={() => { clearPaper(id); }}>Cancel</button>
-            : item.mine ? <button type="button" className="ib-ghost" disabled={busy} onClick={() => { setAsking({ id, reason: '' }); }}>Dismiss</button> : null}
+          {item.state !== 'new' ? <button type="button" className="ib-ghost" disabled={busy} onClick={() => { clearPaper(id); }}>{tr('Cancel')}</button>
+            : item.mine ? <button type="button" className="ib-ghost" disabled={busy} onClick={() => { setAsking({ id, reason: '' }); }}>{tr('Dismiss')}</button> : null}
         </Seam>
       );
     }
-    if (item.state === 'new') return <Mark is="waits" label={writes ? 'Opening' : 'Waits for a draft'} />;
-    return <Mark is="same" label={TITLES[item.state]} />;
+    if (item.state === 'new') return <Mark is="waits" label={writes ? tr('Opening') : tr('Waits for a draft')} />;
+    return <Mark is="same" label={tr(TITLES[item.state])} />;
   };
   const right = () => {
     if (!item) return null;
     if (asking?.id === id) {
       return (
-        <article className="ib-card" aria-label="Dismiss">
+        <article className="ib-card" aria-label={tr('Dismiss')}>
           <form onSubmit={(e) => { e.preventDefault(); dismiss(item, asking.reason); }}>
-            <h2 className="ib-h">Why is it not booked?</h2>
+            <h2 className="ib-h">{tr('Why is it not booked?')}</h2>
             <div className="ib-why">{REASONS.map((r) => (
-              <button key={r} type="button" aria-pressed={asking.reason === r} onClick={() => { setAsking({ id, reason: r }); }}>{r}</button>
+              <button key={r} type="button" aria-pressed={asking.reason === tr(r)} onClick={() => { setAsking({ id, reason: tr(r) }); }}>{tr(r)}</button>
             ))}</div>
-            <div className="ib-row"><Cell label="Reason" size="ed-w">{(field) => <input id={field} value={asking.reason} autoFocus onChange={(e) => { setAsking({ id, reason: e.target.value }); }} />}</Cell></div>
+            <div className="ib-row"><Cell label={tr('Reason')} size="ed-w">{(field) => <input id={field} value={asking.reason} autoFocus onChange={(e) => { setAsking({ id, reason: e.target.value }); }} />}</Cell></div>
             {refused}
             <div className="sel-actions">
-              <button type="button" className="j-out" onClick={() => { setAsking(null); }}>Cancel</button>
-              <button type="submit" className="j-outv" disabled={busy || reasonLength(asking.reason) < 3}>Dismiss</button>
+              <button type="button" className="j-out" onClick={() => { setAsking(null); }}>{tr('Cancel')}</button>
+              <button type="submit" className="j-outv" disabled={busy || reasonLength(asking.reason) < 3}>{tr('Dismiss')}</button>
             </div>
           </form>
         </article>
@@ -314,11 +315,11 @@ export function InboxScreen({ session }: { session: Session }) {
     }
     if (item.state === 'dismissed') {
       return (
-        <article className="ib-card solid" aria-label="Dismissed">
+        <article className="ib-card solid" aria-label={tr('Dismissed')}>
           <h2 className="ib-h">{item.dismiss_reason}</h2>
-          <p className="ib-sub">{item.dismissed_by_name === null ? 'Dismissed' : `Dismissed by ${firstName(item.dismissed_by_name)}`}</p>
+          <p className="ib-sub">{item.dismissed_by_name === null ? tr('Dismissed') : tr`Dismissed by ${firstName(item.dismissed_by_name)}`}</p>
           {refused}
-          {item.mine ? <div className="sel-actions ib-start"><button type="button" className="j-outv" disabled={busy} onClick={() => { restore(item); }}><ReverseIcon />Restore</button></div> : null}
+          {item.mine ? <div className="sel-actions ib-start"><button type="button" className="j-outv" disabled={busy} onClick={() => { restore(item); }}><ReverseIcon />{tr('Restore')}</button></div> : null}
         </article>
       );
     }
@@ -338,9 +339,9 @@ export function InboxScreen({ session }: { session: Session }) {
     }
     if (item.state === 'new') {
       return writes ? null : (
-        <article className="ib-card" aria-label="Not drafted">
-          <div className="sel-head"><div className="ib-w"><h2 className="ib-h">Not drafted yet</h2><p className="ib-sub">An accountant books it, then you validate</p></div>
-            {item.received_by_name === null ? null : <span className="maker" title={`From ${firstName(item.received_by_name)}`}>{initials(item.received_by_name)}</span>}</div>
+        <article className="ib-card" aria-label={tr('Not drafted')}>
+          <div className="sel-head"><div className="ib-w"><h2 className="ib-h">{tr('Not drafted yet')}</h2><p className="ib-sub">{tr('An accountant books it, then you validate')}</p></div>
+            {item.received_by_name === null ? null : <span className="maker" title={tr`From ${firstName(item.received_by_name)}#maker`}>{initials(item.received_by_name)}</span>}</div>
         </article>
       );
     }
@@ -349,15 +350,15 @@ export function InboxScreen({ session }: { session: Session }) {
 
   return (
     <>
-      <Header title="Inbox" headline={plural(counts.new, 'document', 'documents')} period={monthYear(d.as_of)} figures={
-        <Pair left={{ value: String(counts.new), label: 'On paper' }} right={{ value: String(counts.drafted), label: 'Drafted' }}
-          mark={counts.new === 0 ? <span className="pair-mark" role="img" aria-label="Every paper is drafted"><EqualsIcon size={20} stroke="2.4" /></span>
-            : <span className="pair-mark differs" role="img" aria-label="Papers wait for a draft"><NotEqualsIcon size={20} /></span>} />
+      <Header title={tr('Inbox')} headline={plural(counts.new, 'document', 'documents')} period={monthYear(d.as_of)} figures={
+        <Pair left={{ value: String(counts.new), label: tr('On paper') }} right={{ value: String(counts.drafted), label: tr('Drafted') }}
+          mark={counts.new === 0 ? <span className="pair-mark" role="img" aria-label={tr('Every paper is drafted')}><EqualsIcon size={20} stroke="2.4" /></span>
+            : <span className="pair-mark differs" role="img" aria-label={tr('Papers wait for a draft')}><NotEqualsIcon size={20} /></span>} />
       } />
       <div className="j-bar">
-        <div role="tablist" aria-label="State" className="j-tabs">
+        <div role="tablist" aria-label={tr('State')} className="j-tabs">
           {STATES.map((s) => (
-            <button key={s} type="button" className="j-tab" role="tab" aria-selected={tab === s} onClick={() => { if (!meeting) open(s, null); }}>{TITLES[s]}<span className="j-tab-n">{counts[s]}</span></button>
+            <button key={s} type="button" className="j-tab" role="tab" aria-selected={tab === s} onClick={() => { if (!meeting) open(s, null); }}>{tr(TITLES[s])}<span className="j-tab-n">{counts[s]}</span></button>
           ))}
         </div>
         <span className="j-space"></span>
@@ -366,27 +367,27 @@ export function InboxScreen({ session }: { session: Session }) {
       {news.length ? (
         <div className="ib-news" role="status">{news.map((n) => (
           <div key={n.key} className={n.bad ? 'ib-new bad' : 'ib-new'}><span><b>{n.name}</b>{` ${n.text}`}{n.code ? <small className="mono">{n.code}</small> : null}</span>
-            {n.id === null ? <button type="button" onClick={() => { setNews(news.filter((x) => x.key !== n.key)); }}>Hide</button> : <button type="button" onClick={() => { show(n); }}>Show it</button>}</div>
+            {n.id === null ? <button type="button" onClick={() => { setNews(news.filter((x) => x.key !== n.key)); }}>{tr('Hide')}</button> : <button type="button" onClick={() => { show(n); }}>{tr('Show it')}</button>}</div>
         ))}</div>
       ) : null}
       {refused ? null : why}
       {over || !item ? (
-        <section className={over || d.state === 'new' ? 'ib-zone' : 'ib-zone plain'} aria-label={over || d.state === 'new' ? 'Add papers' : TITLES[d.state]}>
+        <section className={over || d.state === 'new' ? 'ib-zone' : 'ib-zone plain'} aria-label={over || d.state === 'new' ? tr('Add papers') : tr(TITLES[d.state])}>
           <span className="ib-tray"><TrayIcon /></span>
-          <strong>{over ? 'Drop them here' : d.state === 'new' ? 'Inbox is empty' : `Nothing ${d.state}`}</strong>
-          {writes && (over || d.state === 'new') ? <span>Drop papers here: PDF, JPG or PNG, up to 5 MB</span> : null}
+          <strong>{over ? tr('Drop them here') : d.state === 'new' ? tr('Inbox is empty') : d.state === 'drafted' ? tr('Nothing drafted') : d.state === 'posted' ? tr('Nothing posted') : tr('Nothing dismissed')}</strong>
+          {writes && (over || d.state === 'new') ? <span>{tr('Drop papers here: PDF, JPG or PNG, up to 5 MB')}</span> : null}
           {writes && !over && d.state === 'new' ? <AddButton className="ib-act" sending={sending} onFiles={add} /> : null}
         </section>
       ) : (
         <>
           <div className="ib-slips">
-            <div role="tablist" aria-label="Papers" className="ib-queue">{[...(d.rows.some((r) => r.document_id === id) ? [] : [item]), ...d.rows].map((r) => (
+            <div role="tablist" aria-label={tr('Papers')} className="ib-queue">{[...(d.rows.some((r) => r.document_id === id) ? [] : [item]), ...d.rows].map((r) => (
               <Slip key={r.document_id} item={r} started={isStarted(papers.get(r.document_id))} selected={r.document_id === id} onPick={() => { pick(r.document_id); }} />
             ))}</div>
-            {pages.length ? <button type="button" className="j-out" onClick={() => { setPages([]); setPicked(null); }}>First page</button> : null}
-            {d.next === null ? null : <button type="button" className="j-out" onClick={() => { if (d.next !== null) setPages([...pages, d.next]); setPicked(null); }}>Next 50</button>}
+            {pages.length ? <button type="button" className="j-out" onClick={() => { setPages([]); setPicked(null); }}>{tr('First page')}</button> : null}
+            {d.next === null ? null : <button type="button" className="j-out" onClick={() => { if (d.next !== null) setPages([...pages, d.next]); setPicked(null); }}>{tr('Next 50')}</button>}
           </div>
-          <section className="ib-stage" aria-label="Paper and draft">
+          <section className="ib-stage" aria-label={tr('Paper and draft')}>
             <i className="ib-seam" aria-hidden="true"></i>
             <div className="ib-grid">
               <div className={meeting ? 'ib-side left meet' : 'ib-side left'}><Paper key={id} id={id} name={item.filename} foot={from(item)} off={item.state === 'dismissed'} /></div>
@@ -397,9 +398,9 @@ export function InboxScreen({ session }: { session: Session }) {
         </>
       )}
       {log.length ? (
-        <div className="ib-log" aria-label="Drafted here" role="log">{log.map((g) => (
-          <div key={g.key} className="ib-logged"><span className="ib-dot"><EqualsIcon size={14} stroke="2.6" /></span><span><b>{g.piece}</b>{` drafted from ${g.file}`}</span>
-            <span className="ib-amt">{g.amount === null ? '' : formatAmount(g.amount)}</span><Link to="/journal" state={{ row: g.key, date: g.date } satisfies At}>Open in Journal</Link></div>
+        <div className="ib-log" aria-label={tr('Drafted here')} role="log">{log.map((g) => (
+          <div key={g.key} className="ib-logged"><span className="ib-dot"><EqualsIcon size={14} stroke="2.6" /></span><span><b>{g.piece}</b>{tr` drafted from ${g.file}`}</span>
+            <span className="ib-amt">{g.amount === null ? '' : formatAmount(g.amount)}</span><Link to="/journal" state={{ row: g.key, date: g.date } satisfies At}>{tr('Open in Journal')}</Link></div>
         ))}</div>
       ) : null}
     </>

@@ -1,0 +1,44 @@
+.langs {
+  display: flex;
+  padding: 3px;
+  border-radius: var(--r-14);
+  background: var(--c-e0ded8);
+  font-family: Archivo, 'Archivo Variable', system-ui, sans-serif;
+}
+
+.langs button,
+.signin .langs button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-12);
+  background: none;
+  color: var(--c-muted);
+  font-family: inherit;
+  font-size: var(--fs-12);
+  font-weight: var(--fw-700);
+  cursor: pointer;
+}
+
+.langs button:hover {
+  color: var(--c-ink);
+}
+
+.langs button[aria-pressed='true'] {
+  background: var(--c-ink);
+  color: var(--c-card);
+}
+
+.langs button:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.signin .langs {
+  position: absolute;
+  top: 32px;
+  right: var(--edge);
+}

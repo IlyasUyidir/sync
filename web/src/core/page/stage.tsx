@@ -1,12 +1,13 @@
 import { useId } from 'react';
 import { EqualsIcon, NotEqualsIcon } from '../icons';
 import './stage.css';
+import { tr } from '../lang';
 
 // What the screens drawn after the mockup share (stage.css).
 
 /** The mark between two sides: = or ≠. */
 export function Round({ even, look = '' }: { even: boolean; look?: string }) {
-  return <span className={`st-round${even ? '' : ' differs'} ${look}`} role="img" aria-label={even ? 'Equal' : 'Not equal'}>{even ? <EqualsIcon size={24} stroke="3" /> : <NotEqualsIcon size={24} />}</span>;
+  return <span className={`st-round${even ? '' : ' differs'} ${look}`} role="img" aria-label={even ? tr('Equal') : tr('Not equal')}>{even ? <EqualsIcon size={24} stroke="3" /> : <NotEqualsIcon size={24} />}</span>;
 }
 
 type LineProps = {

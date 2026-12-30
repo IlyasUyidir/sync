@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { ApiError, call, currentEpoch, onAuth, rpc, setToken } from '../api/client';
 import { invalidate, onBooksChanged, reread } from '../api/useRpc';
 import type { IsoDate } from '../format';
+import { msg, tr } from '../lang';
 
 export type Role = 'accountant' | 'finance_manager' | 'auditor' | 'sysadmin';
 
@@ -30,11 +31,11 @@ type Message =
 
 // F1.1: the reasons the UI knows itself; a refusal of the database comes with its own sentence and code.
 export const REASONS = {
-  idle: { sentence: 'Signed out after 30 minutes without activity', code: '' },
-  other: { sentence: 'Signed in as someone else in this browser', code: '' },
-  role: { sentence: 'Your role changed: sign in again', code: '' },
-  cookies: { sentence: 'Cookies are blocked in this browser: a reload signs you out', code: '' },
-  unreachable: { sentence: 'The server cannot be reached, try again', code: '' },
+  idle: { sentence: msg('Signed out after 30 minutes without activity'), code: '' },
+  other: { sentence: msg('Signed in as someone else in this browser'), code: '' },
+  role: { sentence: msg('Your role changed: sign in again'), code: '' },
+  cookies: { sentence: msg('Cookies are blocked in this browser: a reload signs you out'), code: '' },
+  unreachable: { sentence: msg('The server cannot be reached, try again'), code: '' },
 } satisfies Record<string, Reason>;
 
 const IDLE_MS = 30 * 60_000; // F1.4
@@ -42,11 +43,11 @@ const EARLY_MS = 60_000; // F1.4: about 1 minute before expiry
 const TOLD_MS = 10_000; // F1.4: the other tabs hear of this tab's actions at most this often
 
 const ROLE_NAMES: Record<Role, string> = {
-  accountant: 'Accountant', finance_manager: 'Finance manager', auditor: 'Auditor', sysadmin: 'System admin',
+  accountant: msg('Accountant'), finance_manager: msg('Finance manager'), auditor: msg('Auditor'), sysadmin: msg('System admin'),
 };
 
 export function roleName(r: Role): string {
-  return ROLE_NAMES[r];
+  return tr(ROLE_NAMES[r]);
 }
 
 export function firstName(fullName: string): string {
@@ -67,7 +68,7 @@ function claimsOf(token: string): Claims | null {
 }
 
 function reasonOf(e: unknown): Reason {
-  return e instanceof ApiError ? { sentence: e.message, code: e.code } : { sentence: 'Sign-in failed, try again', code: '' };
+  return e instanceof ApiError ? { sentence: e.message, code: e.code } : { sentence: tr('Sign-in failed, try again'), code: '' };
 }
 
 /** What the store needs from the browser; the tests give their own. */

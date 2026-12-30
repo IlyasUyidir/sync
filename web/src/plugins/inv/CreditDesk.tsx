@@ -10,6 +10,7 @@ import { firstName } from '../../core/session/session';
 import { numberArg, type Opened } from './desk';
 import { changeCredit, creditAll, creditOf, dropCredit, isCreditChanged, openedCredit, useCredits, type CreditForm, type CreditTold, type TypedCredit } from './settle';
 import { Attach, Books, day, DiscardCard, Head, Law, Mark, OwnLife, Problems, Stage, Sums, where } from './Sheet';
+import { tr } from '../../core/lang';
 
 export const CREDIT = 'inv-credit';
 export const CREDIT_SAVE = 'inv-credit-save';
@@ -24,7 +25,7 @@ export function CreditDesk({ invoiceId, id, outcome, busy, onDone }: { invoiceId
   const key = id ?? invoiceId;
   const typed = useCredits().get(key);
   const base = useMemo(() => (f ? openedCredit(f) : null), [f]);
-  if (!f || !base) return <section className="nv nv-wait" aria-busy="true" aria-label="Opening"></section>;
+  if (!f || !base) return <section className="nv nv-wait" aria-busy="true" aria-label={tr('Opening')}></section>;
   return <Credit key={key} id={key} f={f} base={base} typed={typed ?? base} outcome={outcome} busy={busy} onDone={onDone} />;
 }
 
@@ -95,30 +96,30 @@ function Credit({ id: key, f, base, typed, outcome, busy, onDone }: { id: string
   const to = sale ? o.party : o.company;
   const paper = (
     <form className="nv-paper" onSubmit={(e) => { e.preventDefault(); }}>
-      <Head from={from} number="Credit note" under={sale ? 'number given once validated' : `on ${o.number ?? ''}`} />
+      <Head from={from} number={tr('Credit note')} under={sale ? tr('number given once validated') : tr`on ${o.number ?? ''}`} />
       <div className="nv-who">
-        <div className="nv-g"><span className="nv-l">Customer</span><b className="nv-to">{to.name}</b><p className="nv-sub">{to.ice ? `ICE ${to.ice}` : 'No ICE'}<br />{where(to)}</p></div>
-        {sale ? <div className="nv-d"><span className="nv-l">On invoice</span><b className="nv-to">{o.number}</b><p className="nv-sub">{day(o.date)}</p></div>
-          : <div className="nv-d"><label className="nv-l" htmlFor="nv-number">Its number</label><input id="nv-number" className="nv-in" value={typed.number} placeholder="On their paper" onChange={(e) => { change({ number: e.target.value }); }} /></div>}
-        <div className="nv-d"><label className="nv-l" htmlFor="nv-date">Date</label>
-          <input id="nv-date" className="nv-in" value={typed.date} inputMode="numeric" placeholder="dd/mm/yyyy" aria-invalid={typeof dateArg(typed.date) !== 'string'} onChange={(e) => { change({ date: e.target.value }); }} /></div>
+        <div className="nv-g"><span className="nv-l">{tr('Customer')}</span><b className="nv-to">{to.name}</b><p className="nv-sub">{to.ice ? tr`ICE ${to.ice}` : tr('No ICE')}<br />{where(to)}</p></div>
+        {sale ? <div className="nv-d"><span className="nv-l">{tr('On invoice')}</span><b className="nv-to">{o.number}</b><p className="nv-sub">{day(o.date)}</p></div>
+          : <div className="nv-d"><label className="nv-l" htmlFor="nv-number">{tr('Its number')}</label><input id="nv-number" className="nv-in" value={typed.number} placeholder={tr('On their paper')} onChange={(e) => { change({ number: e.target.value }); }} /></div>}
+        <div className="nv-d"><label className="nv-l" htmlFor="nv-date">{tr('Date')}</label>
+          <input id="nv-date" className="nv-in" value={typed.date} inputMode="numeric" placeholder={tr('dd/mm/yyyy')} aria-invalid={typeof dateArg(typed.date) !== 'string'} onChange={(e) => { change({ date: e.target.value }); }} /></div>
       </div>
       <table className="nv-t cn">
-        <thead><tr><th scope="col" className="nv-n1">What</th><th scope="col" className="nv-n2 r">Invoiced</th><th scope="col" className="nv-n3 r">Credited</th><th scope="col" className="nv-n4 r">Price</th>
-          <th scope="col" className="nv-n5">TVA</th><th scope="col" className="nv-n6 r">Before TVA</th></tr></thead>
+        <thead><tr><th scope="col" className="nv-n1">{tr('What')}</th><th scope="col" className="nv-n2 r">{tr('Invoiced')}</th><th scope="col" className="nv-n3 r">{tr('Credited')}</th><th scope="col" className="nv-n4 r">{tr('Price')}</th>
+          <th scope="col" className="nv-n5">TVA</th><th scope="col" className="nv-n6 r">{tr('Before TVA')}</th></tr></thead>
         <tbody>{o.items.map((i, n) => {
           const r = typed.rows[n] ?? { quantity: '', price: null };
           const on = r.quantity.trim() !== '' || r.price !== null;
           const ht = told?.items.find((x) => x.line_no === f.lines[n]?.line_no)?.ht;
-          const cut = i.discount_pct === '0' ? '' : `${i.discount_pct.replace('.', ',')} % discount`;
-          const less = f.lines[n] && f.lines[n].left !== i.ht ? `${formatAmount(f.lines[n].left)} left to credit` : '';
+          const cut = i.discount_pct === '0' ? '' : tr`${i.discount_pct.replace('.', ',')} % discount`;
+          const less = f.lines[n] && f.lines[n].left !== i.ht ? tr`${formatAmount(f.lines[n].left)} left to credit` : '';
           return (
             <tr key={n} className={on ? undefined : 'off'}>
               <td className="nv-what">{i.description}{cut || less ? <small>{[cut, less].filter(Boolean).join(', ')}</small> : null}</td>
               <td className="r nv-was">{i.quantity.replace('.', ',')}</td>
-              <td><input className="nv-in r" aria-label={`Credited, ${i.description}, line ${n + 1}`} value={r.quantity} inputMode="decimal" placeholder="0" autoFocus={n === 0 && note === null} aria-invalid={numberArg(r.quantity, 3) === undefined}
+              <td><input className="nv-in r" aria-label={tr`Credited, ${i.description}, line ${n + 1}`} value={r.quantity} inputMode="decimal" placeholder="0" autoFocus={n === 0 && note === null} aria-invalid={numberArg(r.quantity, 3) === undefined}
                 onChange={(e) => { row(n, { quantity: e.target.value }); }} /></td>
-              <td><input className="nv-in r" aria-label={`Price, ${i.description}, line ${n + 1}`} value={r.price ?? (on ? formatAmount(i.unit_price) : '')} inputMode="decimal" placeholder={formatAmount(i.unit_price)} aria-invalid={amountArg(r.price ?? '') === undefined}
+              <td><input className="nv-in r" aria-label={tr`Price, ${i.description}, line ${n + 1}`} value={r.price ?? (on ? formatAmount(i.unit_price) : '')} inputMode="decimal" placeholder={formatAmount(i.unit_price)} aria-invalid={amountArg(r.price ?? '') === undefined}
                 onChange={(e) => { row(n, { price: e.target.value }); }}
                 onBlur={() => { if (r.price !== null) { const x = asRead(r.price); if (x.trim() === '') row(n, { price: null }); else if (x !== r.price) row(n, { price: x }); } }} /></td>
               <td className="nv-code">{i.tva_code}</td>
@@ -129,10 +130,10 @@ function Credit({ id: key, f, base, typed, outcome, busy, onDone }: { id: string
       </table>
       <div className="nv-end">
         <div className="nv-adds">
-          <button type="button" className="nv-add" onClick={() => { change({ rows: creditAll(f) }); }}>{some ? 'Credit all that is left' : 'Credit the whole invoice'}</button>
-          <label className="nv-l" htmlFor="nv-why">{sale ? 'Why, printed on it' : 'Why'}</label>
+          <button type="button" className="nv-add" onClick={() => { change({ rows: creditAll(f) }); }}>{some ? tr('Credit all that is left') : tr('Credit the whole invoice')}</button>
+          <label className="nv-l" htmlFor="nv-why">{sale ? tr('Why, printed on it') : tr('Why')}</label>
           <textarea id="nv-why" className="nv-in nv-note-in" value={typed.notes} onChange={(e) => { change({ notes: e.target.value }); }}></textarea>
-          {sale ? null : <Attach label="Attach their paper" doc={typed.document} saved={typed.document !== null && typed.document.id === note?.document_id} held={busy} onDoc={(document) => { changeCredit(key, (t) => ({ ...t, document }), typed); }} />}
+          {sale ? null : <Attach label={tr('Attach their paper')} doc={typed.document} saved={typed.document !== null && typed.document.id === note?.document_id} held={busy} onDoc={(document) => { changeCredit(key, (t) => ({ ...t, document }), typed); }} />}
         </div>
         <Sums ht={told?.ht ?? null} taxes={told?.taxes ?? []} ttc={told?.ttc ?? null} old={old} />
       </div>
@@ -140,36 +141,36 @@ function Credit({ id: key, f, base, typed, outcome, busy, onDone }: { id: string
     </form>
   );
 
-  const mark = blocked ? <Mark is="differs" label="To fix" />
-    : !read ? <Mark is="waits" label="Which lines?" />
-      : !read.whole ? <Mark is="waits" label="Still to type" />
-        : told && !old ? <Mark is="same" label="Same total" /> : <Mark is="waits" label="Checking" />;
+  const mark = blocked ? <Mark is="differs" label={tr('To fix')} />
+    : !read ? <Mark is="waits" label={tr('Which lines?')} />
+      : !read.whole ? <Mark is="waits" label={tr('Still to type')} />
+        : told && !old ? <Mark is="same" label={tr('Same total')} /> : <Mark is="waits" label={tr('Checking')} />;
   const booking = (
-    <article className="nv-card" aria-label="What it books">
-      <h3>What it books</h3>
-      <p>{`${sale ? 'Sales' : 'Purchases'} journal${told ? `, ${day(told.posting_date)}` : ''}`}</p>
+    <article className="nv-card" aria-label={tr('What it books')}>
+      <h3>{tr('What it books')}</h3>
+      <p>{tr`${sale ? tr('Sales') : tr('Purchases')} journal${told ? `, ${day(told.posting_date)}` : ''}`}</p>
       <Books lines={told?.lines ?? []} old={old} />
-      {told ? <div className={old ? 'nv-rest even ed-old' : 'nv-rest even'}><span>Left to pay<small>{`${formatAmount(told.open)} before`}</small></span><b>{formatAmount(told.left)}</b></div> : null}
+      {told ? <div className={old ? 'nv-rest even ed-old' : 'nv-rest even'}><span>{tr('Left to pay')}<small>{tr`${formatAmount(told.open)} before`}</small></span><b>{formatAmount(told.left)}</b></div> : null}
       {/* F4.66 */}
-      {told && !isZero(told.over) ? <p className="nv-over-say">{`${formatAmount(told.over)} stays on ${sale ? 'their' : 'your'} account: it is more than what is left to pay`}</p> : null}
+      {told && !isZero(told.over) ? <p className="nv-over-say">{tr`${formatAmount(told.over)} stays on ${sale ? tr('their') : tr('your')} account: it is more than what is left to pay`}</p> : null}
       <Problems refused={refusedNow ?? refused} problems={problems} />
     </article>
   );
   const middle = (
     <>
       {mark}
-      {stale ? <button type="button" className="nv-act" onClick={() => { dropCredit(key); }}>Show it as it is now</button>
-        : <button type="button" className="nv-act" disabled={!ready} onClick={() => { send(true); }}>{note?.draft.status === 'rejected' ? 'Submit again' : 'Submit'}</button>}
-      <button type="button" className="nv-gh" disabled={!ready || (note !== null && !changed)} onClick={() => { send(false); }}>Save only</button>
-      {note === null ? <button type="button" className="nv-gh" disabled={busy} onClick={() => { dropCredit(key); onDone(); }}>Cancel</button>
-        : <button type="button" className="nv-gh" disabled={busy} onClick={() => { setDiscarding(true); }}>Discard</button>}
+      {stale ? <button type="button" className="nv-act" onClick={() => { dropCredit(key); }}>{tr('Show it as it is now')}</button>
+        : <button type="button" className="nv-act" disabled={!ready} onClick={() => { send(true); }}>{note?.draft.status === 'rejected' ? tr('Submit again') : tr('Submit')}</button>}
+      <button type="button" className="nv-gh" disabled={!ready || (note !== null && !changed)} onClick={() => { send(false); }}>{tr('Save only')}</button>
+      {note === null ? <button type="button" className="nv-gh" disabled={busy} onClick={() => { dropCredit(key); onDone(); }}>{tr('Cancel')}</button>
+        : <button type="button" className="nv-gh" disabled={busy} onClick={() => { setDiscarding(true); }}>{tr('Discard')}</button>}
     </>
   );
   return (
     <>
-      {note?.draft.reason ? <div className="nv-note" role="note"><b>{`Sent back${note.draft.by === null ? '' : ` by ${firstName(note.draft.by)}`}`}</b><span>{note.draft.reason}</span></div> : null}
+      {note?.draft.reason ? <div className="nv-note" role="note"><b>{tr`Sent back${note.draft.by === null ? '' : tr` by ${firstName(note.draft.by)}`}`}</b><span>{note.draft.reason}</span></div> : null}
       <fieldset className="nv-set" disabled={sending}>
-        <Stage label="Credit note" life={<OwnLife o={o} />} left={paper} middle={middle}
+        <Stage label={tr('Credit note')} life={<OwnLife o={o} />} left={paper} middle={middle}
           right={discarding ? <DiscardCard busy={busy} refused={refusedNow} onCancel={() => { setDiscarding(false); }} onDiscard={discard} /> : booking} />
       </fieldset>
     </>

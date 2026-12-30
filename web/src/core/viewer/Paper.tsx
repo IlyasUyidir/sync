@@ -5,6 +5,7 @@ import { BackIcon, CloserIcon, DownloadIcon, ForwardIcon, NoPaperIcon, WholeIcon
 import { Refusal } from '../Pages';
 import { openPdf, type Pdf, type Size } from './pdf';
 import './viewer.css';
+import { tr } from '../lang';
 
 // the room a whole page has beside the draft
 const ROOM: Size = { width: 380, height: 500 };
@@ -50,7 +51,7 @@ export function Paper({ id, name, foot, off = false, room = ROOM }: { id: string
       }
       if (left) open.close();
       else setState({ kind: 'open', file: { url, pdf: open, pages: open.pages } });
-    }, (e: unknown) => { if (!left) setState({ kind: 'missing', why: said(e, 'The paper did not arrive: open it again') }); });
+    }, (e: unknown) => { if (!left) setState({ kind: 'missing', why: said(e, tr('The paper did not arrive: open it again')) }); });
     return () => { left = true; open?.close(); if (url) URL.revokeObjectURL(url); };
   }, [id]);
 
@@ -97,9 +98,9 @@ export function Paper({ id, name, foot, off = false, room = ROOM }: { id: string
   return (
     <>
       {state.kind === 'missing' ? <Refusal sentence={state.why.sentence} code={state.why.code} /> : state.kind === 'unreadable' ? (
-        <div className="paper paper-none"><NoPaperIcon />Can’t preview this file</div>
+        <div className="paper paper-none"><NoPaperIcon />{tr('Can’t preview this file')}</div>
       ) : near ? (
-        <div className="paper-close" ref={box} tabIndex={0} role="group" aria-label={`${name}, from close`} onKeyDown={(e) => { if (e.key === 'Escape') look(null); }}
+        <div className="paper-close" ref={box} tabIndex={0} role="group" aria-label={tr`${name}, from close`} onKeyDown={(e) => { if (e.key === 'Escape') look(null); }}
           onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture(e.pointerId); }}
           onPointerMove={(e) => {
             if (!drag.current) return;
@@ -117,17 +118,17 @@ export function Paper({ id, name, foot, off = false, room = ROOM }: { id: string
         <span title={name}>{name}</span><span>{foot}</span>
         {openFile && openFile.pages > 1 ? (
           <>
-            <button type="button" aria-label="Page before" disabled={page === 1} onClick={() => { setPage(page - 1); }}><BackIcon /></button>
-            <span>{`${page} of ${openFile.pages}`}</span>
-            <button type="button" aria-label="Page after" disabled={page === openFile.pages} onClick={() => { setPage(page + 1); }}><ForwardIcon /></button>
+            <button type="button" aria-label={tr('Page before')} disabled={page === 1} onClick={() => { setPage(page - 1); }}><BackIcon /></button>
+            <span>{tr`${page} of ${openFile.pages}`}</span>
+            <button type="button" aria-label={tr('Page after')} disabled={page === openFile.pages} onClick={() => { setPage(page + 1); }}><ForwardIcon /></button>
           </>
         ) : null}
         {openFile ? (
-          <button type="button" title={near ? 'Whole page' : 'Look closer'} aria-label={near ? 'Whole page' : 'Look closer'} onClick={() => { look(near ? null : { x: 0, y: 0 }); }}>
+          <button type="button" title={near ? tr('Whole page') : tr('Look closer')} aria-label={near ? tr('Whole page') : tr('Look closer')} onClick={() => { look(near ? null : { x: 0, y: 0 }); }}>
             {near ? <WholeIcon /> : <CloserIcon />}
           </button>
         ) : null}
-        {url === null ? null : <a href={url} download={name} title="Download" aria-label="Download"><DownloadIcon /></a>}
+        {url === null ? null : <a href={url} download={name} title={tr('Download')} aria-label={tr('Download')}><DownloadIcon /></a>}
       </div>
     </>
   );

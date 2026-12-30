@@ -1,4 +1,5 @@
 // P8.5, P2.8: every call is POST /api/rpc/<name>, in the function's schema; the access token lives in memory (F1.2).
+import { tr } from '../lang';
 export type Schema = 'core' | 'inbox' | 'inv' | 'bank' | 'tva' | 'rep' | 'close' | 'home' | 'cmd';
 
 /** G6.2: a refusal keeps the database's sentence and its code (`SYNC-AUTH-01`, the HINT of G6.3); `state` is PostgREST's
@@ -66,7 +67,7 @@ async function read<T>(res: Response): Promise<T> {
     throw new ApiError(res.status, e.code ?? '', e.message ?? res.statusText, e.hint ?? null);
   }
   // P2.7: what may be longer comes as one value, or page by page; a list that reached the limit is not shown as whole
-  if (Array.isArray(body) && body.length >= MOST_ROWS) throw new ApiError(res.status, '', 'Too many lines to read at once: choose a shorter period', null);
+  if (Array.isArray(body) && body.length >= MOST_ROWS) throw new ApiError(res.status, '', tr('Too many lines to read at once: choose a shorter period'), null);
   return body as T;
 }
 

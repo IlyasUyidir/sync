@@ -19,13 +19,14 @@ import { PaperCard, StoryCard } from './Story';
 import { barHeight, dayOf, isOpening, Item, LineRows, pendingStrikes, piece, weekday, WEEKDAYS, type Back, type Line, type Month, type Row, type ToInvoice } from './rows';
 import { TemplateStep } from './TemplateStep';
 import './journal.css';
+import { msg, sayDb, tr } from '../lang';
 
 const ALL = '';
 // the actions the Journal runs: their outcome shows here (F1.13)
 const ACTIONS = ['validate', 'validate-all', 'send-back', 'reverse', 'draft-save', 'draft-submit', 'draft-withdraw', 'draft-discard', 'draft-template'] as const;
 // F3.10: why Validate all skipped a draft, from what the books say of it or from the database's refusal
 type Skipped = { what: string; why: string };
-const SKIP: Record<string, string> = { 'SYNC-PERM-02': 'your own', 'SYNC-ECR-09': 'changed', 'SYNC-ECR-10': 'changed' };
+const SKIP: Record<string, string> = { 'SYNC-PERM-02': msg('your own'), 'SYNC-ECR-09': msg('changed'), 'SYNC-ECR-10': msg('changed') };
 // F3.9, F3.12: the panel asks for a reason before Send back, or shows the mirror before Reverse
 type Asking = { what: 'send-back' | 'reverse'; key: string };
 
@@ -116,7 +117,7 @@ export function JournalScreen({ session, at = null, on = null }: { session: Sess
     if (unsaved) setLeaving({ next: go }); else go();
   }, writes && form !== undefined && m !== undefined);
   const month = monthName(m?.from ?? session.today);
-  if (!m) return <Header title="Journal" headline="" period={monthYear(session.today)} />;
+  if (!m) return <Header title={tr('Journal')} headline="" period={monthYear(session.today)} />;
 
   const rows = m.rows;
   const all = shownRows(m);
@@ -237,7 +238,7 @@ export function JournalScreen({ session, at = null, on = null }: { session: Sess
     const what = (r: Row) => piece(r) || r.label;
     const calls = drafts.flatMap((r) => {
       if (r.status !== 'submitted' || r.draft_id === null || r.version === null) {
-        skip.push({ what: what(r), why: 'not submitted' });
+        skip.push({ what: what(r), why: tr('not submitted') });
         return [];
       }
       return [async () => {
@@ -246,7 +247,7 @@ export function JournalScreen({ session, at = null, on = null }: { session: Sess
           willStrike(r);
         } catch (e) {
           if (!(e instanceof ApiError) || e.code === '') throw e;
-          skip.push({ what: what(r), why: SKIP[e.code] ?? 'blocked' });
+          skip.push({ what: what(r), why: tr(SKIP[e.code] ?? msg('blocked')) });
         }
       }];
     });
@@ -286,7 +287,7 @@ export function JournalScreen({ session, at = null, on = null }: { session: Sess
       // on a Journal left and opened again
       putWork((now) => (now !== work ? now : o.mine && ['draft', 'rejected'].includes(o.status) ? openedWork(o) : null));
       setFetching({ busy: false, refused: null });
-    }, (e: unknown) => { if (here()) { lost(); setFetching({ busy: false, refused: said(e, 'No answer from the server') }); } });
+    }, (e: unknown) => { if (here()) { lost(); setFetching({ busy: false, refused: said(e, tr('No answer from the server')) }); } });
   };
   // C7.26: the draft the books hold after a save, at its version; what was typed meanwhile stays typed
   const saveCall = (w: Work, draft: string, then: (id: string, version: number) => void) => async () => {
@@ -358,41 +359,41 @@ export function JournalScreen({ session, at = null, on = null }: { session: Sess
 
   return (
     <>
-      <Header title="Journal" headline={m.drafts ? `${plural(m.count, 'row', 'rows')}, ${plural(m.drafts, 'draft', 'drafts')}` : plural(m.count, 'entry', 'entries')} period={monthYear(m.from)} month={{ value: m.from, onPick: toMonth }} figures={
-        <Pair left={{ value: formatAmount(m.debit), label: 'Debit' }} right={{ value: formatAmount(m.credit), label: 'Credit' }}
-          mark={m.balanced ? <span className="pair-mark" role="img" aria-label="Debit equals credit"><EqualsIcon size={20} stroke="2.4" /></span> : null} />
+      <Header title={tr('Journal')} headline={m.drafts ? `${plural(m.count, 'row', 'rows')}, ${plural(m.drafts, 'draft', 'drafts')}` : plural(m.count, 'entry', 'entries')} period={monthYear(m.from)} month={{ value: m.from, onPick: toMonth }} figures={
+        <Pair left={{ value: formatAmount(m.debit), label: tr('Debit') }} right={{ value: formatAmount(m.credit), label: tr('Credit') }}
+          mark={m.balanced ? <span className="pair-mark" role="img" aria-label={tr('Debit equals credit')}><EqualsIcon size={20} stroke="2.4" /></span> : null} />
       } />
       <div className="j-bar">
-        <div role="tablist" aria-label="Journals" className="j-tabs">
-          {[{ code: ALL, label: 'All', count: m.count }, ...m.journals].map((j) => (
+        <div role="tablist" aria-label={tr('Journals')} className="j-tabs">
+          {[{ code: ALL, label: tr('All'), count: m.count }, ...m.journals].map((j) => (
             <button key={j.code} type="button" className="j-tab" role="tab" aria-selected={journal === j.code} onClick={() => tab(j.code)}>
-              {j.label}<span className="j-tab-n">{j.count}</span>
+              {sayDb(j.label)}<span className="j-tab-n">{j.count}</span>
             </button>
           ))}
         </div>
         {/* F3.22: the month or the list (journal-view, P7.5) */}
-        <div role="group" aria-label="View" className="j-tabs">
+        <div role="group" aria-label={tr('View')} className="j-tabs">
           {(['month', 'list'] as const).map((v) => (
             <button key={v} type="button" className="j-tab" aria-pressed={view === v} onClick={() => { if (!reading) leave(() => { if (work) shut(null); setView(v); close(); leaveT(null); }); }}>
-              {v === 'month' ? 'Month' : 'List'}
+              {v === 'month' ? tr('Month') : tr('List')}
             </button>
           ))}
         </div>
         <span className="j-space"></span>
         {m.drafts > 0 ? (
           <>
-            <span className="j-waits">{`${m.drafts}${m.drafts === 1 ? ' draft waits' : ' drafts wait'} for a stamp`}</span>
-            {canValidate ? <button type="button" className="j-all" onClick={validateAll}><StampIcon />{`Validate all ${m.drafts}`}</button> : null}
+            <span className="j-waits">{tr`${plural(m.drafts, 'draft waits', 'drafts wait')} for a stamp`}</span>
+            {canValidate ? <button type="button" className="j-all" onClick={validateAll}><StampIcon />{tr`Validate all ${m.drafts}`}</button> : null}
           </>
         ) : null}
         {/* F3.7: a new draft (P7.12: approved on the prototype) */}
-        {writes && work === null ? <button type="button" className="j-all" autoFocus={refocus === 'new'} disabled={busy || form === undefined} onClick={startNew}><PlusIcon />New draft</button> : null}
+        {writes && work === null ? <button type="button" className="j-all" autoFocus={refocus === 'new'} disabled={busy || form === undefined} onClick={startNew}><PlusIcon />{tr('New draft')}</button> : null}
       </div>
       {/* F1.13: a refusal as the database says it; F3.10: what Validate all skipped, and why (P7.12: to approve) */}
       {outcome.refused ? <Refusal sentence={outcome.refused.sentence} code={outcome.refused.code} /> : null}
       {fetching.refused ? <Refusal sentence={fetching.refused.sentence} code={fetching.refused.code} /> : null}
       {skipped.length && !outcome.busy ? (
-        <p className="j-skipped" role="status">{`Skipped ${skipped.length}: ${skipped.map((s) => `${s.what}, ${s.why}`).join('; ')}`}</p>
+        <p className="j-skipped" role="status">{tr`Skipped ${skipped.length}: ${skipped.map((s) => `${s.what}, ${s.why}`).join('; ')}`}</p>
       ) : null}
       <div className="jwrap">
         {work && form ? editorOf(work, form) : <>
@@ -405,7 +406,7 @@ export function JournalScreen({ session, at = null, on = null }: { session: Sess
         <section className="cal" aria-label={monthYear(m.from)}>
           <div className="cal-head">
             <span className="cal-month">{month}</span>
-            <span className="cal-line">{`${plural(m.count, 'row', 'rows')}, ${plural(m.drafts, 'draft', 'drafts')} waiting`}</span>
+            <span className="cal-line">{tr`${plural(m.count, 'row', 'rows')}, ${plural(m.drafts, 'draft', 'drafts')} waiting`}</span>
           </div>
           <div className="cal-scroll">
             <div className={m.others.length ? 'strip-wrap' : 'strip-alone'}>
@@ -423,7 +424,7 @@ export function JournalScreen({ session, at = null, on = null }: { session: Sess
                           ref={(el) => { el?.style.setProperty('--h', barHeight(r.amount)); }}></i>
                       ))}
                     </span>
-                    <span className={wd >= 5 ? 'strip-wd weekend' : 'strip-wd'}>{WEEKDAYS[wd]?.slice(0, 1)}</span>
+                    <span className={wd >= 5 ? 'strip-wd weekend' : 'strip-wd'}>{tr(WEEKDAYS[wd] ?? '').slice(0, 1)}</span>
                     <span className="strip-d">{d}</span>
                   </button>
                 );
@@ -435,7 +436,7 @@ export function JournalScreen({ session, at = null, on = null }: { session: Sess
           <div className="cal-rule"></div>
           {beside ? <MonthsBeside rows={others[beside].filter((r) => shown(r) || r === selected)} year={m.from.slice(0, 4)} selected={selected} onPick={choose} /> : <>
           <div className="week-head">
-            <span className="week-title">{`Week of ${wStart} ${month}`}</span>
+            <span className="week-title">{tr`Week of ${wStart} ${month}`}</span>
             <span className="week-sub">{`${plural(inWeek.length, 'row', 'rows')}, ${plural(inWeek.filter((r) => r.kind === 'draft').length, 'draft', 'drafts')}`}</span>
           </div>
           {week.map((d) => {
@@ -446,13 +447,13 @@ export function JournalScreen({ session, at = null, on = null }: { session: Sess
               <div key={d} className="wday">
                 <div className={`wday-date${outside ? ' outside' : d === today ? ' today' : ''}`}>
                   <span className="wday-d">{label}</span>
-                  <span className="wday-wd">{WEEKDAYS[(((weekday(m.from, 1) + d - 1) % 7) + 7) % 7]}</span>
+                  <span className="wday-wd">{tr(WEEKDAYS[(((weekday(m.from, 1) + d - 1) % 7) + 7) % 7] ?? '')}</span>
                 </div>
                 <div className="wday-items">
                   {items.map((r) => (
                     <Item key={r.key} r={r} picked={r === selected} stamp={stamping && just.includes(r.key) ? just.indexOf(r.key) : null} onPick={() => { choose(r); }} />
                   ))}
-                  {items.length === 0 ? <span className="wday-empty">Nothing booked</span> : null}
+                  {items.length === 0 ? <span className="wday-empty">{tr('Nothing booked')}</span> : null}
                 </div>
               </div>
             );
@@ -460,7 +461,7 @@ export function JournalScreen({ session, at = null, on = null }: { session: Sess
           </>}
         </section>
         )}
-        <aside aria-label="Selected entry" className="sel">
+        <aside aria-label={tr('Selected entry')} className="sel">
           {t && panelRow && tAccount && tHolds ? (
             <AccountT a={t} from={piece(panelRow) || panelRow.label} onBack={() => { if (!reading) leaveT({ no: tAccount.no, line: tAccount.line }); }} onPick={pickMovement} onList={() => { listOf(t); }} />
           ) : panelRow && panelShows === 'story' ? <StoryCard r={panelRow} session={session} onBack={() => { leaveT(null); }} />
@@ -510,31 +511,31 @@ function Panel({ r, today, canValidate, canReverse, stamped, waiting, asking, re
       <div className="sel-head">
         <h2 className={struck ? 'sel-party struck' : 'sel-party'}>{isOpening(r) ? r.label : r.party ?? ''}</h2>
         {draft
-          ? <span className="maker" title={`Draft by ${r.maker ? firstName(r.maker) : ''}`}>{r.maker ? initials(r.maker) : ''}</span>
-          : <span className={stamped ? 'stamp stampin' : 'stamp'} title={`Validated by ${r.checker ? firstName(r.checker) : ''}`}>{r.checker ? initials(r.checker) : ''}</span>}
+          ? <span className="maker" title={tr`Draft by ${r.maker ? firstName(r.maker) : ''}`}>{r.maker ? initials(r.maker) : ''}</span>
+          : <span className={stamped ? 'stamp stampin' : 'stamp'} title={tr`Validated by ${r.checker ? firstName(r.checker) : ''}`}>{r.checker ? initials(r.checker) : ''}</span>}
       </div>
       <div className="sel-meta mono">
         <span>{piece(r)}</span>
         <span>{formatDate(r.date)}</span>
         {sentBack
-          ? <span>{`${who(r)} `}<span className="sent">sent back</span></span>
+          ? <span>{`${who(r)} `}<span className="sent">{tr('sent back')}</span></span>
           // C8.12: a draft dated after today waits for its day
-          : draft && r.date > today ? <><span>{who(r)}</span><span className="no-receipt">{`waits for ${dayOf(r.date)} ${monthName(r.date)}`}</span></>
+          : draft && r.date > today ? <><span>{who(r)}</span><span className="no-receipt">{tr`waits for ${dayOf(r.date)} ${monthName(r.date)}`}</span></>
           : draft || r.validated_at === null
-            ? <span>{`${who(r)} `}waiting</span>
-            : <button type="button" title="Seal and history" onClick={() => { onShow('story'); }}>{`${who(r)} `}<span data-mask>{formatStamp(r.validated_at)}</span></button>}
-        {r.document ? <button type="button" title="See the document" onClick={() => { onShow('paper'); }}><ClipIcon />{` ${r.document}`}</button> : null}
-        {draft && !r.receipt && !isOpening(r) ? <span className="no-receipt">no receipt</span> : null}
+            ? <span>{`${who(r)} ${tr('waiting')}`}</span>
+            : <button type="button" title={tr('Seal and history')} onClick={() => { onShow('story'); }}>{`${who(r)} `}<span data-mask>{formatStamp(r.validated_at)}</span></button>}
+        {r.document ? <button type="button" title={tr('See the document')} onClick={() => { onShow('paper'); }}><ClipIcon />{` ${r.document}`}</button> : null}
+        {draft && !r.receipt && !isOpening(r) ? <span className="no-receipt">{tr('no receipt')}</span> : null}
       </div>
       {/* F3.18: the reason it was sent back with (P7.12: to approve) */}
-      {sentBack && r.reason !== null ? <p className="sent-back"><b>Sent back</b>{r.reason}</p> : null}
+      {sentBack && r.reason !== null ? <p className="sent-back"><b>{tr('Sent back')}</b>{r.reason}</p> : null}
       <div className={`lines mono${size}`}>
-        <div className="line line-head"><span className="line-name">{r.label}</span><span className="line-amt">debit</span><span className="line-amt">credit</span></div>
+        <div className="line line-head"><span className="line-name">{r.label}</span><span className="line-amt">{tr('debit')}</span><span className="line-amt">{tr('credit')}</span></div>
         <LineRows lines={r.lines} back={back} onAccount={onAccount} />
         <div className="line line-total">
           {/* C7.9: an unbalanced draft shows its difference (P7.12: to approve) */}
-          <span>{r.balanced ? <span className="line-mark" role="img" aria-label="Debit equals credit"><EqualsIcon size={10} stroke="2.8" /></span>
-            : <span className="difference">{`Difference ${formatAmount(r.difference)}`}</span>}</span>
+          <span>{r.balanced ? <span className="line-mark" role="img" aria-label={tr('Debit equals credit')}><EqualsIcon size={10} stroke="2.8" /></span>
+            : <span className="difference">{tr`Difference ${formatAmount(r.difference)}`}</span>}</span>
           <span className="line-amt">{formatAmount(r.debit)}</span>
           <span className="line-amt">{formatAmount(r.credit)}</span>
         </div>
@@ -542,7 +543,7 @@ function Panel({ r, today, canValidate, canReverse, stamped, waiting, asking, re
       {/* F3.9: the reason, before Send back (P7.12: to approve) */}
       {asking === 'send-back' ? (
         <div className="reason">
-          <label className="reason-label" htmlFor="reason">Why it goes back</label>
+          <label className="reason-label" htmlFor="reason">{tr('Why it goes back')}</label>
           <textarea id="reason" value={reason} autoFocus onChange={(e) => { onReason(e.target.value); }}></textarea>
           {short > 0 ? <span className="reason-hint">{plural(short, 'more character', 'more characters')}</span> : null}
         </div>
@@ -550,33 +551,33 @@ function Panel({ r, today, canValidate, canReverse, stamped, waiting, asking, re
       {/* F3.12: the mirror lines, before anything is written (P7.12: to approve) */}
       {asking === 'reverse' ? (
         <div className="mirror">
-          <div className="mirror-head">{`Reversal of ${r.number ?? ''}`}<span>{formatDate(today)}</span></div>
+          <div className="mirror-head">{tr`Reversal of ${r.number ?? ''}`}<span>{formatDate(today)}</span></div>
           <div className={`lines mono${size}`}><LineRows lines={mirror(r.lines)} /></div>
-          <p className="mirror-note">{`Goes to a finance manager to validate. ${r.number ?? ''} stays as it is.`}</p>
+          <p className="mirror-note">{tr`Goes to a finance manager to validate. ${r.number ?? ''} stays as it is.`}</p>
         </div>
       ) : null}
       <div className="sel-actions">
         {asking !== null ? (
           <>
-            <button type="button" className="j-out" onClick={onCancel}>Cancel</button>
+            <button type="button" className="j-out" onClick={onCancel}>{tr('Cancel')}</button>
             {asking === 'send-back'
-              ? <button type="button" className="j-outv" disabled={busy || short > 0} onClick={onSendBack}>Send back</button>
-              : <button type="button" className="j-outv" disabled={busy} onClick={onReverse}><ReverseIcon />Reverse</button>}
+              ? <button type="button" className="j-outv" disabled={busy || short > 0} onClick={onSendBack}>{tr('Send back')}</button>
+              : <button type="button" className="j-outv" disabled={busy} onClick={onReverse}><ReverseIcon />{tr('Reverse')}</button>}
           </>
         ) : null}
         {asking === null && draft && canValidate ? (
-          <><button type="button" className="j-out" onClick={() => { onAsk('send-back'); }}>Send back</button>
-            <button type="button" className="j-outv" onClick={onValidate}>Validate</button></>
+          <><button type="button" className="j-out" onClick={() => { onAsk('send-back'); }}>{tr('Send back')}</button>
+            <button type="button" className="j-outv" onClick={onValidate}>{tr('Validate')}</button></>
         ) : null}
         {/* F3.7: its maker takes it back from the finance manager, or opens it */}
-        {mine && r.status === 'submitted' ? <button type="button" className="j-out" disabled={busy} onClick={onWithdraw}>Withdraw</button> : null}
+        {mine && r.status === 'submitted' ? <button type="button" className="j-out" disabled={busy} onClick={onWithdraw}>{tr('Withdraw')}</button> : null}
         {/* F3.26: an invoice's lines are changed on the invoice (F4.12) */}
-        {mine && r.status !== 'submitted' && r.invoice_id !== null ? <Link className="j-outv" to="/invoices" state={{ invoice: r.invoice_id } satisfies ToInvoice}>Edit</Link>
-          : mine && r.status !== 'submitted' ? <button type="button" className="j-outv" autoFocus={focusEdit} disabled={busy} onClick={onEdit}>Edit</button> : null}
+        {mine && r.status !== 'submitted' && r.invoice_id !== null ? <Link className="j-outv" to="/invoices" state={{ invoice: r.invoice_id } satisfies ToInvoice}>{tr('Edit')}</Link>
+          : mine && r.status !== 'submitted' ? <button type="button" className="j-outv" autoFocus={focusEdit} disabled={busy} onClick={onEdit}>{tr('Edit')}</button> : null}
         {asking === null && reversible && !waiting
-          ? <button type="button" className="j-out" onClick={() => { onAsk('reverse'); }}><ReverseIcon />Reverse</button> : null}
-        {reversible && waiting ? <span className="reversed-by mono">reversal waiting</span> : null}
-        {struck ? <span className="reversed-by mono">{`reversed by ${r.reversed_by ?? ''}`}</span> : null}
+          ? <button type="button" className="j-out" onClick={() => { onAsk('reverse'); }}><ReverseIcon />{tr('Reverse')}</button> : null}
+        {reversible && waiting ? <span className="reversed-by mono">{tr('reversal waiting')}</span> : null}
+        {struck ? <span className="reversed-by mono">{tr`reversed by ${r.reversed_by ?? ''}`}</span> : null}
       </div>
     </article>
   );

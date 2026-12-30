@@ -1,6 +1,7 @@
 // What Bank's three desks draw with: a statement added, an entry written, a match made by hand. Heights are for drawing only (P8.3).
-import { centsForDrawing, formatDate, monthName, type Amount, type IsoDate } from '../../core/format';
+import { centsForDrawing, formatDate, monthName, shortMonth, type Amount, type IsoDate } from '../../core/format';
 import type { Row } from './types';
+import { tr } from '../../core/lang';
 
 const size = (a: Amount) => { const c = Number(centsForDrawing(a)); return Math.abs(c); };
 export const dayMonth = (d: IsoDate) => formatDate(d).slice(0, 5);
@@ -16,8 +17,8 @@ export type Statement = { id: number; date_from: IsoDate; date_to: IsoDate; clos
 export function spanName(from: IsoDate, to: IsoDate, whole = false): string {
   const day = (d: IsoDate) => String(Number(d.slice(8)));
   if (whole) return monthName(to);
-  if (from === to) return `${day(to)} ${monthName(to)}`;
-  return from.slice(0, 7) === to.slice(0, 7) ? `${day(from)} to ${day(to)} ${monthName(to)}` : `${day(from)} ${monthName(from).slice(0, 3)} to ${day(to)} ${monthName(to).slice(0, 3)}`;
+  if (from === to) return tr`${day(to)} ${monthName(to)}`;
+  return from.slice(0, 7) === to.slice(0, 7) ? tr`${day(from)} to ${day(to)} ${monthName(to)}` : tr`${day(from)} ${shortMonth(from)} to ${day(to)} ${shortMonth(to)}`;
 }
 /** How high each closing balance stands: the tallest takes it all. */
 export function rises(closings: Amount[], tall: number): number[] {

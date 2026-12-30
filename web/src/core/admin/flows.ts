@@ -1,17 +1,18 @@
 import { firstName } from '../session/session';
 import { clock } from './words';
+import { tr } from '../lang';
 
 /** core.security_flows(): one address and one person, let in or turned away. */
 export type Flow = { ip: string | null; email: string | null; user: string | null; let_in: boolean; times: number; last_at: string; suspicious: boolean; locked_until: string | null };
 export type Flows = { let_in: number; turned_away: number; suspicious: number; flows: Flow[] };
 
-export type Box = { key: string; ip: string; let_in: boolean; times: number; top: number; tall: number; flows: Flow[]; said: string; locked: boolean };
+export type Box = { key: string; ip: string; none: boolean; let_in: boolean; times: number; top: number; tall: number; flows: Flow[]; said: string; locked: boolean };
 export type Person = { key: string; name: string; times: number; y: number; r: number };
 export type Drawing = { boxes: Box[]; people: Person[]; curves: { key: string; d: string; w: number }[]; more: number };
 
 const [TOP, FOOT, TALL, FIRST, PITCH, MOST_BOXES, MOST_PEOPLE] = [74, 352, 100, 90, 80, 4, 8];
-export const nameOf = (f: Flow) => f.user ?? f.email ?? 'Nobody known';
-const short = (f: Flow) => (f.user ? firstName(f.user) : f.email ?? 'nobody known');
+export const nameOf = (f: Flow) => f.user ?? f.email ?? tr('Nobody known');
+const short = (f: Flow) => (f.user ? firstName(f.user) : f.email ?? tr('nobody known'));
 const unique = (names: string[]) => [...new Set(names)];
 
 /** Who came from where: the addresses that were let in, then those turned away, each with what it reached. */
@@ -32,8 +33,8 @@ export function drawing(all: Flow[], now?: string): Drawing {
   const boxes = kept.map(([key, flows], i): Box => {
     const lock = flows.find((f) => f.locked_until !== null);
     const until = lock?.locked_until ? clock(lock.locked_until, now) : null;
-    return { key, ip: flows[0]?.ip ?? 'No address', let_in: flows[0]?.let_in ?? false, times: flows.reduce((t, f) => t + f.times, 0), top: TOP + i * step, tall, flows, locked: lock !== undefined,
-      said: lock && until ? (Date.parse(lock.locked_until ?? '') < (now === undefined ? Date.now() : Date.parse(now)) ? `${short(lock)} was locked` : `${short(lock)} locked until ${until.time}`) : `Tried ${unique(flows.map(short)).slice(0, 3).join(', ')}` };
+    return { key, ip: flows[0]?.ip ?? tr('No address'), none: !flows[0]?.ip, let_in: flows[0]?.let_in ?? false, times: flows.reduce((t, f) => t + f.times, 0), top: TOP + i * step, tall, flows, locked: lock !== undefined,
+      said: lock && until ? (Date.parse(lock.locked_until ?? '') < (now === undefined ? Date.now() : Date.parse(now)) ? tr`${short(lock)} was locked` : tr`${short(lock)} locked until ${until.time}`) : tr`Tried ${unique(flows.map(short)).slice(0, 3).join(', ')}` };
   });
   const times = new Map<string, { name: string; times: number }>();
   for (const b of boxes) if (b.let_in) for (const f of b.flows) { const k = f.email ?? ''; times.set(k, { name: nameOf(f), times: (times.get(k)?.times ?? 0) + f.times }); }
@@ -52,7 +53,7 @@ export function drawing(all: Flow[], now?: string): Drawing {
 /** What the header says of them. */
 export function headline(s: Flows): string {
   const worst = s.flows.filter((f) => !f.let_in).reduce<Flow | null>((a, f) => (a === null || f.times > a.times ? f : a), null);
-  if (worst && worst.times >= 3) return `Someone tried ${short(worst)} ${worst.times} times`;
-  if (s.suspicious) return s.suspicious === 1 ? '1 suspicious event' : `${s.suspicious} suspicious events`;
-  return 'Nothing suspicious';
+  if (worst && worst.times >= 3) return tr`Someone tried ${short(worst)} ${worst.times} times`;
+  if (s.suspicious) return s.suspicious === 1 ? tr('1 suspicious event') : tr`${s.suspicious} suspicious events`;
+  return tr('Nothing suspicious');
 }

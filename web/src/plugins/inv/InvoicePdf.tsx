@@ -2,6 +2,7 @@ import { Page, StyleSheet, Text, View, pdf } from '@react-pdf/renderer';
 import type { Stamp } from '../../core/export/doc';
 import { Foot, s, Sheet } from '../../core/export/TablePdf';
 import { formatAmount, formatDate, type Amount, type IsoDate } from '../../core/format';
+import { sayDb, tr } from '../../core/lang';
 
 type Seller = { name: string; legal_form: string | null; address: string | null; city: string | null; ice: string | null; if_number: string | null; rc_number: string | null; tp_number: string | null;
   capital: Amount | null; phone: string | null; email: string | null };
@@ -38,7 +39,7 @@ const grow = (n: number) => ({ flexGrow: n, flexShrink: 1, flexBasis: 0 });
 export async function invoicePdf(f: InvoiceFile, stamp: Stamp): Promise<Blob> {
   const credit = f.kind === 'sale_credit';
   const cut = f.items.some((i) => i.discount_pct !== '0');
-  const title = `${credit ? 'Credit note' : 'Invoice'} ${f.number}`;
+  const title = `${credit ? tr('Credit note') : tr('Invoice')} ${f.number}`;
   const ids = [['ICE', f.seller.ice], ['IF', f.seller.if_number], ['RC', f.seller.rc_number?.replace(/^RC\s*/i, '')], ['TP', f.seller.tp_number]].filter(([, v]) => v);
   const rate = new Map(f.taxes.map((t) => [t.code, `${comma(t.rate)} %`]));
   return pdf(
@@ -47,37 +48,37 @@ export async function invoicePdf(f: InvoiceFile, stamp: Stamp): Promise<Blob> {
         <View style={p.top}>
           <View style={grow(1)}>
             <Text style={p.seller}>{f.seller.name}</Text>
-            <Text style={p.soft}>{[f.seller.legal_form, f.seller.capital === null ? null : `capital ${formatAmount(f.seller.capital)} DH`].filter((v) => v).join(', ')}</Text>
+            <Text style={p.soft}>{[f.seller.legal_form, f.seller.capital === null ? null : tr`capital ${formatAmount(f.seller.capital)} DH`].filter((v) => v).join(', ')}</Text>
             <Text style={p.soft}>{place(f.seller)}</Text>
             <Text style={p.soft}>{ids.map(([k, v]) => `${k ?? ''} ${v ?? ''}`).join('   ')}</Text>
           </View>
           <View>
             <Text style={p.number}>{title}</Text>
             <Text style={[p.soft, p.end]}>{formatDate(f.date)}</Text>
-            {f.credits ? <Text style={[p.soft, p.end]}>{`Credits invoice ${f.credits.number} of ${formatDate(f.credits.date)}`}</Text> : null}
-            {stamp.copy_no > 1 ? <Text style={p.copy}>Copy</Text> : null}
-            {f.reversed ? <Text style={p.copy}>Cancelled</Text> : null}
+            {f.credits ? <Text style={[p.soft, p.end]}>{tr`Credits invoice ${f.credits.number} of ${formatDate(f.credits.date)}`}</Text> : null}
+            {stamp.copy_no > 1 ? <Text style={p.copy}>{tr('Copy')}</Text> : null}
+            {f.reversed ? <Text style={p.copy}>{tr('Cancelled')}</Text> : null}
           </View>
         </View>
         <View style={p.who}>
           <View style={grow(1)}>
-            <Text style={p.label}>Customer</Text>
+            <Text style={p.label}>{tr('Customer')}</Text>
             <Text style={p.strong}>{f.customer.name}</Text>
             <Text style={p.soft}>{place(f.customer)}</Text>
             {/* F4-22: an individual has none */}
-            {f.customer.is_professional && f.customer.ice ? <Text style={p.soft}>{`ICE ${f.customer.ice}`}</Text> : null}
+            {f.customer.is_professional && f.customer.ice ? <Text style={p.soft}>{tr`ICE ${f.customer.ice}`}</Text> : null}
           </View>
           {credit ? null : (
             <View>
-              <Text style={[p.label, p.end]}>Due</Text>
+              <Text style={[p.label, p.end]}>{tr('Due')}</Text>
               <Text style={[p.strong, p.end]}>{formatDate(f.due)}</Text>
-              <Text style={[p.soft, p.end]}>{f.days === 0 ? 'Payment on receipt' : `Payment within ${f.days} days`}</Text>
+              <Text style={[p.soft, p.end]}>{f.days === 0 ? tr('Payment on receipt') : tr`Payment within ${f.days} days`}</Text>
             </View>
           )}
         </View>
         <View style={s.head} fixed>
-          <Text style={[s.cell, grow(W.what)]}>What</Text><Text style={[s.cell, s.right, grow(W.few)]}>Quantity</Text><Text style={[s.cell, s.right, grow(W.some)]}>Unit price HT</Text>
-          {cut ? <Text style={[s.cell, s.right, grow(W.few)]}>Discount</Text> : null}<Text style={[s.cell, s.right, grow(W.few)]}>TVA</Text><Text style={[s.cell, s.right, grow(W.some)]}>Amount HT</Text>
+          <Text style={[s.cell, grow(W.what)]}>{tr('What')}</Text><Text style={[s.cell, s.right, grow(W.few)]}>{tr('Quantity')}</Text><Text style={[s.cell, s.right, grow(W.some)]}>{tr('Unit price HT')}</Text>
+          {cut ? <Text style={[s.cell, s.right, grow(W.few)]}>{tr('Discount')}</Text> : null}<Text style={[s.cell, s.right, grow(W.few)]}>TVA</Text><Text style={[s.cell, s.right, grow(W.some)]}>{tr('Amount HT')}</Text>
         </View>
         {f.items.map((i, n) => (
           <View key={n} style={s.row} wrap={false}>
@@ -88,8 +89,8 @@ export async function invoicePdf(f: InvoiceFile, stamp: Stamp): Promise<Blob> {
         ))}
         <View style={p.sums} wrap={false}>
           <View style={p.sum}><Text>Total HT</Text><Text>{formatAmount(f.ht)}</Text></View>
-          {f.taxes.map((t) => <View key={t.code} style={p.sum}><Text>{`${t.label}, on ${formatAmount(t.base)}`}</Text><Text>{formatAmount(t.amount)}</Text></View>)}
-          <View style={[p.sum, p.big]}><Text>Total TTC</Text><Text>{`${formatAmount(f.ttc)} DH`}</Text></View>
+          {f.taxes.map((t) => <View key={t.code} style={p.sum}><Text>{tr`${sayDb(t.label)}, on ${formatAmount(t.base)}`}</Text><Text>{formatAmount(t.amount)}</Text></View>)}
+          <View style={[p.sum, p.big]}><Text>Total TTC</Text><Text>{tr`${formatAmount(f.ttc)} DH`}</Text></View>
         </View>
         {f.notes ? <Text style={p.law}>{f.notes}</Text> : null}
         <Text style={p.law}>{[f.seller.phone, f.seller.email].filter((v) => v).join('   ')}</Text>

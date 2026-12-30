@@ -51,3 +51,11 @@ export const FORMS: { action: Action; word: string; holes: string[]; example: st
   { action: 'bank_fee', word: 'fee', holes: ['amount', 'date'], example: 'fee 100 28/06' },
   { action: 'sale_invoice', word: 'invoice', holes: ['customer', 'amount', 'TVA'], example: 'invoice acme 1 000 t20' },
 ];
+const FORMS_FR: typeof FORMS = [
+  { action: 'supplier_payment', word: 'payé', holes: ['supplier', 'amount', 'date'], example: 'payé atlas 2 520 28/06 espèces' },
+  { action: 'customer_payment', word: 'reçu', holes: ['customer', 'amount', 'date'], example: 'reçu sahara 15 120' },
+  { action: 'bank_fee', word: 'frais', holes: ['amount', 'date'], example: 'frais 100 28/06' },
+  { action: 'sale_invoice', word: 'facture', holes: ['customer', 'amount', 'TVA'], example: 'facture acme 1 000 t20' },
+];
+/** The words of both languages are understood in both; the examples are in the one of the screens. */
+export const formsIn = (lang: 'en' | 'fr') => (lang === 'fr' ? FORMS_FR : FORMS);

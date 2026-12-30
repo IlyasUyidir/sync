@@ -1,13 +1,14 @@
 /** An action on the strip: its row, its category, what was done, whether a field moved. */
+import { msg } from '../lang';
 export type Bar = [number, string, string, boolean];
 /** core.audit_strip(). */
 export type Strip = { counts: Record<string, number>; bars: Bar[]; before: number | null; after: number | null };
 
 /** The tabs; `admin`: those the administrator has rows of (F1.19). */
 export const GROUPS: { key: string; name: string; categories: string[]; admin?: true }[] = [
-  { key: 'all', name: 'All', categories: [], admin: true }, { key: 'drafts', name: 'Drafts', categories: ['draft'] }, { key: 'plugins', name: 'Invoices, bank, TVA', categories: ['plugin'] },
-  { key: 'entries', name: 'Entries', categories: ['ledger'] }, { key: 'security', name: 'Security', categories: ['security'], admin: true },
-  { key: 'others', name: 'Others', categories: ['admin', 'export', 'period', 'referential', 'refusal', 'rule'], admin: true },
+  { key: 'all', name: msg('All'), categories: [], admin: true }, { key: 'drafts', name: msg('Drafts'), categories: ['draft'] }, { key: 'plugins', name: msg('Invoices, bank, TVA'), categories: ['plugin'] },
+  { key: 'entries', name: msg('Entries'), categories: ['ledger'] }, { key: 'security', name: msg('Security'), categories: ['security'], admin: true },
+  { key: 'others', name: msg('Others'), categories: ['admin', 'export', 'period', 'referential', 'refusal', 'rule'], admin: true },
 ];
 
 const FAILED = new Set(['login_failure', 'login_lock', 'login_locked', 'refresh_reuse']);

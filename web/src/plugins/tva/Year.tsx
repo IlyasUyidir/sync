@@ -1,9 +1,10 @@
-import { centsForDrawing, formatAmount, isZero, monthName, type Amount, type IsoDate } from '../../core/format';
+import { centsForDrawing, formatAmount, isZero, shortMonth, type Amount, type IsoDate } from '../../core/format';
 import type { Page, Period } from './types';
+import { tr } from '../../core/lang';
 
 const at = (vars: Record<string, string>) => (el: HTMLElement | null) => { if (el) for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v); };
 const TALL = 50;
-const short = (d: IsoDate) => monthName(d).slice(0, 3);
+const short = (d: IsoDate) => shortMonth(d);
 type Cell = { from: IsoDate; to: IsoDate; period: Period | null };
 
 /** The year of the return shown, a month (or a quarter) after the other, with the return of each. */
@@ -41,8 +42,8 @@ export function Year({ page, picked, onPick }: { page: Page; picked: boolean; on
             <span className="tv-bars" aria-hidden="true" ref={at({ '--h': `${tall}px` })}>
               <i className={c.sum === null ? 'open' : undefined}></i><i className={c.done ? undefined : 'open'}></i>
             </span>
-            <b>{c.from === c.to ? short(c.from) : `${short(c.from)} to ${short(c.to)}`}</b>
-            <span className="tv-sum">{c.sum ? (c.credit ? `Credit ${formatAmount(c.sum)}` : formatAmount(c.sum)) : c.over ? 'To prepare' : c.now || c.period ? 'Not over' : '\u00a0'}</span>
+            <b>{c.from === c.to ? short(c.from) : tr`${short(c.from)} to ${short(c.to)}`}</b>
+            <span className="tv-sum">{c.sum ? (c.credit ? tr`Credit ${formatAmount(c.sum)}` : formatAmount(c.sum)) : c.over ? tr('To prepare') : c.now || c.period ? tr('Not over') : '\u00a0'}</span>
           </>
         );
         const look = `tv-m${c.over ? (c.done ? '' : ' due') : ' later'}`;

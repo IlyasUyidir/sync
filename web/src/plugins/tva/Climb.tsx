@@ -5,6 +5,7 @@ import { initials } from '../../core/session/session';
 import { climb, HEIGHT, rungs, WIDE, type Side, type Step } from './geometry';
 import type { Now, Stage } from './steps';
 import type { Page } from './types';
+import { tr } from '../../core/lang';
 
 const at = (vars: Record<string, string>) => (el: HTMLElement | null) => { if (el) for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v); };
 /** The drawing is 1128 wide: a place on it, whatever the width of the screen. */
@@ -34,7 +35,7 @@ export function Climb({ page, name, tab, stages, now, busy, synced, gap, onStep,
   const start = LEFT - slot * steps.length;
   const thin = steps.length > 60 ? ' thinner' : many ? ' thin' : '';
   const muted = (s: Step) => (tab === 'collected' || tab === 'deducted') && s.side !== tab;
-  const owes = credit ? 'Credit' : page.status === 'running' ? 'So far' : 'You owe';
+  const owes = credit ? tr('Credit') : page.status === 'running' ? tr('So far') : tr('You owe');
   const amount = formatAmount(credit ? page.new_credit : page.due);
   // both sides stand on the zero line
   const stands = level - zero;
@@ -50,15 +51,15 @@ export function Climb({ page, name, tab, stages, now, busy, synced, gap, onStep,
   const where = (e: React.MouseEvent<HTMLElement>) => { const r = e.currentTarget.getBoundingClientRect(); return Math.min(steps.length - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * steps.length))); };
   const { next, also, back } = now;
   return (
-    <section className="tv-card" aria-label={`TVA of ${name}`}>
-      <h2 className="tv-side books" title={`${page.regime === 'debits' ? 'Counted when invoiced (débits)' : 'Counted when paid (encaissements)'}, ${page.periodicity}`}>Your books</h2>
-      <h2 className="tv-side state">The State</h2>
+    <section className="tv-card" aria-label={tr`TVA of ${name}`}>
+      <h2 className="tv-side books" title={`${page.regime === 'debits' ? tr('Counted when invoiced (débits)') : tr('Counted when paid (encaissements)')}, ${page.periodicity === 'quarterly' ? tr('quarterly') : tr('monthly')}`}>{tr('Your books')}</h2>
+      <h2 className="tv-side state">{tr('The State')}</h2>
       <i className="tv-seam" aria-hidden="true"></i>
       <div className="tv-words">
         {many ? (said ? <SaidStep s={said} n={steps.indexOf(said)} of={steps.length} /> : null) : steps.map((s, n) => (muted(s) ? null : (
           <button key={s.key} type="button" className={`tv-h${fits(s.amount, slot - 4)}`} data-pops title={s.title || undefined} disabled={s.items.length === 0} ref={at({ '--x': x(start + n * slot), '--w': x(slot) })} onClick={() => { onStep(s); }}><b>{s.amount}</b><span>{s.name}</span></button>
         )))}
-        {many ? <button type="button" className="tv-all" data-pops onClick={onAll}>{`See all ${tab === 'rate' ? steps.length : seen.length}`}</button> : null}
+        {many ? <button type="button" className="tv-all" data-pops onClick={onAll}>{tr`See all ${tab === 'rate' ? steps.length : seen.length}`}</button> : null}
       </div>
       <div className={`tv-plot${zero > 1 ? ' raised' : ''}${tab === 'deducted' ? ' deducted' : ''}`}>
         <i className="tv-level" aria-hidden="true" ref={at({ '--b': px(level) })}></i>
@@ -75,7 +76,7 @@ export function Climb({ page, name, tab, stages, now, busy, synced, gap, onStep,
           );
         })}
         {many ? <div className="tv-over" aria-hidden="true" data-pops onMouseMove={(e) => { setOver(where(e)); }} onMouseLeave={() => { setOver(null); }} onClick={(e) => { const s = steps[where(e)]; if (s?.items.length) onStep(s); }}></div> : null}
-        {steps.length ? null : <p className="tv-none">Nothing bought or sold with TVA yet</p>}
+        {steps.length ? null : <p className="tv-none">{tr('Nothing bought or sold with TVA yet')}</p>}
         <div className={stands >= TALK ? 'tv-block owe' : 'tv-block owe bare'} ref={at({ '--x': x(LEFT), '--w': x(130), '--b': ground, '--h': px(reached) })}>{stands >= TALK ? <Says word={owes} amount={amount} /> : null}</div>
         {stands >= TALK ? null : <div className="tv-above" ref={at({ '--x': x(LEFT), '--w': x(130), '--b': ground, '--h': px(reached) })}><Says word={owes} amount={amount} /></div>}
 
@@ -88,7 +89,7 @@ export function Climb({ page, name, tab, stages, now, busy, synced, gap, onStep,
           const look = s.done ? ' done' : s.now ? ' now' : '';
           return (
             <div key={n} className={`tv-stage${look}`}>
-              <div className={(last ? tall < TALK : low) ? 'tv-block rung bare' : 'tv-block rung'} ref={at(seat)}>{last ? (tall >= TALK ? <Says word={credit ? 'Carried' : 'Paid'} amount={formatAmount(settled(page, s.done))} /> : null) : low ? null : ring}</div>
+              <div className={(last ? tall < TALK : low) ? 'tv-block rung bare' : 'tv-block rung'} ref={at(seat)}>{last ? (tall >= TALK ? <Says word={credit ? tr('Carried') : tr('Paid')} amount={formatAmount(settled(page, s.done))} /> : null) : low ? null : ring}</div>
               <div className="tv-who" ref={at(seat)}>
                 {low ? ring : null}
                 {(last ? page.payment !== null : s.done) ? <button type="button" data-pops onClick={() => { onStage(n); }}>{s.name}</button> : <b>{s.name}</b>}
@@ -99,7 +100,7 @@ export function Climb({ page, name, tab, stages, now, busy, synced, gap, onStep,
         })}
 
         <div className="tv-meet">
-          <span className={synced ? 'tv-node' : 'tv-node differs'} role="img" aria-label={synced ? 'In sync' : 'Not in sync'}>{synced ? <EqualsIcon size={30} stroke="2.6" /> : <NotEqualsIcon size={30} />}</span>
+          <span className={synced ? 'tv-node' : 'tv-node differs'} role="img" aria-label={synced ? tr('In sync') : tr('Not in sync')}>{synced ? <EqualsIcon size={30} stroke="2.6" /> : <NotEqualsIcon size={30} />}</span>
           <span className={synced ? 'tv-gap' : 'tv-gap differs'}>{gap}</span>
           {next === null ? null : 'wait' in next ? <span className="tv-wait">{next.wait}</span> : <button type="button" className="tv-next" data-pops disabled={busy} onClick={onNext}>{next.label}</button>}
           {also ? <button type="button" className="tv-also" disabled={busy} onClick={onAlso}>{also.label}</button> : null}

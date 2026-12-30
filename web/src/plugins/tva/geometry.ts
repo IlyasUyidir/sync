@@ -1,6 +1,7 @@
 import { centsForDrawing, formatAmount, isZero, type Amount, type IsoDate } from '../../core/format';
 import { SECTIONS } from './names';
 import type { Item, Page } from './types';
+import { msg, sayDb, tr } from '../../core/lang';
 
 // The climb of the TVA screen: each payment a step to what is owed. The heights are for drawing only (P8.3): every amount
 // written on it is the database's own.
@@ -33,18 +34,18 @@ const size = (n: bigint) => (n < 0n ? -n : n);
 export const rateOf = (label: string, code: string) => /^TVA (\d[^()]*)/.exec(label)?.[1]?.trim() ?? code;
 
 function payments(page: Page): Move[] {
-  const rate = new Map(page.sections.map((s) => [s.code, s.label]));
+  const rate = new Map(page.sections.map((s) => [s.code, sayDb(s.label)]));
   return counted(page).map((i, n) => {
     const side = sideOf(i.section);
     return { key: `${n}`, side, amount: moved(i.tax, side), name: i.party ?? i.label ?? i.ref ?? '', foot: dayMonth(i.date), title: `${formatAmount(i.base)}, ${rate.get(i.code) ?? i.code}`, items: [i], cents: cents(i.tax, side), day: i.date };
   }).sort((a, b) => (a.day === b.day ? Number(size(a.cents) - size(b.cents)) : a.day < b.day ? -1 : 1));
 }
 
-const SHORT: Record<string, string> = { deductible_goods: 'Goods and services', deductible_assets: 'Assets', exempt_with_deduction: 'Exempt', exempt_without_deduction: 'Exempt', export: 'Exports', suspension: 'In suspension' };
+const SHORT: Record<string, string> = { deductible_goods: msg('Goods and services'), deductible_assets: msg('Assets'), exempt_with_deduction: msg('Exempt'), exempt_without_deduction: msg('Exempt'), export: msg('Exports'), suspension: msg('In suspension') };
 function rates(page: Page): Move[] {
   return page.sections.map((s) => {
     const side = sideOf(s.section);
-    return { key: `${s.section}-${s.code}`, side, amount: moved(s.tax, side), name: SHORT[s.section] ?? SECTIONS[s.section] ?? s.section, foot: rateOf(s.label, s.code), title: `${formatAmount(s.base)}, ${s.label}`,
+    return { key: `${s.section}-${s.code}`, side, amount: moved(s.tax, side), name: tr(SHORT[s.section] ?? SECTIONS[s.section] ?? s.section), foot: rateOf(s.label, s.code), title: `${formatAmount(s.base)}, ${sayDb(s.label)}`,
       items: counted(page).filter((i) => i.section === s.section && i.code === s.code), cents: cents(s.tax, side) };
   });
 }
@@ -57,9 +58,9 @@ export function climb(page: Page, byRate: boolean): Climb {
   const end = credit ? -centsForDrawing(page.new_credit) : centsForDrawing(page.due);
   const lost = centsForDrawing(page.refused);
   const carried = centsForDrawing(page.credit_in);
-  if (!byRate && page.items_more) more('more', `${page.items_more} more`, '', end + carried - lost - moves.reduce((sum, m) => sum + m.cents, 0n));
-  if (lost !== 0n) more('lost', 'Not deductible', formatAmount(page.refused, true), lost);
-  if (carried !== 0n) more('carried', 'Credit carried in', moved(page.credit_in, 'deducted'), -carried);
+  if (!byRate && page.items_more) more('more', tr`${page.items_more} more`, '', end + carried - lost - moves.reduce((sum, m) => sum + m.cents, 0n));
+  if (lost !== 0n) more('lost', tr('Not deductible'), formatAmount(page.refused, true), lost);
+  if (carried !== 0n) more('carried', tr('Credit carried in'), moved(page.credit_in, 'deducted'), -carried);
 
   const way = credit ? -1n : 1n;
   let at = 0n;

@@ -1,4 +1,5 @@
 // F5.3 to F5.5: a bank's file read with the profile of its account, before anything is sent; the database checks every line again.
+import { tr } from '../../core/lang';
 export type Profile = {
   id: number; name: string; delimiter: string; encoding: string; date_format: 'dd/mm/yyyy' | 'yyyy-mm-dd' | 'dd-mm-yyyy'; decimal_sep: ',' | '.'; header_rows: number;
   col_date: number; col_label: number; col_ref: number | null; col_amount: number | null; col_debit: number | null; col_credit: number | null;
@@ -70,7 +71,7 @@ export function readFile(bytes: ArrayBuffer, p: Profile): { lines: Read[]; bad: 
     const op_date = readDate(at(p.col_date), p.date_format);
     const amount = amountOf(at, p);
     const label = at(p.col_label).trim();
-    const why = op_date === null ? `no date ${p.date_format} in column ${p.col_date}` : amount === null ? 'no amount that can be read' : NOUGHT.test(amount) ? 'its amount is zero' : label === '' ? 'no label' : null;
+    const why = op_date === null ? tr`no date ${p.date_format} in column ${p.col_date}` : amount === null ? tr('no amount that can be read') : NOUGHT.test(amount) ? tr('its amount is zero') : label === '' ? tr('no label') : null;
     if (why !== null || op_date === null || amount === null) bad.push({ row: r.row, why: why ?? '' });
     else lines.push({ op_date, label, ref: at(p.col_ref).trim() || null, amount });
   }

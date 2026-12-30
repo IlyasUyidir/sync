@@ -7,6 +7,7 @@ import arabicBold from '@ibm/plex-sans-arabic/fonts/complete/woff/IBMPlexSansAra
 import mono from '@ibm/plex-mono/fonts/complete/woff/IBMPlexMono-Regular.woff?url';
 import { period, shown, short, type Doc, type Stamp, type Table } from './doc';
 import { formatStamp } from '../format';
+import { tr } from '../lang';
 
 // F11.1: IBM Plex, in every file.
 Font.register({ family: 'Sans', fonts: [{ src: sans }, { src: bold, fontWeight: 600 }] });
@@ -42,10 +43,10 @@ export function Foot({ stamp }: { stamp: Stamp }) {
   return (
     <View style={s.foot} fixed>
       <View style={s.between}>
-        <Text>{`Export ${stamp.export_id}, ${formatStamp(stamp.generated_at)}, by ${stamp.user_name}`}</Text>
+        <Text>{tr`Export ${stamp.export_id}, ${formatStamp(stamp.generated_at)}, by ${stamp.user_name}`}</Text>
         <Text render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`} />
       </View>
-      <Text>{`${stamp.kind === 'invoice' ? '' : `Period: ${period(stamp)}. `}Seal ${stamp.upto_seal}, chain head ${short(stamp.head_hash)}`}</Text>
+      <Text>{tr`${stamp.kind === 'invoice' ? '' : tr`Period: ${period(stamp)}. `}Seal ${stamp.upto_seal}, chain head ${short(stamp.head_hash)}`}</Text>
     </View>
   );
 }
@@ -108,7 +109,7 @@ function cut(doc: Doc, width: number, height: number): Part[][] {
 /** One file: its title and properties, with the stamp's. */
 export function Sheet({ title, stamp, company, children }: { title: string; stamp: Stamp; company: string; children: ReactNode }): ReactElement {
   return (
-    <Document title={title} author={stamp.user_name} creator="Sync" producer="Sync" subject={`${company}, export ${stamp.export_id}`} keywords={`seal ${stamp.upto_seal}, chain head ${stamp.head_hash ?? 'empty chain'}`}>
+    <Document title={title} author={stamp.user_name} creator="Sync" producer="Sync" subject={tr`${company}, export ${stamp.export_id}`} keywords={tr`seal ${stamp.upto_seal}, chain head ${stamp.head_hash ?? tr('empty chain')}`}>
       {children}
     </Document>
   );

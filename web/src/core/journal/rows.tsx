@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { currentEpoch } from '../api/client';
 import { centsForDrawing, formatAmount, isZero, type Amount, type IsoDate } from '../format';
 import { initials } from '../session/session';
+import { msg } from '../lang';
 
 // F3.1, F3.14 to F3.19: core.journal_month(), as the caller reads it.
 export type Line = { account_no: string; account: string; label: string | null; tax_code: string | null; debit: Amount; credit: Amount };
@@ -28,7 +29,7 @@ export type Month = {
 /** F3.26: the invoice another screen opens Invoices on, a credit note too. */
 export type ToInvoice = { invoice: string };
 
-export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+export const WEEKDAYS = [msg('Mon'), msg('Tue'), msg('Wed'), msg('Thu'), msg('Fri'), msg('Sat'), msg('Sun')] as const;
 
 // F3.14, P9.6: the entries whose reversal this session validated, until each first shows; kept across screens, dropped
 // with the session (F1.5)

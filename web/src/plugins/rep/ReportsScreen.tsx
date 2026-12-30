@@ -14,6 +14,7 @@ import type { Page } from './types';
 import '../../core/journal/journal.css';
 import '../../core/page/stage.css';
 import './rep.css';
+import { tr } from '../../core/lang';
 
 /** F7.28: the CPC and the bilan as blocks, and the trial balance, from the year's start to a day. */
 export function ReportsScreen({ session }: { session: Session }) {
@@ -28,48 +29,48 @@ export function ReportsScreen({ session }: { session: Session }) {
   const [last, setLast] = useState<Page | undefined>(answer);
   if (answer && answer !== last) setLast(answer);
   const page = answer ?? last;
-  if (!page) return <Header title="Reports" headline="" period={monthYear(session.today)} />;
-  if (page.day === null) return <><Header title="Reports" headline="" period={monthYear(page.as_of)} /><section className="rp-none" aria-label="Statements"><p>No fiscal year yet: the statements start with its first entry.</p></section></>;
+  if (!page) return <Header title={tr('Reports')} headline="" period={monthYear(session.today)} />;
+  if (page.day === null) return <><Header title={tr('Reports')} headline="" period={monthYear(page.as_of)} /><section className="rp-none" aria-label={tr('Statements')}><p>{tr('No fiscal year yet: the statements start with its first entry.')}</p></section></>;
   const { day } = page;
   const ledger = tab === 'trial' ? account : null;
   // F7.15
-  const [files, off] = [filesOf({ ...page, day }), drafts ? 'Leave the drafts out to export' : null];
+  const [files, off] = [filesOf({ ...page, day }), drafts ? tr('Leave the drafts out to export') : null];
   const months = page.months.map((m) => ({ value: m.day, label: monthYear(m.starts_on) }));
   return (
     <>
       {/* F7.30: what the month itself kept */}
-      <Header title="Reports" headline="" period={monthYear(day)} figures={page.kept_before === null ? null : (
-        <Pair left={{ value: <Rolled rolls={rolls}>{formatAmount(page.kept)}</Rolled>, label: `Kept in ${monthName(day)}` }}
-          mark={<span className="pair-mark" role="img" aria-label={`Compared with ${monthName(page.before)}`}><ArrowIcon /></span>}
-          right={{ value: page.kept_change === null ? '' : `${page.kept_change >= 0 ? '+' : '−'}${Math.abs(page.kept_change)}%`, label: `vs ${monthName(page.before)}, ${formatAmount(page.kept_before)}` }} />
+      <Header title={tr('Reports')} headline="" period={monthYear(day)} figures={page.kept_before === null ? null : (
+        <Pair left={{ value: <Rolled rolls={rolls}>{formatAmount(page.kept)}</Rolled>, label: tr`Kept in ${monthName(day)}` }}
+          mark={<span className="pair-mark" role="img" aria-label={tr`Compared with ${monthName(page.before)}`}><ArrowIcon /></span>}
+          right={{ value: page.kept_change === null ? '' : `${page.kept_change >= 0 ? '+' : '−'}${Math.abs(page.kept_change)}%`, label: tr`vs ${monthName(page.before)}, ${formatAmount(page.kept_before)}` }} />
       )} periods={{ options: months, value: day, onPick: (d) => { setAsOf(d as IsoDate); setRolls(0); } }} />
       {ledger ? (
         <div className="st-bar rp-bar">
-          <button type="button" className="st-o rp-back" onClick={() => { setAccount(null); }}><BackIcon />Trial balance</button>
+          <button type="button" className="st-o rp-back" onClick={() => { setAccount(null); }}><BackIcon />{tr('Trial balance')}</button>
           <h2>{`${ledger.no} ${ledger.label}`}</h2>
-          {drafts ? <span className="rp-preview" role="note">Validated entries only</span> : null}
+          {drafts ? <span className="rp-preview" role="note">{tr('Validated entries only')}</span> : null}
           <ExportButtons files={files} off={off} />
         </div>
       ) : (
         <div className="j-bar">
-          <div role="tablist" aria-label="Reports" className="j-tabs rp-tabs">
-            <button type="button" className="j-tab" role="tab" aria-selected={tab === 'statements'} onClick={() => { setTab('statements'); }}>Statements</button>
-            <button type="button" className="j-tab" role="tab" aria-selected={tab === 'trial'} onClick={() => { setTab('trial'); }}>Trial balance</button>
+          <div role="tablist" aria-label={tr('Reports')} className="j-tabs rp-tabs">
+            <button type="button" className="j-tab" role="tab" aria-selected={tab === 'statements'} onClick={() => { setTab('statements'); }}>{tr('Statements')}</button>
+            <button type="button" className="j-tab" role="tab" aria-selected={tab === 'trial'} onClick={() => { setTab('trial'); }}>{tr('Trial balance')}</button>
           </div>
           <button type="button" className={drafts ? 'rp-drafts on' : 'rp-drafts'} aria-pressed={drafts} onClick={() => { setDrafts(!drafts); setRolls(rolls + 1); }}>
-            <span aria-hidden="true"><i></i></span>{`${plural(page.drafts, 'draft', 'drafts')} ${drafts ? 'included' : 'left out'}`}
+            <span aria-hidden="true"><i></i></span>{`${plural(page.drafts, 'draft', 'drafts')} ${drafts ? tr('included') : tr('left out')}`}
           </button>
           {/* F7.1 */}
-          {drafts ? <span className="rp-preview" role="note">Preview, not official</span> : null}
+          {drafts ? <span className="rp-preview" role="note">{tr('Preview, not official')}</span> : null}
           <ExportButtons files={files} off={off} />
         </div>
       )}
-      {page.pending ? <p className="rp-banner" role="note">Opening entries not posted yet</p> : null}
+      {page.pending ? <p className="rp-banner" role="note">{tr('Opening entries not posted yet')}</p> : null}
       {page.gaps.length || !page.even ? (
-        <p className="refusal" role="alert">{page.gaps.length ? `No place in the statements for ${page.gaps.map((g) => `${g.account_no} ${g.label}`).join(', ')}` : 'The two sides of the balance sheet differ'}</p>
+        <p className="refusal" role="alert">{page.gaps.length ? tr`No place in the statements for ${page.gaps.map((g) => `${g.account_no} ${g.label}`).join(', ')}` : tr('The two sides of the balance sheet differ')}</p>
       ) : null}
       {tab === 'statements' ? <Statements page={page} rolls={rolls} />
-        : ledger ? <Ledger key={ledger.no} no={ledger.no} from={page.year.starts_on} day={day} /> : <Trial key={day} onOpen={setAccount} year={page.year.id} from={page.year.starts_on} day={day} drafts={drafts} title={`Trial balance, ${formatDate(page.year.starts_on)} to ${formatDate(day)}`} />}
+        : ledger ? <Ledger key={ledger.no} no={ledger.no} from={page.year.starts_on} day={day} /> : <Trial key={day} onOpen={setAccount} year={page.year.id} from={page.year.starts_on} day={day} drafts={drafts} title={tr`Trial balance, ${formatDate(page.year.starts_on)} to ${formatDate(day)}`} />}
     </>
   );
 }

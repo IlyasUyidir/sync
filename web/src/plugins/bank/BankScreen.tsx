@@ -18,6 +18,7 @@ import '../../core/journal/editor.css';
 import '../../core/page/page.css';
 import '../../core/page/stage.css';
 import './bank.css';
+import { tr } from '../../core/lang';
 
 const MATCH = 'bank-match';
 const TIE = 'bank-tie';
@@ -38,7 +39,7 @@ const beside = (rows: Row[], id: number) => { const at = rows.findIndex((r) => r
 /** F5.42: one matched group, the bank's line and the entries that explain it. */
 function Matched({ g, asking, busy, onAsk, onUndo }: { g: Group; asking: boolean; busy: boolean; onAsk: ((on: boolean) => void) | null; onUndo: (reason: string) => void }) {
   const [reason, setReason] = useState('');
-  const more = (n: number) => (n > 1 ? ` and ${n - 1} more` : '');
+  const more = (n: number) => (n > 1 ? tr` and ${n - 1} more` : '');
   const first = g.entries[0];
   return (
     <>
@@ -46,14 +47,14 @@ function Matched({ g, asking, busy, onAsk, onUndo }: { g: Group; asking: boolean
         <div><span className="bk-soft">{formatDate(g.date)}</span><span>{`${g.label}${more(g.lines)}`}</span><b>{formatAmount(g.amount, true)}</b></div>
         <div className="bk-dot"><span aria-hidden="true"></span></div>
         <div><b>{formatAmount(g.amount, true)}</b><span>{`${first?.ref ?? ''}${more(g.entries.length)}`}</span><span className="bk-soft">{first?.piece_ref ?? ''}</span>
-          {onAsk && !asking ? <button type="button" className="bk-undo" aria-label={`Undo the match of ${g.label}, ${formatDate(g.date)}`} onClick={() => { setReason(''); onAsk(true); }}>Undo</button> : null}</div>
+          {onAsk && !asking ? <button type="button" className="bk-undo" aria-label={tr`Undo the match of ${g.label}, ${formatDate(g.date)}`} onClick={() => { setReason(''); onAsk(true); }}>{tr('Undo')}</button> : null}</div>
       </div>
       {onAsk && asking ? (
-        <form className="bk-ask" aria-label="Undo a match" onSubmit={(e) => { e.preventDefault(); if (reason.trim() !== '' && !busy) onUndo(reason.trim()); }}>
-          <label htmlFor="bk-why">Why undo it</label>
+        <form className="bk-ask" aria-label={tr('Undo a match')} onSubmit={(e) => { e.preventDefault(); if (reason.trim() !== '' && !busy) onUndo(reason.trim()); }}>
+          <label htmlFor="bk-why">{tr('Why undo it')}</label>
           <input id="bk-why" className="bk-line bk-word" value={reason} autoFocus onChange={(e) => { setReason(e.target.value); }} />
-          <button type="button" className="st-o" onClick={() => { onAsk(false); }}>Keep it</button>
-          <button type="submit" className="st-v" disabled={reason.trim() === '' || busy}>Undo the match</button>
+          <button type="button" className="st-o" onClick={() => { onAsk(false); }}>{tr('Keep it')}</button>
+          <button type="submit" className="st-v" disabled={reason.trim() === '' || busy}>{tr('Undo the match')}</button>
         </form>
       ) : null}
     </>
@@ -78,7 +79,7 @@ export function BankScreen({ session }: { session: Session }) {
   const reading = useReading();
   const busy = outcome.busy || reading || folding !== null;
   const page = folding?.page ?? answer ?? last;
-  if (!page) return <Header title="Bank" headline="" period={monthYear(session.today)} />;
+  if (!page) return <Header title={tr('Bank')} headline="" period={monthYear(session.today)} />;
 
   const writes = session.role === 'accountant';
   const { journal } = page;
@@ -110,7 +111,7 @@ export function BankScreen({ session }: { session: Session }) {
   // F5.45, F5.46: a draft made for a line that is refused to it is of no use: it goes, and nothing is left to book twice
   const linkNew = (draft_id: () => string, r: StatementRow) => async () => {
     try { await link(draft_id, r)(); } catch (e) {
-      if (e instanceof ApiError) await rpc('core', 'draft_discard', { id: draft_id(), reason: 'Its statement line was taken' }).catch(() => undefined);
+      if (e instanceof ApiError) await rpc('core', 'draft_discard', { id: draft_id(), reason: tr('Its statement line was taken') }).catch(() => undefined);
       throw e;
     }
   };
@@ -136,8 +137,8 @@ export function BankScreen({ session }: { session: Session }) {
     },
   } : null;
 
-  const headline = page.bank === null ? 'No bank account yet' : `${page.bank}, account ending ${page.ending ?? ''}`;
-  const header = <Header title="Bank" headline={headline} period={monthYear(page.as_of)} />;
+  const headline = page.bank === null ? tr('No bank account yet') : tr`${page.bank}, account ending ${page.ending ?? ''}`;
+  const header = <Header title={tr('Bank')} headline={headline} period={monthYear(page.as_of)} />;
   if (importing && page.account_no !== null && page.bank !== null) {
     return <>{header}<ImportDesk key={page.account_no} account={page.account_no} bank={page.bank} outcome={outcome} busy={busy} onRun={run} onBack={() => { setImporting(false); }} /></>;
   }
@@ -154,14 +155,14 @@ export function BankScreen({ session }: { session: Session }) {
         {bar ? (
           <div className="st-bar bk-bar">
             {page.accounts.length > 1 ? (
-              <div role="group" aria-label="Bank account" className="st-tabs">
+              <div role="group" aria-label={tr('Bank account')} className="st-tabs">
                 {page.accounts.map((a) => <button key={a.account_no} type="button" aria-pressed={a.account_no === page.account_no}
                   onClick={() => { if (!busy) { setAccount(a.account_no); setAdding(null); setJust(false); } }}>{`${a.bank} ${a.account_no}`}</button>)}
               </div>
             ) : null}
             <span className="st-gap"></span>
-            {writes && page.statement && page.open + page.waits > 0 ? <button type="button" className="st-o" onClick={() => { setAdding(null); setByHand(true); }}>Match by hand</button> : null}
-            {writes && page.account_no !== null ? <button type="button" className="st-v" onClick={() => { setAdding(null); setImporting(true); }}>Add a statement</button> : null}
+            {writes && page.statement && page.open + page.waits > 0 ? <button type="button" className="st-o" onClick={() => { setAdding(null); setByHand(true); }}>{tr('Match by hand')}</button> : null}
+            {writes && page.account_no !== null ? <button type="button" className="st-v" onClick={() => { setAdding(null); setImporting(true); }}>{tr('Add a statement')}</button> : null}
           </div>
         ) : null}
         {said}
@@ -170,21 +171,21 @@ export function BankScreen({ session }: { session: Session }) {
           : form && acts ? <div className="bk-over"><EntryDesk key={form.id} r={form} near={beside(page.rows, form.id)} bank={page.account_no ?? ''} busy={busy} refused={outcome.action === ADD ? outcome.refused : null}
             onSend={(draft) => { acts.onEntry(form, draft); }} onLeave={() => { setAdding(null); }} /></div>
           : page.statement === null ? (
-          <section className="bk-card bk-none" aria-label="Statement against your books"><h2>No statement yet</h2><p>{writes ? 'Add the file your bank gives you, and each line finds its entry.' : 'It shows here once the accountant adds one.'}</p></section>
+          <section className="bk-card bk-none" aria-label={tr('Statement against your books')}><h2>{tr('No statement yet')}</h2><p>{writes ? tr('Add the file your bank gives you, and each line finds its entry.') : tr('It shows here once the accountant adds one.')}</p></section>
         ) : (
           <>
-            <section className="bk-card" aria-label="Statement against your books">
+            <section className="bk-card" aria-label={tr('Statement against your books')}>
               <i className="bk-seam" aria-hidden="true"></i>
               <div className="bk-3 bk-heads">
-                <div className="bk-head left"><BankHead />Statement<span>{`up to ${day(page.statement.date_to)}`}</span></div>
+                <div className="bk-head left"><BankHead />{tr('Statement')}<span>{tr`up to ${day(page.statement.date_to)}`}</span></div>
                 <span></span>
-                <div className="bk-head"><BooksHead />Your books<span>{page.reconciled ? `last reconciled ${day(page.reconciled)}` : 'not reconciled yet'}</span></div>
+                <div className="bk-head"><BooksHead />{tr('Your books')}<span>{page.reconciled ? tr`last reconciled ${day(page.reconciled)}` : tr('not reconciled yet')}</span></div>
               </div>
               <div className="bk-3 bk-band">
                 <div className="bk-sum left"><div>{formatAmount(page.matched.amount, true)}</div><div>{plural(page.matched.lines, 'line', 'lines')}</div></div>
                 <div className="bk-mid">
-                  <span role="img" aria-label="In sync" className="bk-eq"><EqualsIcon size={20} stroke="2.4" /></span>
-                  <button type="button" className="bk-show" aria-expanded={open} onClick={() => { setOpen(!open); setAsking(null); }}>{open ? 'Hide' : 'Show'}</button>
+                  <span role="img" aria-label={tr('In sync')} className="bk-eq"><EqualsIcon size={20} stroke="2.4" /></span>
+                  <button type="button" className="bk-show" aria-expanded={open} onClick={() => { setOpen(!open); setAsking(null); }}>{open ? tr('Hide') : tr('Show')}</button>
                 </div>
                 <div className="bk-sum"><div>{formatAmount(page.matched.amount, true)}</div><div>{plural(page.matched.entries, 'entry', 'entries')}</div></div>
               </div>
@@ -195,15 +196,15 @@ export function BankScreen({ session }: { session: Session }) {
               {page.rows.map((r) => (
                 <Line key={keyOf(r)} r={r} folding={folding?.key === keyOf(r)} busy={busy} acts={acts} />
               ))}
-              {page.more ? <p className="bk-more">{`${plural(page.more, 'more line', 'more lines')} after these`}</p> : null}
+              {page.more ? <p className="bk-more">{tr`${plural(page.more, 'more line', 'more lines')} after these`}</p> : null}
               <div className="bk-3 bk-foot">
-                <div className="bk-total left"><div>{page.statement_balance ? formatAmount(page.statement_balance) : ''}</div><div>{`Statement, ${day(page.statement.date_to)}`}</div></div>
+                <div className="bk-total left"><div>{page.statement_balance ? formatAmount(page.statement_balance) : ''}</div><div>{tr`Statement, ${day(page.statement.date_to)}`}</div></div>
                 <div className="bk-mid">
-                  {page.even ? <span className={just ? 'bk-big snap' : 'bk-big'} role="img" aria-label="In sync"><EqualsIcon size={30} stroke="2.4" /></span>
-                    : <span className="bk-big ne" role="img" aria-label="Out of sync"><NotEqualsIcon size={30} /></span>}
-                  <span className={page.even ? 'bk-gap' : 'bk-gap ne'}>{page.even ? `In sync${page.waits ? `, ${page.waits} on ${page.waits === 1 ? 'its' : 'their'} way` : ''}` : page.apart ? `${formatAmount(page.apart)} apart` : ''}</span>
+                  {page.even ? <span className={just ? 'bk-big snap' : 'bk-big'} role="img" aria-label={tr('In sync')}><EqualsIcon size={30} stroke="2.4" /></span>
+                    : <span className="bk-big ne" role="img" aria-label={tr('Out of sync')}><NotEqualsIcon size={30} /></span>}
+                  <span className={page.even ? 'bk-gap' : 'bk-gap ne'}>{page.even ? tr`In sync${page.waits ? tr`, ${page.waits} on ${page.waits === 1 ? tr('its') : tr('their')} way` : ''}` : page.apart ? tr`${formatAmount(page.apart)} apart` : ''}</span>
                 </div>
-                <div className="bk-total"><div>{page.ledger_balance ? formatAmount(page.ledger_balance) : ''}</div><div>{`Your books, account ${page.account_no ?? ''}`}</div></div>
+                <div className="bk-total"><div>{page.ledger_balance ? formatAmount(page.ledger_balance) : ''}</div><div>{tr`Your books, account ${page.account_no ?? ''}`}</div></div>
               </div>
             </section>
             <Waterfall steps={page.steps} even={page.even} falling={folding?.key ?? null} just={just} />

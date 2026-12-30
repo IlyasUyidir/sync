@@ -6,11 +6,13 @@ import { Rail } from './rail/Rail';
 import { allowed, landing, screenOf } from './routes';
 import { useAuth, type Session } from './session/session';
 import './shell.css';
+import { useLang } from './lang';
 
 /** P8.6, F1.1: a signed-in page; signed out, the sign-in page with the reason, and back here after. F1.10: another role's
  * page shows "not allowed" and calls nothing (F1.23). */
 export function Shell() {
   const state = useAuth();
+  useLang();
   const { pathname } = useLocation();
   const go = useNavigate();
   useEffect(() => { onMonth((month) => { void go('/journal', { state: { month } satisfies ToMonth }); }); }, [go]);

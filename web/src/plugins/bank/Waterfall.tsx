@@ -1,5 +1,6 @@
 import { centsForDrawing, formatAmount, plural, type Amount } from '../../core/format';
 import type { Step } from './types';
+import { tr } from '../../core/lang';
 
 const at = (vars: Record<string, string>) => (el: HTMLElement | null) => { if (el) for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v); };
 
@@ -17,11 +18,11 @@ export function heights(steps: Step[]): { b: number; h: number }[] {
 
 const nameOf = (s: Step) => {
   const n = s.count ?? 1;
-  if (s.kind === 'books') return 'Your books';
-  if (s.kind === 'bank') return 'Statement';
-  if (s.kind === 'start') return 'Apart since the first statement';
-  if (s.label === null) return s.kind === 'waits' ? `${plural(n, 'entry', 'entries')} on their way` : `${plural(n, 'line', 'lines')} not booked`;
-  return s.kind === 'waits' ? `${s.label}, on its way` : `${s.label}, not booked`;
+  if (s.kind === 'books') return tr('Your books');
+  if (s.kind === 'bank') return tr('Statement');
+  if (s.kind === 'start') return tr('Apart since the first statement');
+  if (s.label === null) return s.kind === 'waits' ? tr`${plural(n, 'entry', 'entries')} on their way` : tr`${plural(n, 'line', 'lines')} not booked`;
+  return s.kind === 'waits' ? tr`${s.label}, on its way` : tr`${s.label}, not booked`;
 };
 
 /** F5.42: from the books to the statement: each difference a step of the way. */
@@ -30,7 +31,7 @@ export function Waterfall({ steps, even, falling, just }: { steps: Step[]; even:
   const total = (s: Step) => s.kind === 'books' || s.kind === 'bank';
   const amount = (s: Step, a: Amount) => formatAmount(a, !total(s));
   return (
-    <section className="wf" aria-label="From your books to the statement" ref={at({ '--n': String(steps.length) })}>
+    <section className="wf" aria-label={tr('From your books to the statement')} ref={at({ '--n': String(steps.length) })}>
       <div className="wf-bars">
         {even ? <i className={just ? 'wf-level level' : 'wf-level'} aria-hidden="true" ref={at({ '--b': `${place.at(-1)?.h ?? 0}%` })}></i> : null}
         {steps.map((s, n) => {

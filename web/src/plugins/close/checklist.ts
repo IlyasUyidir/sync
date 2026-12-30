@@ -1,4 +1,5 @@
 import { monthName, plural, type IsoDate } from '../../core/format';
+import { msg, tr } from '../../core/lang';
 
 export type Item = { code: string; label: string; scope: 'month' | 'year'; active: boolean };
 /** close.checklist(). `checks`: of a month closed, the ticks it was given; of one that ended, each check; null: not over yet. */
@@ -7,7 +8,7 @@ export type Grid = { year: { label: string; status: string } | null; months: Mon
 export type Cell = 'yes' | 'no' | 'open' | 'none';
 
 /** What Sync checks by itself (F8.1, F8.20); the opening entries show only when they are missing. */
-export const BY_SYNC = [{ code: 'drafts', label: 'Drafts' }, { code: 'bank_matched', label: 'Bank' }, { code: 'tva_filed', label: 'TVA' }, { code: 'an_posted', label: 'Opening entries' }];
+export const BY_SYNC = [{ code: 'drafts', label: msg('Drafts') }, { code: 'bank_matched', label: msg('Bank') }, { code: 'tva_filed', label: 'TVA' }, { code: 'an_posted', label: msg('Opening entries') }];
 export const syncRows = (g: Grid) => BY_SYNC.filter((r) => r.code !== 'an_posted' || g.months.some((m) => m.status === 'open' && m.checks?.an_posted === false));
 
 /** A check of Sync in a month: a closed one passed them all (F8.1). */
@@ -21,9 +22,9 @@ export const yearly = (g: Grid, code: string): Cell => (g.given.includes(code) ?
 export const waiting = (g: Grid): Month | null => { const next = g.months.find((m) => m.status === 'open'); return next?.over ? next : null; };
 
 export function headline(g: Grid, items: Item[]): string {
-  if (!g.year) return 'No year yet';
+  if (!g.year) return tr('No year yet');
   const m = waiting(g);
   const [name, left] = m ? [monthName(m.starts_on), Object.entries(m.checks ?? {}).filter(([, ok]) => !ok).length] : [g.year.label, g.months.every((x) => x.status !== 'open') ? items.filter((i) => i.active && i.scope === 'year' && yearly(g, i.code) === 'no').length : null];
-  if (left === null) return 'Every month over is closed';
-  return left === 0 ? (g.year.status === 'open' || m ? `${name} is ready to close` : `${name} is closed`) : `${name} waits for ${plural(left, 'tick', 'ticks')}`;
+  if (left === null) return tr('Every month over is closed');
+  return left === 0 ? (g.year.status === 'open' || m ? tr`${name} is ready to close` : tr`${name} is closed`) : tr`${name} waits for ${plural(left, 'tick', 'ticks')}`;
 }

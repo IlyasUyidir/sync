@@ -3,6 +3,7 @@ import { said, type Said } from '../api/action';
 import { rpc } from '../api/client';
 import { useRpc } from '../api/useRpc';
 import { dateArg } from '../journal/JournalList';
+import { tr } from '../lang';
 
 type Page<R> = { rows: R[]; next: string | number | null };
 
@@ -23,7 +24,7 @@ export function useLog<R, X extends Page<R> = Page<R>>(name: string, filters: Re
     setFailed(null);
     void rpc<Page<R>>('core', name, { filters: JSON.parse(key) as unknown, after: next }).then((p) => {
       setRest((r) => ({ of: page, rows: [...(r.of === page ? r.rows : []), ...p.rows], next: p.next }));
-    }, (e: unknown) => { setFailed({ of: page, why: said(e, 'No answer from the server: try again') }); }).finally(() => { setFetching(false); });
+    }, (e: unknown) => { setFailed({ of: page, why: said(e, tr('No answer from the server: try again')) }); }).finally(() => { setFetching(false); });
   };
   return { page, rows: [...(page?.rows ?? []), ...(mine ? rest.rows : [])], more, fetching: fetching || first === undefined, refused: failed !== null && failed.of === page ? failed.why : null };
 }

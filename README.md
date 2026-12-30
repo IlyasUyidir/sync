@@ -34,4 +34,5 @@ Needs Docker Desktop running.
 
 Needs Node 26.12.1 and npm 11.20.0.
 
-- In `web/`: `npm ci`, then `npm run build`, `npm run lint`, `npm test` (unit tests: formats, the plugin import rule, Home's tasks and cash line, the session and its refreshes).
+- In `web/`: `npm ci`, then `npm run build`, `npm run lint`, `npm test` (unit tests: formats, the plugin import rule, Home's tasks and cash line, the session and its refreshes, the French of every text).
+- A new text on a screen goes through `tr` (`web/src/core/lang.ts`), and its French into `web/src/core/fr.ts`; `npm test` names the ones that have none.

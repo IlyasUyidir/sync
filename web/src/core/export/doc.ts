@@ -1,4 +1,5 @@
 import { formatAmount, formatDate, formatStamp, type Amount, type IsoDate } from '../format';
+import { msg, tr } from '../lang';
 
 /** What a file holds, before it is a PDF, a workbook or a CSV: tables of what the database gave, as it gave it. */
 export type Cell = string | null;
@@ -30,20 +31,20 @@ export function shown(cell: Cell, kind: Column['kind']): string {
 }
 
 export function period(s: Stamp): string {
-  if (s.period_from && s.period_to) return `${formatDate(s.period_from)} to ${formatDate(s.period_to)}`;
-  return s.period_from ? `from ${formatDate(s.period_from)}` : s.period_to ? `to ${formatDate(s.period_to)}` : 'All dates';
+  if (s.period_from && s.period_to) return tr`${formatDate(s.period_from)} to ${formatDate(s.period_to)}#dates`;
+  return s.period_from ? tr`from ${formatDate(s.period_from)}` : s.period_to ? tr`to ${formatDate(s.period_to)}` : tr('All dates');
 }
 
 /** C15.6, F11.3: the head of the chain, short: enough to find it. */
-export const short = (hash: string | null) => (hash ? hash.slice(0, 16) : 'empty chain');
+export const short = (hash: string | null) => (hash ? hash.slice(0, 16) : tr('empty chain'));
 
-const ROLES: Record<string, string> = { accountant: 'Accountant', finance_manager: 'Finance manager', auditor: 'Auditor', sysadmin: 'System admin' };
+const ROLES: Record<string, string> = { accountant: msg('Accountant'), finance_manager: msg('Finance manager'), auditor: msg('Auditor'), sysadmin: msg('System admin') };
 
 /** F11.3, F11.4: the stamp, as name and value. */
 export function stampLines(s: Stamp): [string, string][] {
   return [
-    ['Export', String(s.export_id)], ['Generated at', formatStamp(s.generated_at)], ['By', `${s.user_name}, ${ROLES[s.role] ?? s.role}`], ['Period', period(s)],
-    ['Up to seal', String(s.upto_seal)], ['Chain head', s.head_hash ?? 'empty chain'], ['Copy', String(s.copy_no)],
+    [tr('Export'), String(s.export_id)], [tr('Generated at'), formatStamp(s.generated_at)], [tr('By'), `${s.user_name}, ${tr(ROLES[s.role] ?? s.role)}`], [tr('Period'), period(s)],
+    [tr('Up to seal'), String(s.upto_seal)], [tr('Chain head'), s.head_hash ?? tr('empty chain')], [tr('Copy'), String(s.copy_no)],
   ];
 }
 
